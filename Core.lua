@@ -322,6 +322,14 @@ local function status(out)
         table.sort(nd)
         out("checked, not a deal: " .. table.concat(nd, ", "))
     end
+    local D_ = ns.Deals
+    out(("missed deals: %d this session (in the list, then gone when re-checked: bought by someone, cancelled or expired)")
+        :format(D_.missedCount))
+    for _, m in ipairs(D_.missed) do
+        out(("  %s +%s %s: listed %s, still there %s, gone by %s (up %s to %s)"):format(m.name, ns.money(m.profit or 0),
+            m.reason or "?", date("%H:%M:%S", m.firstAt), date("%H:%M:%S", m.seenAt), date("%H:%M:%S", m.goneAt),
+            ns.ago(m.seenAt - m.firstAt), ns.ago(m.goneAt - m.firstAt)))
+    end
     local pb = {}
     for fn, n in pairs(A.pausedBy or {}) do
         pb[#pb + 1] = fn .. " " .. n

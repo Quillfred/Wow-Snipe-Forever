@@ -124,6 +124,7 @@ function B.press()
         return say("not enough gold for " .. d.name)
     end
     if send("PlaceBid", a.auctionID, a.u) then
+        ns.Deals.ownBuy(a.auctionID)
         pending = { kind = "item", id = d.id, auctionID = a.auctionID, total = a.u, at = gt() }
         say("buying " .. d.name .. " for " .. ns.money(a.u))
     end

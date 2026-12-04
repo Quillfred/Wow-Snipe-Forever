@@ -520,6 +520,7 @@ check(ns.Buy.stats.bought == 1, "purchase recorded")
 searchResults[GEAR] = { item = { { 1100000, 1, 778 } } } -- the cheap one is gone
 tick(10)
 check(ns.Deals.list[1].id == COMMODITY and #ns.Deals.list == 2, "bought gear re-checked and dropped")
+check(ns.Deals.missedCount == 0, "our own purchase is not a missed deal")
 
 -- Commodity: quote, then confirm; a quote that rose too much is cancelled.
 press()
@@ -550,6 +551,75 @@ check(#callsNamed("PlaceBid") == 2 and callsNamed("PlaceBid")[2].args[1] == 900,
 fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 900)
 check(ns.Buy.stats.bought == 3, "vendor deal bought")
 tick(10)
+check(ns.Deals.missedCount == 0, "bought deals are not missed")
+
+-- Missed deals: a deal whose listings are gone when re-checked is noted (chat, window, report);
+-- a new cheap auction in its place keeps it a deal, a repricing is not a miss.
+do
+    local D_ = ns.Deals
+    local wall0 = wall
+    local function recheck(id)
+        D_.check(id, true)
+        tick(5)
+    end
+    searchResults[VENDOR] = { item = { { 100000, 1, 901 } } }
+    recheck(VENDOR)
+    local d = nil
+    for _, x in ipairs(D_.list) do if x.id == VENDOR then d = x end end
+    check(d and d.firstAt and d.seenAt, "deal listed with its first and last seen times")
+    local first = d and d.firstAt
+    wall = wall + 20
+    searchResults[VENDOR] = { item = { { 100000, 1, 902 } } } -- 901 gone, another at the same price
+    recheck(VENDOR)
+    d = nil
+    for _, x in ipairs(D_.list) do if x.id == VENDOR then d = x end end
+    check(d and d.firstAt == first and d.seenAt == wall and D_.missedCount == 0,
+        "a replacement auction keeps the deal (first seen kept), no miss")
+    wall = wall + 30
+    _G.lastChat = nil
+    searchResults[VENDOR] = { item = { { 9000000, 1, 903 } } } -- 902 gone; only a dear one left
+    recheck(VENDOR)
+    local m = D_.missed[1]
+    check(D_.missedCount == 1 and m and m.id == VENDOR and m.firstAt == first and m.seenAt == wall - 30
+        and m.goneAt == wall and tostring(_G.lastChat):find("missed"), "gone listing noted as missed, with times")
+    -- the item not listed at all any more: dropped at once and noted
+    searchResults[VENDOR] = { item = { { 100000, 1, 904 } } }
+    recheck(VENDOR)
+    searchResults[VENDOR] = { item = {} }
+    recheck(VENDOR)
+    local still = false
+    for _, x in ipairs(D_.list) do if x.id == VENDOR then still = true end end
+    check(not still and D_.missedCount == 2, "a listing gone with nothing left: dropped and missed")
+    -- repriced but still listed (here: the value fell): no longer a deal, not a miss
+    searchResults[VENDOR] = { item = { { 100000, 1, 905 } } }
+    recheck(VENDOR)
+    local realVendor = items[VENDOR].vendor
+    items[VENDOR].vendor = 1
+    ns.db.vendor[VENDOR] = nil
+    recheck(VENDOR)
+    items[VENDOR].vendor = realVendor
+    ns.db.vendor[VENDOR] = nil
+    check(D_.missedCount == 2, "no longer a deal while still listed: not a miss")
+    -- a commodity: its cheap units bought by someone else, only dear ones left
+    local realC = searchResults[COMMODITY]
+    searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
+    recheck(COMMODITY)
+    local cd = nil
+    for _, x in ipairs(D_.list) do if x.id == COMMODITY then cd = x end end
+    searchResults[COMMODITY] = { commodity = { { 20000, 40 } } }
+    recheck(COMMODITY)
+    check(cd and D_.missedCount == 3 and D_.missed[1].id == COMMODITY, "commodity units gone: missed")
+    searchResults[COMMODITY] = realC
+    -- the window's bottom row and the report show it
+    ns.UI.refresh()
+    local st = {}
+    ns.status(function(x) st[#st + 1] = x end)
+    local stx = table.concat(st, "\n")
+    check(stx:find("missed deals: 3 this session") and stx:find("listed .- still there .- gone by"),
+        "report lists missed deals")
+    searchResults[VENDOR] = { item = { { 100000, 1, 900 } } }
+    wall = wall0 -- the cooldown tests below count from the first scan
+end
 
 -- Cooldown: no second full scan before 15:20.
 wall = wall + 900
@@ -995,8 +1065,9 @@ do
     -- rare before each of the others; between rares, goods (or vendor) and big gear rounds take turns
     local alternate, rareFirst = #kinds >= 8, #kinds >= 8
     local others = {}
+    local phase = kinds[1] == "rare" and 1 or 0 -- the cycle may be caught mid-way
     for i, k in ipairs(kinds) do
-        if (i % 2 == 1) ~= (k == "rare") then rareFirst = false end
+        if (i % 2 == phase) ~= (k == "rare") then rareFirst = false end
         if k ~= "rare" then others[#others + 1] = k end
     end
     for i = 1, #others - 1 do

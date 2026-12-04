@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.19.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.20.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -25,6 +25,15 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
   Disenchant deals need each material to have `deMinScans` (8) full-scan prices from today and
   yesterday; until 3 days exist the material is priced cautiously at the lower quartile of those
   scans (or SkillRoute's AH price, if lower).
+
+Missed deals (0.2.20): when a deal in the list is checked again and its listings are gone (bought by
+someone else, cancelled or expired; the AH doesn't say which), chat prints `missed: <item> (+profit):
+listed <time>, still there <time>, gone by <time>`, the window's bottom row shows the count and the
+last one, and `/snipe report` lists the last 20. "Gone by" is when the check found it gone; it went
+some time after "still there". Your own purchases, a new cheap auction in its place, and a price change
+that only stops it being a deal are not counted. Only deals checked again are covered: below the top
+of the list that happens when they reach the top. An item no longer listed at all now leaves the list
+at once (it used to stay for 3 tries).
 
 Both windows (the sniper window and the report) stay where you drag them, across `/reload` and logins.
 

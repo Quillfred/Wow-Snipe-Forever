@@ -8,6 +8,12 @@ ns.Deals = L
 
 L.list = {} -- checked deals, best first
 L.notDeals = {} -- reason -> checks that found no deal this session
+-- Deals that were in the list and whose listings were gone when re-checked (bought by someone,
+-- cancelled or expired: the AH doesn't say which), newest first, at most L.MISSED_KEEP.
+L.MISSED_KEEP = 20
+L.missed = {}
+L.missedCount = 0
+local ownAuctions = {} -- auction ids we sent a purchase for: gone because we bought them
 local byId = {}
 local waiting, queued = {}, {} -- candidate ids to check, and a set of them
 local checking = {} -- ids with a check in flight
@@ -16,6 +22,63 @@ local copiesBought = {} -- gear copies bought per item id this session
 
 local function gt()
     return GetTime()
+end
+
+-- A gear purchase was sent for this auction: its disappearance is ours, not a miss.
+function L.ownBuy(auctionID)
+    if auctionID then
+        ownAuctions[auctionID] = true
+    end
+end
+
+-- Were the old deal's listings taken away (not just repriced or out of reach)? Gear: none of
+-- its auctions is still listed, apart from ones we bought. Commodities: its quantity now costs
+-- more than it did (fewer units at those prices).
+local function listingsGone(old, res)
+    if not res or old.test then
+        return false
+    end
+    if old.kind == "commodity" then
+        local qty, total = 0, 0
+        for _, r in ipairs(res.rows) do
+            if not r.own then
+                local n = math.min(r.c, old.qty - qty)
+                qty, total = qty + n, total + n * r.u
+                if qty >= old.qty then
+                    break
+                end
+            end
+        end
+        return qty < old.qty or total > old.total
+    end
+    local listed = {}
+    for _, r in ipairs(res.rows) do
+        if r.auctionID then
+            listed[r.auctionID] = true
+        end
+    end
+    local gone = false
+    for _, a in ipairs(old.auctions or {}) do
+        if listed[a.auctionID] then
+            return false -- still there: no longer a deal for another reason
+        end
+        if not ownAuctions[a.auctionID] then
+            gone = true
+        end
+    end
+    return gone
+end
+
+local function noteMissed(old)
+    local now = time()
+    local m = { id = old.id, name = old.name or ("item " .. old.id), profit = old.profit, reason = old.reason,
+        firstAt = old.firstAt or now, seenAt = old.seenAt or now, goneAt = now }
+    table.insert(L.missed, 1, m)
+    L.missed[L.MISSED_KEEP + 1] = nil
+    L.missedCount = L.missedCount + 1
+    ns.print(("|cffff8040missed:|r %s (+%s %s): listed %s, still there %s, gone by %s"):format(m.name,
+        ns.money(m.profit or 0), m.reason or "?", date("%H:%M:%S", m.firstAt), date("%H:%M:%S", m.seenAt),
+        date("%H:%M:%S", m.goneAt)))
 end
 
 function L.candidate(id)
@@ -201,7 +264,9 @@ function L.check(id, front, test, done)
         L.lastCheckMs = (gt() - started) * 1000
         local old = byId[id]
         local deal
-        if res then
+        if res and #res.rows == 0 then
+            why = "not listed" -- answered: nothing of it is on the AH now
+        elseif res then
             local day = D.today()
             local val = ns.Value.of(id, day)
             val.vendor = info.vendor
@@ -227,6 +292,7 @@ function L.check(id, front, test, done)
         end
         if deal then
             deal.name, deal.icon, deal.checkedAt = info.name, info.icon, gt()
+            deal.firstAt, deal.seenAt = old and old.firstAt or time(), time()
             if old then
                 for i, x in ipairs(L.list) do
                     if x == old then
@@ -249,6 +315,9 @@ function L.check(id, front, test, done)
             end
         elseif old then
             remove(id) -- the search answered and it is no longer a deal
+            if listingsGone(old, res) then
+                noteMissed(old)
+            end
         end
         if not deal then
             -- Why checked items were not deals (/snipe status), to tune the candidate rules.
@@ -262,8 +331,11 @@ function L.check(id, front, test, done)
     end
     local function viaBrowse()
         A.request({ browse = info.name, id = id, cb = function(res, why)
-            if not res or #res.keys == 0 then
-                return finishWith(nil, why or "not listed")
+            if not res then
+                return finishWith(nil, why or "no answer")
+            end
+            if #res.keys == 0 then
+                return finishWith({ kind = "item", rows = {} }) -- answered: not listed at all
             end
             keys[id] = res.keys
             searchAll(id, res.keys, finishWith, true)
