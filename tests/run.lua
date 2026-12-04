@@ -992,18 +992,18 @@ do
         end
     end
     local seq = table.concat(kinds, " ")
-    local alternate = true
-    for i = 1, #kinds - 1 do
-        local a, b = kinds[i] == "goods" or kinds[i] == "vendor", kinds[i + 1] == "goods" or kinds[i + 1] == "vendor"
+    -- rare before each of the others; between rares, goods (or vendor) and big gear rounds take turns
+    local alternate, rareFirst = #kinds >= 8, #kinds >= 8
+    local others = {}
+    for i, k in ipairs(kinds) do
+        if (i % 2 == 1) ~= (k == "rare") then rareFirst = false end
+        if k ~= "rare" then others[#others + 1] = k end
+    end
+    for i = 1, #others - 1 do
+        local a, b = others[i] == "goods" or others[i] == "vendor", others[i + 1] == "goods" or others[i + 1] == "vendor"
         if a == b then alternate = false end
     end
-    local gearSeq = {}
-    for _, k in ipairs(kinds) do if k ~= "goods" and k ~= "vendor" then gearSeq[#gearSeq + 1] = k end end
-    local rareFirst = #gearSeq >= 4
-    for i = 1, #gearSeq - 1 do
-        if (gearSeq[i] == "rare") == (gearSeq[i + 1] == "rare") then rareFirst = false end
-    end
-    check(rareFirst, "Rare+ round before every big gear round: " .. table.concat(gearSeq, " "))
+    check(rareFirst, "Rare+ round before every other round: " .. seq)
     check(alternate and seq:find("rare") and seq:find("greenHigh") and seq:find("greenLow") and seq:find("vendor"),
         "round cycle: " .. seq)
     check(ns.Browse.lastBy.rare and ns.Browse.lastBy.rare.items == 1 and ns.Browse.lastBy.greenHigh.items == 1

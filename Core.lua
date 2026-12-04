@@ -305,7 +305,7 @@ local function status(out)
             out(("  where the time went: %.1fs waiting to send pages (%.1fs of it the game's throttle, %.2fs per page), %.1fs waiting for answers, %.1fs reading")
                 :format(b.queueWait, b.throttleWait or 0, (b.throttleWait or 0) / math.max(1, b.pages), b.answerWait,
                     math.max(0, b.secs - b.queueWait - b.answerWait)))
-            out(("  server lookups during it: %d key names asked (%d unanswered), %d item loads")
+            out(("  server lookups during it: %d key names asked (%d named later, when the AH answered), %d item loads")
                 :format(b.keyLookups or 0, b.keyMisses or 0, b.loads or 0))
         end
     end

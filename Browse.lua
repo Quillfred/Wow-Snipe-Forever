@@ -2,7 +2,8 @@
 -- price), page by page, again and again. A row's price may be a bid, so a cheap row only
 -- makes a candidate: Deals checks its real auctions (buyouts) before offering it.
 -- Rounds use the AH's own filters so they need fewer pages. Gear and goods take turns:
---   rare      weapons and armour, Rare and above: about 1 s, before every big gear round
+--   rare      weapons and armour, Rare and above: about 1 s, before each of the other rounds
+--             (goods, vendor and big gear rounds alike)
 --   greenHigh Uncommon weapons and armour from required level B.level up: disenchanting pays
 --             most there (dust and essence value rises with level). B.level moves 5 levels at
 --             a time so this round takes about 10 s, and the tuner never takes it above 41
@@ -57,7 +58,7 @@ B.level = 41 -- greenHigh starts here (from the census: disenchant value rises s
 local round -- the round in progress: { id, kind, seen, started, items, found, ... }
 local nextRound = 0
 local nextId = 0
-local turn, goodsTurn, gearTurn, bigTurn = 0, 0, 0, 0 -- rounds started, for the cycle
+local turn, goodsTurn, bigTurn = 0, 0, 0 -- rounds started, for the cycle
 local midDue = false -- a greenMid round is owed (its turn fell on a greenLow round)
 local recent = {} -- item id -> { price, at } of the last candidate made from a round
 B.last = nil -- the last full round: { kind, secs, items, ids, pages, found, queueWait, answerWait, at }
@@ -141,17 +142,17 @@ local function nextKind()
     if B.bands and B.bands.queue[1] and not B.levelsIgnored then
         return "band" -- the level census runs before the cycle goes on
     end
+    -- rare, goods, rare, big gear, rare, goods ...: a Rare+ round before each of the others
     turn = turn + 1
     if turn % 2 == 1 then
+        return "rare"
+    end
+    if turn % 4 == 2 then
         goodsTurn = goodsTurn + 1
         if s.vendorEvery > 0 and goodsTurn % s.vendorEvery == 0 then
             return "vendor"
         end
         return "goods"
-    end
-    gearTurn = gearTurn + 1
-    if gearTurn % 2 == 1 then
-        return "rare"
     end
     if B.levelsIgnored then
         return "greens"

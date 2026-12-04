@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.18.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.19.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -128,10 +128,12 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
   its real auctions are checked before it's offered. Rounds wait while a full scan's answer is awaited,
   while a purchase is in progress, and for 10 s after your own search. While a round runs, its pages
   can show up in the default Browse list.
-- **Filtered rounds** (0.2.11): goods and gear rounds take turns, 0.25 s apart.
+- **Filtered rounds** (0.2.11): goods and big gear rounds take turns, 0.25 s apart, with a **rare**
+  round (weapons and armour, Rare and above, ~1 s) before each of them (0.2.19): rare, goods, rare, big,
+  rare, goods ...
   - **goods**: trade goods and recipes, every quality (cloth, herbs and ore are white);
     every `vendorEvery`-th one is a **vendor** round instead: greys and whites, vendor flips only.
-  - gear alternates **rare** (weapons and armour, Rare and above, ~1 s) and a big round: **greenHigh** (Uncommon weapons
+  - the big gear round is **greenHigh** (Uncommon weapons
     and armour from a required level up to 60: disenchant value rises steeply with level).
     greenHigh's starting level moves 5 levels at a time to keep the round near 10 s, and the tuner never
     takes it above 41; `greenLevel` can fix it higher.
