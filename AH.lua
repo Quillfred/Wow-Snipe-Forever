@@ -43,16 +43,17 @@ function A.init()
     if not AH then
         return false
     end
-    local function playerActed()
-        if not A.ours then
-            A.pauseUntil = now() + A.PLAYER_PAUSE
-            A.browseOwner = nil -- the player's own browse replaced a browse round's results
-        end
-    end
+    A.pausedBy = {} -- function name -> times another caller (the player, the game's UI, an addon) paused us
     for _, fn in ipairs({ "SendBrowseQuery", "SendSearchQuery", "SendSellSearchQuery", "RequestMoreBrowseResults",
         "PostItem", "PostCommodity", "CancelAuction" }) do
         if AH[fn] then
-            hooksecurefunc(AH, fn, playerActed)
+            hooksecurefunc(AH, fn, function()
+                if not A.ours then
+                    A.pauseUntil = now() + A.PLAYER_PAUSE
+                    A.browseOwner = nil -- someone else's browse replaced a browse round's results
+                    A.pausedBy[fn] = (A.pausedBy[fn] or 0) + 1
+                end
+            end)
         end
     end
     if AH.ReplicateItems then
@@ -70,6 +71,7 @@ end
 -- { kind = "commodity" | "item", rows = { { u, c, own, auctionID, link } } } (cheapest first).
 -- A browse ({ browse = name }) answers { keys = { itemKey, ... } }.
 function A.request(req, front)
+    req.queuedAt = now()
     if front then
         table.insert(queue, 1, req)
     else
@@ -95,7 +97,8 @@ local function finish(result, why)
         A.stats.answered = A.stats.answered + 1
         A.stats.totalWait = A.stats.totalWait + (now() - req.sentAt)
     end
-    req.cb(result, why)
+    req.answeredAt = now()
+    req.cb(result, why, req)
 end
 
 function A.close()

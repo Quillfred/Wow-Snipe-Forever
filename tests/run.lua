@@ -682,6 +682,15 @@ C_AuctionHouse.SendBrowseQuery({ searchString = "Linen" }) -- the player's own s
 for _ = 1, 5 do tick(1) end
 check(not ns.Browse.running() or ns.AH.pauseUntil > clock, "player search pauses the sniper")
 check((ns.Browse.rounds or 0) >= 1, "completed rounds counted")
+check(ns.Browse.last.pages == 3 and ns.Browse.last.ids == 5 and ns.Browse.last.answerWait > 0, "round timing recorded")
+check(ns.AH.pausedBy.SendBrowseQuery == 1, "pause recorded by caller")
+local printed = {}
+local realAdd = DEFAULT_CHAT_FRAME.AddMessage
+DEFAULT_CHAT_FRAME.AddMessage = function(_, m) printed[#printed + 1] = m end
+SlashCmdList.FOREVERSNIPER("status")
+DEFAULT_CHAT_FRAME.AddMessage = realAdd
+local all = table.concat(printed, "\n")
+check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")
 -- A page that never answers: the round stops early, and says why.
 local realMore = C_AuctionHouse.RequestMoreBrowseResults
 C_AuctionHouse.RequestMoreBrowseResults = function() end -- the server never answers

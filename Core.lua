@@ -219,8 +219,17 @@ local function status()
     end
     local b = ns.Browse.last
     if b then
-        ns.print(("last browse round: %d items in %.1fs, %d to check; %d rounds done"):format(b.items, b.secs, b.found,
-            ns.Browse.rounds or 0))
+        ns.print(("last browse round: %d rows (%d items) in %.1fs, %d pages, %d to check; %d rounds done"):format(
+            b.items, b.ids, b.secs, b.pages, b.found, ns.Browse.rounds or 0))
+        ns.print(("  where the time went: %.1fs waiting to send pages, %.1fs waiting for answers, %.1fs reading")
+            :format(b.queueWait, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
+    end
+    local pb = {}
+    for fn, n in pairs(A.pausedBy or {}) do
+        pb[#pb + 1] = fn .. " " .. n
+    end
+    if #pb > 0 then
+        ns.print("paused by other callers: " .. table.concat(pb, ", "))
     end
     local x = ns.Browse.lastStop
     if x then

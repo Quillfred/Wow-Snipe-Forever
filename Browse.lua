@@ -46,7 +46,8 @@ end
 
 local function stop(why, full)
     if round and full then
-        B.last = { secs = gt() - round.started, items = round.items, found = round.found, at = time() }
+        B.last = { secs = gt() - round.started, items = round.items, found = round.found, at = time(),
+            pages = round.pages, ids = round.nIds, queueWait = round.queueWait, answerWait = round.answerWait }
         B.rounds = (B.rounds or 0) + 1
     elseif round then
         -- A round that ended early: why, and how far it got (shown in the window and /snipe status).
@@ -57,9 +58,15 @@ local function stop(why, full)
     nextRound = gt() + B.GAP
 end
 
-local function onPage(res, why)
+local function onPage(res, why, req)
     if not round then
         return
+    end
+    -- Where the round's time goes: waiting to send each page, and waiting for its answer.
+    if req and req.sentAt then
+        round.pages = round.pages + 1
+        round.queueWait = round.queueWait + (req.sentAt - req.queuedAt)
+        round.answerWait = round.answerWait + (req.answeredAt - req.sentAt)
     end
     if not res then
         return stop(why)
@@ -72,6 +79,10 @@ local function onPage(res, why)
         local price = r.minPrice
         if id and price and price > 0 then
             round.items = round.items + 1
+            if not round.ids[id] then
+                round.ids[id] = true
+                round.nIds = round.nIds + 1
+            end
             if (key.itemLevel or 0) > 0 then
                 ns.Deals.learnKey(id, key)
             end
@@ -98,7 +109,8 @@ function B.step()
         return
     end
     nextId = nextId + 1
-    round = { id = nextId, seen = 0, started = gt(), items = 0, found = 0 }
+    round = { id = nextId, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {}, nIds = 0,
+        queueWait = 0, answerWait = 0 }
     A.request({ all = true, round = round.id, seen = 0, cb = onPage })
 end
 
