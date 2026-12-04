@@ -1001,6 +1001,63 @@ do
     for _ = 1, 20 do B.tuneLevel(1) end
     check(B.level == 11, "level floor 11")
     B.level = 41
+    -- greenHigh fixed at 51: greenMid covers 41-50 every midEvery-th big round, greenLow below 41
+    -- every lowEvery-th, each in place of a greenHigh; when both fall on one round, greenLow goes first.
+    local G3, G4, G5 = 11005, 11006, 11007
+    items[G3] = { name = "Green Mace", vendor = 100, classID = 2, quality = 2, reqLevel = 48 }
+    items[G4] = { name = "Green Bow", vendor = 100, classID = 2, quality = 2, reqLevel = 53 }
+    items[G5] = { name = "Green Boots", vendor = 100, classID = 4, quality = 2, reqLevel = 20 }
+    for _, id in ipairs({ G3, G4, G5 }) do
+        browseAll[#browseAll + 1] = { itemKey = { itemID = id, itemLevel = 30 }, minPrice = 999999 }
+    end
+    q0 = #roundQueries()
+    ns.db.settings.greenLevel = 51
+    ns.db.settings.midEvery = 3
+    ns.db.settings.lowEvery = 5
+    ns.setRunning(true)
+    for _ = 1, 400 do tick(1) end
+    ns.setRunning(false)
+    qs = roundQueries()
+    local big, bad = {}, nil
+    for i = q0 + 1, #qs do
+        local q = qs[i]
+        if classesOf(q) == "2,4" and q.filters[1] == F.UncommonQuality then
+            local k = q.minLevel == 51 and not q.maxLevel and "H" or q.minLevel == 41 and q.maxLevel == 50 and "M"
+                or not q.minLevel and q.maxLevel == 40 and "L" or "?"
+            big[#big + 1] = k
+        end
+    end
+    local bigSeq = table.concat(big)
+    local nM, nL = select(2, bigSeq:gsub("M", "")), select(2, bigSeq:gsub("L", ""))
+    local nH = #big - nM - nL
+    -- per 15 big rounds: 5 greenMid, 3 greenLow, 7 greenHigh
+    check(#big >= 15 and not bigSeq:find("?", 1, true) and math.abs(nM - #big / 3) <= 1.5
+        and math.abs(nL - #big / 5) <= 1.5 and nH >= #big * 7 / 15 - 2, "big rounds with greenMid: " .. bigSeq)
+    check(B.lastBy.greenMid and B.lastBy.greenMid.items == 2 and B.lastBy.greenHigh.items == 1
+        and B.lastBy.greenLow.items == 1, "greenMid reads 41-50 (45 and 48), greenHigh 51+, greenLow below 41")
+    local st = {}
+    ns.status(function(m) st[#st + 1] = m end)
+    check(table.concat(st, "\n"):find("41%-50 every 3rd big round, below 41 every 5th big round"),
+        "status names the green bands")
+    -- /snipe census levels: one round per band with the AH's level filter
+    local G6 = 11008
+    items[G6] = { name = "Green Ring", vendor = 100, classID = 4, quality = 2, reqLevel = 58 }
+    browseAll[#browseAll + 1] = { itemKey = { itemID = G6, itemLevel = 30 }, minPrice = 999999 }
+    local said = {}
+    B.bandCensus(function(m) said[#said + 1] = m end)
+    q0 = #roundQueries()
+    ns.setRunning(true)
+    for _ = 1, 200 do tick(1) end
+    ns.setRunning(false)
+    qs = roundQueries()
+    check(qs[q0 + 1] and qs[q0 + 1].minLevel == 41 and qs[q0 + 1].maxLevel == 45 and qs[q0 + 4]
+        and qs[q0 + 4].minLevel == 56 and qs[q0 + 4].maxLevel == 60, "level census sends one query per band first")
+    local btext = table.concat(said, "\n")
+    check(B.bands.done and btext:find("41%-45: 1 rows") and btext:find("46%-50: 1 rows") and btext:find("51%-55: 1 rows")
+        and btext:find("56%-60: 1 rows") and btext:find("greenHigh from 51: 2 rows.*greenMid 41%-50"),
+        "level census reports each band and each start: " .. btext)
+    ns.db.settings.greenLevel, ns.db.settings.midEvery, ns.db.settings.lowEvery = 0, 3, 5
+    B.level = 41
     -- the game holds each request 0.5 s: the round says so
     local realReady = C_AuctionHouse.IsThrottledMessageSystemReady
     local held = 0

@@ -279,10 +279,17 @@ local function status(out)
         end
     end
     local B_ = ns.Browse
-    out(("gear rounds: greens from level %d up in the fast rounds%s%s"):format(B_.level,
-        ns.db.settings.greenLevel > 0 and " (fixed by greenLevel)" or " (tuned to ~10 s, never above 41)",
+    local s_ = ns.db.settings
+    local function every(n)
+        return n == 0 and "never" or ("every %d%s big round"):format(n, n == 1 and "st" or n == 2 and "nd"
+            or n == 3 and "rd" or "th")
+    end
+    out(("gear rounds: greens from level %d up in the fast rounds%s; %sbelow %d %s%s"):format(B_.level,
+        s_.greenLevel > 0 and " (fixed by greenLevel)" or " (tuned to ~10 s, never above 41)",
+        B_.level > B_.MID and ("%d-%d %s, "):format(B_.MID, B_.level - 1, every(s_.midEvery)) or "",
+        math.min(B_.level, B_.MID), every(s_.lowEvery),
         B_.levelsIgnored and (", |cffff8040level filter ignored: " .. B_.levelsIgnored .. "|r") or ""))
-    for _, kind in ipairs({ "rare", "greenHigh", "greenLow", "greens", "goods", "vendor", "all" }) do
+    for _, kind in ipairs({ "rare", "greenHigh", "greenMid", "greenLow", "greens", "band", "goods", "vendor", "all" }) do
         local b = ns.Browse.lastBy[kind]
         if b then
             out(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(
@@ -342,6 +349,7 @@ local function status(out)
     out(("bought %d for %s; last purchase answered in %s"):format(B.stats.bought, ns.money(B.stats.spent),
         B.stats.lastMs and ("%.0f ms"):format(B.stats.lastMs) or "-"))
 end
+ns.status = status
 
 local function settings(name, value)
     local s, spec = ns.db.settings, ns.Data.SETTINGS
@@ -428,6 +436,9 @@ SlashCmdList.FOREVERSNIPER = function(msg)
             status(add)
             add("")
             local unknown = ns.Browse.censusReport(add)
+            if ns.Browse.bands then
+                ns.Browse.bandReport(add)
+            end
             if unknown and unknown > 0 and tries <= 3 and C_Timer and C_Timer.After then
                 add(("  (counting again in 5 s, %d of 3)"):format(tries))
                 C_Timer.After(5, function()
@@ -439,6 +450,8 @@ SlashCmdList.FOREVERSNIPER = function(msg)
             ns.UI.report(lines)
         end
         build()
+    elseif cmd == "census" and rest == "levels" then
+        ns.Browse.bandCensus(ns.print)
     elseif cmd == "census" then
         ns.Browse.censusReport(ns.print)
     elseif cmd == "reset" then
@@ -450,6 +463,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | filtertest | census | report | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | filtertest | census [levels] | report | set [name value] | reset yes]")
     end
 end

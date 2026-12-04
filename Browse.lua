@@ -5,8 +5,14 @@
 --   rare      weapons and armour, Rare and above: about 1 s, before every big gear round
 --   greenHigh Uncommon weapons and armour from required level B.level up: disenchanting pays
 --             most there (dust and essence value rises with level). B.level moves 5 levels at
---             a time so this round takes about 10 s, and never goes above 41.
---   greenLow  Uncommon weapons and armour below B.level: every lowEvery-th big gear round
+--             a time so this round takes about 10 s, and the tuner never takes it above 41
+--             (the greenLevel setting can fix it higher, up to 56).
+--   greenMid  Uncommon weapons and armour from 41 up to B.level - 1 (only when B.level > 41):
+--             every midEvery-th big gear round
+--   greenLow  Uncommon weapons and armour below 41 (below B.level, if that is lower): every
+--             lowEvery-th big gear round
+--   band      /snipe census levels: Uncommon weapons and armour in one 5-level band (41-45 ...
+--             56-60), to measure each band's rows, pages and time with the AH's own level filter
 --   goods     trade goods and recipes, every quality (cloth, herbs and ore are white)
 --   vendor    greys and whites, in place of every vendorEvery-th goods round, vendor flips only
 -- Every full scan still checks all items.
@@ -22,7 +28,10 @@ B.IGNORED_SHARE = 0.05 -- more rows than this outside a round's categories: the 
 B.IGNORED_MIN = 20 -- rows with a known category needed before judging that
 
 B.TARGET = { 7, 12 } -- seconds: a greenHigh round outside this moves B.level by 5
-B.LEVELS = { 11, 41 } -- B.level stays within these: greens 41-60 always stay in the fast rounds
+B.LEVELS = { 11, 41 } -- the tuner keeps B.level within these
+B.MID = 41 -- greenMid starts here; greenLow is everything below it
+B.BANDS = { { 41, 45 }, { 46, 50 }, { 51, 55 }, { 56, 60 } } -- /snipe census levels
+B.BAND_TRIES = 3 -- a band round cut short is tried again this many times
 
 local UNCOMMON_UP = { "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }
 local RARE_UP = { "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }
@@ -35,7 +44,9 @@ local GEAR = { 2, 4 }
 B.KINDS = {
     rare = { classes = GEAR, quality = RARE_UP, gear = true },
     greenHigh = { classes = GEAR, quality = UNCOMMON, levels = "high", gear = true },
+    greenMid = { classes = GEAR, quality = UNCOMMON, levels = "mid", gear = true },
     greenLow = { classes = GEAR, quality = UNCOMMON, levels = "low", gear = true },
+    band = { classes = GEAR, quality = UNCOMMON, levels = "band" },
     greens = { classes = GEAR, quality = UNCOMMON, gear = true }, -- when level filters are ignored
     goods = { classes = { 7, 9 } },
     vendor = { quality = POOR_COMMON, vendorOnly = true },
@@ -47,12 +58,14 @@ local round -- the round in progress: { id, kind, seen, started, items, found, .
 local nextRound = 0
 local nextId = 0
 local turn, goodsTurn, gearTurn, bigTurn = 0, 0, 0, 0 -- rounds started, for the cycle
+local midDue = false -- a greenMid round is owed (its turn fell on a greenLow round)
 local recent = {} -- item id -> { price, at } of the last candidate made from a round
 B.last = nil -- the last full round: { kind, secs, items, ids, pages, found, queueWait, answerWait, at }
 B.lastBy = {} -- kind -> the same, per kind
 B.ignored = nil -- why the server was found to ignore the filters (rounds then go unfiltered)
 B.levelsIgnored = nil -- why the level filter seems ignored (greens then go in one round)
 B.censusBy = {} -- gear round kind -> its census (/snipe census)
+B.bands = nil -- /snipe census levels: { queue = { band, ... }, results = { [i] = {...} }, started, done, report }
 
 local function gt()
     return GetTime()
@@ -125,6 +138,9 @@ local function nextKind()
     if s.browseFilters ~= 1 or B.ignored then
         return "all"
     end
+    if B.bands and B.bands.queue[1] and not B.levelsIgnored then
+        return "band" -- the level census runs before the cycle goes on
+    end
     turn = turn + 1
     if turn % 2 == 1 then
         goodsTurn = goodsTurn + 1
@@ -141,8 +157,17 @@ local function nextKind()
         return "greens"
     end
     bigTurn = bigTurn + 1
+    if s.midEvery > 0 and bigTurn % s.midEvery == 0 then
+        midDue = true
+    end
     if s.lowEvery > 0 and bigTurn % s.lowEvery == 0 then
         return "greenLow"
+    end
+    if midDue then
+        midDue = false
+        if B.level > B.MID then
+            return "greenMid"
+        end
     end
     return "greenHigh"
 end
@@ -163,6 +188,22 @@ local function tuneLevel(secs)
     ns.db.greenLevel = B.level
 end
 B.tuneLevel = tuneLevel
+
+-- The required level range of a round kind: minLevel, maxLevel (nil: open).
+local function levelsOf(kind)
+    local l = B.KINDS[kind].levels
+    if l == "high" then
+        return B.level, nil
+    elseif l == "mid" then
+        return B.MID, B.level - 1
+    elseif l == "low" then
+        return nil, math.min(B.level, B.MID) - 1
+    elseif l == "band" then
+        local b = B.bands.queue[1]
+        return b[1], b[2]
+    end
+end
+B.levelsOf = levelsOf
 
 -- Rounds wait for: Start, the open AH, no full scan awaited, no purchase or quote, no other
 -- search queued, no candidate waiting, and a fresh top deal (keeping it fresh comes first).
@@ -191,12 +232,35 @@ local function stop(why, full)
         if round.kind == "greenHigh" then
             tuneLevel(B.last.secs)
         end
+        if round.kind == "band" and B.bands then
+            local b = table.remove(B.bands.queue, 1)
+            B.bands.results[#B.bands.results + 1] = { lo = b[1], hi = b[2], rows = round.items, items = round.nIds,
+                pages = round.pages, secs = B.last.secs, throttle = round.throttleWait }
+            B.bands.tries = 0
+            if not B.bands.queue[1] then
+                B.bands.done = time()
+                if B.bands.report then
+                    B.bandReport(B.bands.report)
+                end
+            end
+        end
         B.lastBy[round.kind] = B.last
         B.rounds = (B.rounds or 0) + 1
     elseif round then
         -- A round that ended early: why, and how far it got (shown in the window and /snipe status).
         B.lastStop = { kind = round.kind, why = why or "?", items = round.items, secs = gt() - round.started, at = time() }
         B.stopped = (B.stopped or 0) + 1
+        if round.kind == "band" and B.bands then
+            -- cut short (your own search, a closed AH ...): the same band again, a few times at most
+            B.bands.tries = (B.bands.tries or 0) + 1
+            if B.bands.tries >= B.BAND_TRIES or why == "level filter ignored" or why == "filters ignored" then
+                B.bands.failed = why or "?"
+                B.bands.queue = {}
+                if B.bands.report then
+                    B.bands.report("level census stopped: " .. B.bands.failed)
+                end
+            end
+        end
     end
     round = nil
     nextRound = gt() + B.GAP
@@ -244,8 +308,9 @@ local function onPage(res, why, req)
             if not c then
                 -- a green round's rows are Uncommon and within its level range, loaded or not
                 c = { rows = 0, levels = {}, suffixes = {}, key = key,
-                    green = round.kind == "greenHigh" or round.kind == "greenLow" or round.kind == "greens",
-                    range = round.minLv and (round.minLv .. "-60") or round.maxLv and ("1-" .. round.maxLv) or nil }
+                    green = round.kind == "greenHigh" or round.kind == "greenMid" or round.kind == "greenLow"
+                        or round.kind == "greens",
+                    range = (round.minLv or round.maxLv) and ((round.minLv or 1) .. "-" .. (round.maxLv or 60)) or nil }
                 round.census[id] = c
             end
             c.rows = c.rows + 1
@@ -329,8 +394,7 @@ function B.step()
     if fixed > 0 then
         B.level = fixed
     end
-    local minLv = k.levels == "high" and B.level or nil
-    local maxLv = k.levels == "low" and B.level - 1 or nil
+    local minLv, maxLv = levelsOf(kind)
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
         nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {},
         keyAt = V.lookups.key, keyMissAt = V.lookups.keyMiss, loadsAt = ns.loads.asked,
@@ -425,7 +489,7 @@ end
 -- The gear census: the latest round of each gear kind merged (the split rounds together
 -- cover all Uncommon-and-above gear), else the latest unfiltered round.
 function B.mergedCensus()
-    local kinds = { "rare", "greenHigh", "greenLow", "greens" }
+    local kinds = { "rare", "greenHigh", "greenMid", "greenLow", "greens" }
     local c, names = { rows = {}, total = 0, pages = 0, secs = 0 }, {}
     for _, kind in ipairs(kinds) do
         local k = B.censusBy[kind]
@@ -573,6 +637,56 @@ function B.censusReport(report)
     report(("  versions: %d of %d items listed with several random suffixes, %d with several item levels%s"):format(
         multiSuffix, items, multiLevel, #examples > 0 and (" (e.g. " .. table.concat(examples, "; ") .. ")") or ""))
     return unknownItems + notLoaded
+end
+
+-- /snipe census levels: one browse round per 5-level band of Uncommon weapons and armour
+-- (41-45 ... 56-60), with the AH's own level filter, so each band's rows, pages and time are
+-- measured, loaded items or not. The rounds run next, while the cycle waits (about 20-30 s).
+function B.bandCensus(report)
+    if ns.db.settings.browseFilters ~= 1 or B.ignored or B.levelsIgnored then
+        return report("level census needs the browse filters (browseFilters 1, honoured by the server)")
+    end
+    local queue = {}
+    for i, b in ipairs(B.BANDS) do
+        queue[i] = { b[1], b[2] }
+    end
+    B.bands = { queue = queue, results = {}, started = time(), tries = 0, report = report }
+    report("level census: 4 browse rounds (greens 41-45, 46-50, 51-55, 56-60) start next"
+        .. (ns.running and A.open and "" or " once the AH is open and the sniper is started")
+        .. "; results here and in /snipe report")
+end
+
+-- The level census's results, and the greenHigh round time each starting level would give.
+function B.bandReport(report)
+    local b = B.bands
+    if not b then
+        return report("level census: not run this session (/snipe census levels)")
+    end
+    local r = b.results
+    if not b.done then
+        return report(("level census: %d of %d bands measured%s"):format(#r, #r + #b.queue,
+            b.failed and (", stopped: " .. b.failed) or ", the rest still to come"))
+    end
+    report(("level census of Uncommon weapons and armour by required level (AH level filter, %s ago):")
+        :format(ns.ago and ns.ago(time() - b.done) or (time() - b.done .. "s")))
+    for _, x in ipairs(r) do
+        report(("  %d-%d: %d rows (%d items), %d pages, %.1fs (%.2fs per page)"):format(x.lo, x.hi, x.rows, x.items,
+            x.pages, x.secs, x.secs / math.max(1, x.pages)))
+    end
+    -- greenHigh from each band's start up to 60, greenMid the bands below it
+    for i, x in ipairs(r) do
+        local hi, mid, rows = 0, 0, 0
+        for j, y in ipairs(r) do
+            if j >= i then
+                hi, rows = hi + y.secs, rows + y.rows
+            else
+                mid = mid + y.secs
+            end
+        end
+        report(("  greenHigh from %d: %d rows, ~%.0fs%s%s"):format(x.lo, rows, hi,
+            i > 1 and ("; greenMid 41-" .. (x.lo - 1) .. " ~" .. ("%.0f"):format(mid) .. "s") or "",
+            x.lo == B.level and "  <- now" or ""))
+    end
 end
 
 function B.onClose()

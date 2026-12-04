@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.16.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.17.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -32,6 +32,10 @@ Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filte
 
 `/snipe report` opens a window with everything `/snipe status` and `/snipe census` print, for one
 screenshot (the census counts again by itself while the game loads items); its text can also be copied (click in it, Ctrl+A, Ctrl+C) and pasted as text.
+
+`/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
+browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
+round time each starting level would give. The results print when done and show in `/snipe report`.
 
 `/snipe census` (after a gear round) counts that round's rows by quality and, for greens, by required
 level, with each group's pages, time and median disenchant value, and how one item's versions differ.
@@ -63,8 +67,9 @@ and how long the last purchase took to be answered.
 | browseFilters | 1 | browse rounds use the AH's quality and category filters (0: browse everything) |
 | vendorEvery | 5 | every 5th goods round browses greys and whites instead, for vendor flips only (0: never; full scans still check them) |
 | keyNames | 1 | ask the AH for the names of unnamed browse suffixes (each key at most every 10 min); 0: learn them only from deal checks |
-| lowEvery | 5 | every 5th gear round browses greens below the greenHigh level (0: never) |
-| greenLevel | 0 | greenHigh rounds start at this required level; 0 tunes it to ~10 s rounds, never above 41 |
+| lowEvery | 5 | every 5th big gear round browses greens below 41 (0: never) |
+| midEvery | 3 | every 3rd big gear round browses greens from 41 up to the greenHigh level, when that is above 41 (0: never) |
+| greenLevel | 0 | greenHigh rounds start at this required level (41, 46, 51 or 56 to fix it higher); 0 tunes it to ~10 s rounds, never above 41 |
 
 ## How it values items
 
@@ -121,9 +126,12 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
     every `vendorEvery`-th one is a **vendor** round instead: greys and whites, vendor flips only.
   - gear alternates **rare** (weapons and armour, Rare and above, ~1 s) and a big round: **greenHigh** (Uncommon weapons
     and armour from a required level up to 60: disenchant value rises steeply with level).
-    greenHigh's starting level moves 5 levels at a time to keep the round near 10 s, and never goes
-    above 41, so greens 41-60 are always in the fast rounds.
-  - every `lowEvery`-th big round is **greenLow**: the greens below that level.
+    greenHigh's starting level moves 5 levels at a time to keep the round near 10 s, and the tuner never
+    takes it above 41; `greenLevel` can fix it higher.
+  - every `midEvery`-th big round is **greenMid** (when greenHigh starts above 41): greens from 41 up to
+    greenHigh's start.
+  - every `lowEvery`-th big round is **greenLow**: the greens below 41. greenMid and greenLow each take a
+    greenHigh round's place (with 3 and 5: of 15 big rounds, 7 greenHigh, 5 greenMid, 3 greenLow).
   Each deal is still valued by the item itself (its own disenchant result), not by its level range.
   Every full scan still checks all items, greys and whites included. If a round sees more than 5%
   of its rows outside its categories, the server is ignoring the filter: rounds then browse
