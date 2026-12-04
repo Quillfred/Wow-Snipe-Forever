@@ -116,7 +116,7 @@ function U.scanLine()
     end
     parts[#parts + 1] = ns.Deals.waiting() .. " to check"
     if not ns.marketReady() then
-        parts[#parts + 1] = "|cffffcc00building market data (vendor deals only)|r"
+        parts[#parts + 1] = "|cffffcc00building market data (vendor and disenchant deals only)|r"
     end
     return table.concat(parts, " | ")
 end

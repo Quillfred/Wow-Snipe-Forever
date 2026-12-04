@@ -125,7 +125,11 @@ local function stop(why, full)
     if round and full then
         B.last = { kind = round.kind, secs = gt() - round.started, items = round.items, found = round.found,
             at = time(), pages = round.pages, ids = round.nIds, queueWait = round.queueWait,
-            answerWait = round.answerWait }
+            answerWait = round.answerWait, throttleWait = round.throttleWait }
+        if round.kind == "gear" or round.kind == "all" then
+            B.census = { rows = round.census, total = round.items, pages = round.pages, secs = B.last.secs,
+                kind = round.kind, at = time() }
+        end
         B.lastBy[round.kind] = B.last
         B.rounds = (B.rounds or 0) + 1
     elseif round then
@@ -145,6 +149,7 @@ local function onPage(res, why, req)
     if req and req.sentAt then
         round.pages = round.pages + 1
         round.queueWait = round.queueWait + (req.sentAt - req.queuedAt)
+        round.throttleWait = round.throttleWait + (req.throttled or 0)
         round.answerWait = round.answerWait + (req.answeredAt - req.sentAt)
     end
     if not res then
@@ -173,6 +178,15 @@ local function onPage(res, why, req)
             if (key.itemLevel or 0) > 0 then
                 ns.Deals.learnKey(id, key)
             end
+            -- The gear census (/snipe census): rows per item and the versions it is listed under.
+            local c = round.census[id]
+            if not c then
+                c = { rows = 0, levels = {}, suffixes = {}, key = key }
+                round.census[id] = c
+            end
+            c.rows = c.rows + 1
+            c.levels[key.itemLevel or 0] = true
+            c.suffixes[key.itemSuffix or 0] = true
             if inClass then
                 -- Is the server honouring the category filter? (instant: no item load needed)
                 local c = classOf(id)
@@ -215,7 +229,7 @@ function B.step()
     local kind = nextKind()
     local k = B.KINDS[kind]
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
-        nIds = 0, queueWait = 0, answerWait = 0, known = 0, outside = 0 }
+        nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {} }
     A.request({ all = true, round = round.id, seen = 0, filters = qualityFilters(k.quality),
         classes = classFilters(k.classes), cb = onPage })
 end
@@ -299,6 +313,101 @@ function B.filterTest(report)
             end }, true)
     end
     nextTest()
+end
+
+-- /snipe census: the last gear round's rows by quality and, for greens, by required level,
+-- with each group's page count and time at the round's own pace, and the median disenchant
+-- value of the greens in each level range. Also how one item's versions differ (item level,
+-- random suffix). Items not loaded yet are asked for: run it again a few seconds later.
+function B.censusReport(report)
+    local c = B.census
+    if not c then
+        return report("census: no gear round has finished yet this session (press Start and wait for one)")
+    end
+    local perPage = c.total / math.max(1, c.pages)
+    local secPage = c.secs / math.max(1, c.pages)
+    local function cost(rows)
+        local pages = math.ceil(rows / perPage)
+        return ("%d rows, %d pages, ~%.0fs"):format(rows, pages, pages * secPage)
+    end
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local day = D.today()
+    local byQ = { 0, 0, 0 } -- uncommon, rare, epic and above
+    local greens = {} -- level range start -> { rows, items, de = { values } }
+    local unknownRows, unknownItems, items, multiLevel, multiSuffix = 0, 0, 0, 0, 0
+    local examples = {}
+    for id, e in pairs(c.rows) do
+        items = items + 1
+        local nl, ns_ = 0, 0
+        for _ in pairs(e.levels) do
+            nl = nl + 1
+        end
+        for _ in pairs(e.suffixes) do
+            ns_ = ns_ + 1
+        end
+        if ns_ > 1 then
+            multiSuffix = multiSuffix + 1
+        end
+        local name, _, q, _, req = get(id)
+        if nl > 1 then
+            multiLevel = multiLevel + 1
+            if #examples < 3 then
+                local lv = {}
+                for l in pairs(e.levels) do
+                    lv[#lv + 1] = l
+                end
+                table.sort(lv)
+                examples[#examples + 1] = (name or ("item " .. id)) .. ": " .. table.concat(lv, "/")
+            end
+        end
+        if not name or not q then
+            unknownRows, unknownItems = unknownRows + e.rows, unknownItems + 1
+            if C_Item and C_Item.RequestLoadItemDataByID then
+                C_Item.RequestLoadItemDataByID(id)
+            end
+        elseif q >= 2 then
+            local qi = math.min(q, 4) - 1
+            byQ[qi] = byQ[qi] + e.rows
+            if q == 2 then
+                req = req or 0
+                local start = req <= 10 and 1 or math.floor((req - 1) / 5) * 5 + 1
+                local g = greens[start]
+                if not g then
+                    g = { rows = 0, items = 0, de = {} }
+                    greens[start] = g
+                end
+                g.rows, g.items = g.rows + e.rows, g.items + 1
+                local v = V.de(id, day)
+                if v then
+                    g.de[#g.de + 1] = v
+                end
+            end
+        end
+    end
+    report(("census of the last %s round: %d rows, %d items, %d pages in %.1fs (%.0f rows and %.2fs per page)")
+        :format(c.kind, c.total, items, c.pages, c.secs, perPage, secPage))
+    if unknownItems > 0 then
+        report(("  %d items (%d rows) not loaded yet: run /snipe census again in a few seconds"):format(unknownItems,
+            unknownRows))
+    end
+    report("  Uncommon: " .. cost(byQ[1]))
+    report("  Rare: " .. cost(byQ[2]))
+    report("  Epic and above: " .. cost(byQ[3]))
+    report("  Rare and above: " .. cost(byQ[2] + byQ[3]))
+    local starts = {}
+    for st in pairs(greens) do
+        starts[#starts + 1] = st
+    end
+    table.sort(starts)
+    report("  Uncommon by required level (rows, pages, time; median disenchant value of priced items):")
+    for _, st in ipairs(starts) do
+        local g = greens[st]
+        local med = ns.Pricing.median(g.de)
+        report(("    %d-%d: %s; %d items, DE %s (%d priced)"):format(st, st == 1 and 10 or st + 4, cost(g.rows),
+            g.items, med and ns.money(med) or "-", #g.de))
+    end
+    report(("  versions: %d of %d items listed with several random suffixes, %d with several item levels%s"):format(
+        multiSuffix, items, multiLevel, #examples > 0 and (" (e.g. " .. table.concat(examples, "; ") .. ")") or ""))
 end
 
 function B.onClose()

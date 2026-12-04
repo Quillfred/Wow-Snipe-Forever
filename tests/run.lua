@@ -114,6 +114,18 @@ do -- profit: 5% cut and lost deposit
     check(P.buyLimit(nil, 0, S) == nil, "no value, no deal")
     check(P.profit(948500, 2, 1000000) == 897000, "profit")
 end
+do -- quantile and the early price rules
+    check(P.quantile({ 5, 1, 4, 2, 3, 6, 7, 8 }, 0.25) == 2 and P.quantile({}, 0.5) == nil, "quantile")
+    local s2 = setmetatable({ deMinScans = 8 }, { __index = S })
+    local m = { low = 100, recentScans = 8, lastDay = 10, share = 0.2 }
+    check(P.earlyPrice(m, 10, s2) == 100, "early price")
+    m.recentScans = 7
+    check(P.earlyPrice(m, 10, s2) == nil, "early price needs enough scans")
+    m.recentScans, m.share = 8, 0.9
+    check(P.earlyPrice(m, 10, s2) == nil, "early price: one seller")
+    m.share = 0.2
+    check(P.earlyPrice(m, 13, s2) == nil, "early price: stale")
+end
 do -- commodity picking respects limit, own listings, units, spend and money
     local r = { { u = 100, c = 5 }, { u = 110, c = 5, own = true }, { u = 120, c = 50 }, { u = 900, c = 5 } }
     local q, t = P.pickCommodity(r, 150, 20, 1e9, 1e9)
@@ -217,7 +229,7 @@ end
 _G.GetItemInfo = function(id)
     local it = items[id]
     if it then
-        return it.name, nil, nil, nil, nil, nil, nil, nil, nil, "icon", it.vendor
+        return it.name, nil, it.quality or 1, nil, it.reqLevel or 0, nil, nil, nil, nil, "icon", it.vendor
     end
 end
 _G.GetItemInfoInstant = function(id)
@@ -666,6 +678,36 @@ SkillRouteAPI.DisenchantLoot = function() error("boom") end
 ns.Value.clear()
 check(ns.Value.de(DEGEAR, today) == nil, "failing interface rejected")
 SkillRouteAPI.DisenchantLoot = goodLoot
+-- Before minDays: materials need deMinScans scans (today and yesterday); the lower quartile is used.
+do
+    local function oneDay(prices)
+        local s = {}
+        for i = 1, #prices do s[i] = 0.1 end
+        return { [today] = { p = prices, s = s } }
+    end
+    local saved = { ns.realm.items[DUST], ns.realm.items[ESSENCE] }
+    ns.realm.items[DUST] = oneDay({ 20000, 20000, 20000, 20000, 20000, 20000, 20000 }) -- 7 scans
+    ns.realm.items[ESSENCE] = oneDay({ 40000, 40000, 40000, 40000, 40000, 40000, 40000, 40000 })
+    ns.Data.clearCache(); ns.Value.clear()
+    check(ns.Value.de(DEGEAR, today) == nil, "too few material scans: no early disenchant value")
+    ns.realm.items[DUST] = oneDay({ 30000, 16000, 20000, 20000, 25000, 22000, 18000, 21000 }) -- quartile 18000
+    ns.Data.clearCache(); ns.Value.clear()
+    -- 0.75 x 3.5 x floor(18000 x 0.95) + 0.25 x 1.5 x 38000 = 44887.5 + 14250
+    check(ns.Value.de(DEGEAR, today) == 59137, "early value uses the lower quartile: " .. tostring(ns.Value.de(DEGEAR, today)))
+    SkillRouteAPI.AHPrice = function(id) return id == DUST and 10000 or nil end
+    ns.Value.clear()
+    check(ns.Value.de(DEGEAR, today) == math.floor(0.75 * 3.5 * 9500 + 14250), "SkillRoute's cheaper price lowers it")
+    SkillRouteAPI.AHPrice = function() error("boom") end
+    ns.Value.clear()
+    check(ns.Value.de(DEGEAR, today) == 59137, "a failing AHPrice is ignored")
+    ns.realm.items[ESSENCE] = nil
+    SkillRouteAPI.AHPrice = function() return 50000 end
+    ns.Data.clearCache(); ns.Value.clear()
+    check(ns.Value.de(DEGEAR, today) == nil, "SkillRoute's price alone is not enough")
+    SkillRouteAPI.AHPrice = function() return nil end
+    ns.realm.items[DUST], ns.realm.items[ESSENCE] = saved[1], saved[2]
+    ns.Data.clearCache(); ns.Value.clear()
+end
 ns.db.settings.disenchant = 0
 ns.Value.clear()
 check(ns.Value.de(DEGEAR, today) == nil, "disenchant setting off")
@@ -794,6 +836,29 @@ do
     local found
     for _, d in ipairs(ns.Deals.list) do if d.id == W1 and d.reason == "vendor" then found = true end end
     check(found, "vendor round finds a grey vendor flip")
+    -- /snipe census: the last gear round by quality and green required level
+    items[G1].reqLevel = 23
+    local cen = {}
+    ns.Browse.censusReport(function(m) cen[#cen + 1] = m end)
+    local ctext = table.concat(cen, "\n")
+    check(ctext:find("census of the last gear round: 2 rows, 2 items") and ctext:find("Uncommon: 1 rows")
+        and ctext:find("Rare: 1 rows") and ctext:find("21%-25: 1 rows"), "census counts: " .. ctext)
+    -- the game holds each request 0.5 s: the round says so
+    local realReady = C_AuctionHouse.IsThrottledMessageSystemReady
+    local held = 0
+    C_AuctionHouse.IsThrottledMessageSystemReady = function()
+        held = held + 1
+        return held % 6 == 0 -- ready on every 6th frame
+    end
+    local rounds0 = ns.Browse.rounds
+    ns.setRunning(true)
+    for _ = 1, 150 do tick(1) end
+    ns.setRunning(false)
+    for _ = 1, 50 do tick(1) end
+    C_AuctionHouse.IsThrottledMessageSystemReady = realReady
+    local lg = ns.Browse.last
+    check(ns.Browse.rounds > rounds0 and lg.throttleWait > 0.3 * lg.pages and lg.throttleWait <= lg.queueWait + 1e-9,
+        ("throttle wait recorded: %.2fs over %d pages, %.2fs waiting"):format(lg.throttleWait, lg.pages, lg.queueWait))
     -- /snipe filtertest: both checks pass on a server that honours the filters
     local printed = {}
     local realAdd = DEFAULT_CHAT_FRAME.AddMessage

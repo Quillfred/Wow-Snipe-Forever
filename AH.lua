@@ -114,8 +114,13 @@ function A.close()
     end
 end
 
+-- The game's own pacing: send only when it says ready. The time it held the next request is
+-- kept on that request (req.throttled) so rounds can show how much of their wait is the game's.
 local function throttleOk()
     if not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
+        if notReadySince and queue[1] then
+            queue[1].throttled = (queue[1].throttled or 0) + (now() - notReadySince)
+        end
         notReadySince = nil
         return true
     end

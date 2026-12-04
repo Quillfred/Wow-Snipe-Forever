@@ -25,6 +25,7 @@ D.SETTINGS = {
     testCap = { 50000, 1, 10000000 }, -- the buy test never spends more (5g)
     dePct = { 0.85, 0.05, 0.99 }, -- buy for disenchanting at most at this share of its value
     disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
+    deMinScans = { 8, 1, 64 }, -- scans of a material (today and yesterday) before its early price is used
     minSales = { 1, 0, 1000 }, -- market deals only for items selling at least this many a day
     sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
     browseFilters = { 1, 0, 1 }, -- 1: browse rounds use the AH's quality and category filters

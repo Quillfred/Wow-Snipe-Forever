@@ -19,14 +19,23 @@ local function api()
 end
 V.api = api
 
--- What one material sells for to us: our trusted market value, else SkillRoute's fresh AH
--- price, after the 5% cut.
+-- What one material sells for to us, after the 5% cut: our trusted market value; before that
+-- (fewer than minDays of data), a cautious early price from our own recent scans, lowered to
+-- SkillRoute's fresh AH price when that is cheaper. No own data: no price (no deal).
 local function matPrice(id, day)
+    local s = ns.db.settings
     local m = D.market(ns.realm, id, day)
-    local v = (P.marketProblem(m, day, ns.db.settings) == nil) and m.value or nil
+    local v = (P.marketProblem(m, day, s) == nil) and m.value or nil
     if not v then
-        local A = api()
-        v = A and A.AHPrice(id)
+        v = P.earlyPrice(m, day, s)
+        local A = v and api()
+        local ok, sr = false, nil
+        if A then
+            ok, sr = pcall(A.AHPrice, id)
+        end
+        if ok and P.finite(sr) and sr > 0 and sr < v then
+            v = sr
+        end
     end
     return v and math.floor(v * (1 - P.AH_CUT)) or nil
 end

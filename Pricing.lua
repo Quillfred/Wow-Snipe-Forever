@@ -140,9 +140,34 @@ end
 -- Market value from saved history: days = { [dayNumber] = { p = {scan prices}, s = {shares} } }.
 -- Returns a table { value, days, scans, lastDay, share } or nil without data in the last 14 days.
 -- value: recency-weighted median of each day's median scan price.
+-- The q-quantile (0-1) of a list, nearest rank; nil for an empty list.
+function P.quantile(list, q)
+    if #list == 0 then
+        return nil
+    end
+    local t = {}
+    for i, x in ipairs(list) do
+        t[i] = x
+    end
+    table.sort(t)
+    return t[math.max(1, math.ceil(#t * q))]
+end
+
+-- A material's price before the market is trusted (minDays): the lower quartile of the last
+-- two days' scans, once there are minScans of them, the newest is fresh and no one seller
+-- makes the price. nil otherwise.
+function P.earlyPrice(m, today, s)
+    if not m or not m.low or m.recentScans < s.deMinScans or today - m.lastDay > s.staleDays
+        or (m.share or 0) > s.maxSellerShare then
+        return nil
+    end
+    return m.low
+end
+
 function P.marketValue(days, today)
     local vals, wts, shares = {}, {}, {}
     local nDays, nScans, last = 0, 0, nil
+    local recent = {} -- every scan price of today and yesterday, for the early (cautious) value
     local sold, secs = 0, 0
     for d, e in pairs(days) do
         local age = today - d
@@ -155,6 +180,11 @@ function P.marketValue(days, today)
             wts[#wts + 1] = w
             shares[#shares + 1] = P.median(e.s) or 0
             nDays, nScans = nDays + 1, nScans + #e.p
+            if age <= 1 then
+                for _, x in ipairs(e.p) do
+                    recent[#recent + 1] = x
+                end
+            end
             if not last or d > last then
                 last = d
             end
@@ -169,6 +199,9 @@ function P.marketValue(days, today)
         scans = nScans,
         lastDay = last,
         share = P.weightedMedian(shares, wts),
+        -- before minDays: the lower quartile of the last two days' scan prices, and how many
+        low = P.quantile(recent, 0.25),
+        recentScans = #recent,
         -- units sold per day, from the cheap units that disappeared between close scans
         rate = secs >= P.SALES_MIN_SECS and sold / secs * 86400 or nil,
     }

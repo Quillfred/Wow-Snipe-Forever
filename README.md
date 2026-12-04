@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.7.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.8.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -20,10 +20,16 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
   - Commodities: the first press asks for a price quote, the second confirms it. It cancels when the
     quote is more than 5% above what was seen, or when the profit at the quoted price is under the minimum.
   - A deal last checked more than 8 seconds ago is checked again first: press once more.
-- For the first 3 days it only offers **vendor deals** (cheaper than what a merchant pays),
-  while it builds market data. Market deals start after that.
+- For the first 3 days it offers **vendor deals** (cheaper than what a merchant pays) and
+  **disenchant deals** while it builds market data. Market resale deals start after that.
+  Disenchant deals need each material to have `deMinScans` (8) full-scan prices from today and
+  yesterday; until 3 days exist the material is priced cautiously at the lower quartile of those
+  scans (or SkillRoute's AH price, if lower).
 
-Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | set [name value] | reset yes`.
+Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | census | set [name value] | reset yes`.
+
+`/snipe census` (after a gear round) counts that round's rows by quality and, for greens, by required
+level, with each group's pages, time and median disenchant value, and how one item's versions differ.
 
 `/snipe status` shows the last scan's timings (server answer, reading, evaluating), the search round trip
 and how long the last purchase took to be answered.
@@ -46,6 +52,7 @@ and how long the last purchase took to be answered.
 | sound | 1 | 0 turns the alert sound off |
 | minSales / sellDays | 1 / 3 | market deals only for items selling this many a day; buy at most what sells in this many days |
 | disenchant / dePct | 1 / 0.85 | value gear by disenchanting (needs SkillRoute); buy at most at this share of that value |
+| deMinScans | 8 | full-scan prices a material needs (today and yesterday) before its early price is used |
 | browseFilters | 1 | browse rounds use the AH's quality and category filters (0: browse everything) |
 | vendorEvery | 5 | every 5th round browses greys and whites for vendor flips only (0: never; full scans still check them) |
 

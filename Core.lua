@@ -91,7 +91,8 @@ handlers.PLAYER_LOGIN = function()
     ns.Buy.init()
     if not ns.marketReady() then
         ns.print("building market data: market deals start after " .. ns.db.settings.minDays
-            .. " days of scans; vendor deals work from the first scan")
+            .. " days of scans; vendor deals work from the first scan, disenchant deals once materials have "
+            .. ns.db.settings.deMinScans .. " scans")
     end
 end
 
@@ -222,8 +223,8 @@ local function status()
         if b then
             ns.print(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(
                 kind, b.items, b.ids, b.secs, b.pages, b.found))
-            ns.print(("  where the time went: %.1fs waiting to send pages, %.1fs waiting for answers, %.1fs reading")
-                :format(b.queueWait, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
+            ns.print(("  where the time went: %.1fs waiting to send pages (%.1fs of it the game's throttle), %.1fs waiting for answers, %.1fs reading")
+                :format(b.queueWait, b.throttleWait or 0, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
         end
     end
     if ns.Browse.rounds then
@@ -328,6 +329,8 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         end
         ns.print("filter test: sending two browse queries (Uncommon and above; weapons and armour)...")
         ns.Browse.filterTest(ns.print)
+    elseif cmd == "census" then
+        ns.Browse.censusReport(ns.print)
     elseif cmd == "reset" then
         if rest ~= "yes" then
             return ns.print("/snipe reset yes  wipes this realm's price history")
@@ -337,6 +340,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | filtertest | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | filtertest | census | set [name value] | reset yes]")
     end
 end
