@@ -24,6 +24,13 @@ function B.running()
     return round ~= nil
 end
 
+-- Items seen and seconds so far in the round in progress, or nil.
+function B.progress()
+    if round then
+        return round.items, gt() - round.started
+    end
+end
+
 -- Rounds wait for: Start, the open AH, no full scan awaited, no purchase or quote, no other
 -- search queued, no candidate waiting, and a fresh top deal (keeping it fresh comes first).
 local function canStart()
@@ -40,6 +47,11 @@ end
 local function stop(why, full)
     if round and full then
         B.last = { secs = gt() - round.started, items = round.items, found = round.found, at = time() }
+        B.rounds = (B.rounds or 0) + 1
+    elseif round then
+        -- A round that ended early: why, and how far it got (shown in the window and /snipe status).
+        B.lastStop = { why = why or "?", items = round.items, secs = gt() - round.started, at = time() }
+        B.stopped = (B.stopped or 0) + 1
     end
     round = nil
     nextRound = gt() + B.GAP

@@ -219,7 +219,13 @@ local function status()
     end
     local b = ns.Browse.last
     if b then
-        ns.print(("last browse round: %d items in %.1fs, %d to check"):format(b.items, b.secs, b.found))
+        ns.print(("last browse round: %d items in %.1fs, %d to check; %d rounds done"):format(b.items, b.secs, b.found,
+            ns.Browse.rounds or 0))
+    end
+    local x = ns.Browse.lastStop
+    if x then
+        ns.print(("browse rounds stopped early: %d; last after %d items, %.0fs: %s"):format(ns.Browse.stopped or 0,
+            x.items, x.secs, x.why))
     end
     ns.print("disenchant values: " .. (ns.db.settings.disenchant ~= 1 and "off"
         or (ns.Value.api() and "on (SkillRoute)" or "off: SkillRoute 0.38.11 or later is not loaded")))

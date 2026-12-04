@@ -104,7 +104,9 @@ function U.scanLine()
         parts[1] = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60) or "full scan ready"
     end
     if ns.Browse.running() then
-        parts[#parts + 1] = "browsing"
+        local n, secs = ns.Browse.progress()
+        parts[#parts + 1] = ("browsing %d items, %ds (%d done, %d stopped)"):format(n, secs, ns.Browse.rounds or 0,
+            ns.Browse.stopped or 0)
     elseif ns.Browse.last then
         parts[#parts + 1] = ("browse %.0fs"):format(ns.Browse.last.secs)
     end

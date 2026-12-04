@@ -676,9 +676,20 @@ check(browsesAfter == browsesBefore, "gear key from the browse round reused")
 -- the player's own browse interrupts a round
 ns.setRunning(true)
 for _ = 1, 30 do tick(1) end
+check(ns.UI.scanLine():find("browsing %d+ items") or ns.UI.scanLine():find("browse %d+s"), "round progress shown")
+for _ = 1, 30 do tick(1) end
 C_AuctionHouse.SendBrowseQuery({ searchString = "Linen" }) -- the player's own search
 for _ = 1, 5 do tick(1) end
 check(not ns.Browse.running() or ns.AH.pauseUntil > clock, "player search pauses the sniper")
+check((ns.Browse.rounds or 0) >= 1, "completed rounds counted")
+-- A page that never answers: the round stops early, and says why.
+local realMore = C_AuctionHouse.RequestMoreBrowseResults
+C_AuctionHouse.RequestMoreBrowseResults = function() end -- the server never answers
+local stoppedBefore = ns.Browse.stopped or 0
+clock = clock + 20
+for _ = 1, 250 do tick(1) end -- 25 s
+check((ns.Browse.stopped or 0) > stoppedBefore and ns.Browse.lastStop.why == "no answer", "stopped round recorded with its reason")
+C_AuctionHouse.RequestMoreBrowseResults = realMore
 ns.setRunning(false)
 
 print(("%d passed, %d failed"):format(passed, failures))
