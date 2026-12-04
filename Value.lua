@@ -31,6 +31,27 @@ local function matPrice(id, day)
     return v and math.floor(v * (1 - P.AH_CUT)) or nil
 end
 
+-- SkillRoute's loot list, only if every entry is { item id, chance 0-1, min, max } with
+-- 1 <= min <= max <= 20 and chances summing to at most 1.
+function V.validLoot(loot)
+    if type(loot) ~= "table" or #loot == 0 then
+        return nil
+    end
+    local sum = 0
+    for _, r in ipairs(loot) do
+        if type(r) ~= "table" then
+            return nil
+        end
+        local item, chance, lo, hi = r[1], r[2], r[3], r[4]
+        if not (P.finite(item) and item > 0 and P.finite(chance) and chance > 0 and chance <= 1
+            and P.finite(lo) and P.finite(hi) and lo >= 1 and lo <= hi and hi <= 20) then
+            return nil
+        end
+        sum = sum + chance
+    end
+    return sum <= 1.001 and loot or nil
+end
+
 -- Disenchant value of one item, or nil.
 function V.de(id, day)
     if ns.db.settings.disenchant ~= 1 then
@@ -44,15 +65,22 @@ function V.de(id, day)
     if not A then
         return nil
     end
-    local key = A.DisenchantOf(id)
-    if not key then
+    local okKey, key = pcall(A.DisenchantOf, id)
+    if not okKey or key == nil then
         -- nil also means "not loaded yet": only remembered for items the game says it knows
-        if A.NeverDisenchant(id) then
+        local okNever, never = pcall(A.NeverDisenchant, id)
+        if not okKey or (okNever and never) then
             deCache[id] = false
         end
         return nil
     end
-    local v = P.deValue(A.DisenchantLoot(key), function(mat)
+    local okLoot, loot = pcall(A.DisenchantLoot, key)
+    loot = okLoot and V.validLoot(loot) or nil
+    if not loot then
+        deCache[id] = false -- an answer we can't trust: no disenchant value, never a guess
+        return nil
+    end
+    local v = P.deValue(loot, function(mat)
         return matPrice(mat, day)
     end)
     deCache[id] = v or false

@@ -624,6 +624,17 @@ ns.Deals.check(DEGEAR, true)
 tick(10)
 local dd = ns.Deals.list[1]
 check(dd and dd.id == DEGEAR and dd.reason == "disenchant" and dd.profit == 64125 - 10000, "disenchant deal")
+-- A malformed or failing answer gives no disenchant value (never an error or a guess).
+local goodLoot = SkillRouteAPI.DisenchantLoot
+for _, bad in ipairs({ { { DUST, 0.75, 2, 5 }, { ESSENCE, 0.9, 1, 2 } }, { { DUST, "x", 2, 5 } }, { { DUST, 0.5, 5, 2 } }, "junk" }) do
+    SkillRouteAPI.DisenchantLoot = function() return bad end
+    ns.Value.clear()
+    check(ns.Value.de(DEGEAR, today) == nil, "bad loot rejected")
+end
+SkillRouteAPI.DisenchantLoot = function() error("boom") end
+ns.Value.clear()
+check(ns.Value.de(DEGEAR, today) == nil, "failing interface rejected")
+SkillRouteAPI.DisenchantLoot = goodLoot
 ns.db.settings.disenchant = 0
 ns.Value.clear()
 check(ns.Value.de(DEGEAR, today) == nil, "disenchant setting off")
