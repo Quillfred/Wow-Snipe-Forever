@@ -156,9 +156,15 @@ end
 
 -- The report window: all status lines in small, selectable text.
 local reportFrame, reportBox
+function U.reportShown()
+    return reportFrame and reportFrame:IsShown()
+end
+
 function U.report(lines)
     -- Colour codes are dropped so copied text reads cleanly; "||" (an escaped bar) stays one bar.
-    local text = table.concat(lines, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    -- (an escaped bar "||" before an r or c is text, not a code)
+    local text = table.concat(lines, "\n"):gsub("||", "\001"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        :gsub("\001", "||")
     U.reportText = text
     if not reportFrame then
         reportFrame = CreateFrame("Frame", "ForeverSniperReport", UIParent, "BasicFrameTemplateWithInset")

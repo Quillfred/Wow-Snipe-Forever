@@ -267,15 +267,16 @@ local function onPage(res, why, req)
                     end
                 end
             end
-            -- A gear version: priced by its suffix's name; a version not known yet gets no market
-            -- value ("id:?" has no history), only its item's vendor and disenchant value.
+            -- A gear version: priced by its suffix's name. A version not named yet is judged against
+            -- the item's cheapest priced version, else only by its vendor and disenchant value.
             local pk = V.browseKey(key)
             if pk then
                 B.suffixKnown = (B.suffixKnown or 0) + (pk ~= id and 1 or 0)
             else
                 B.suffixUnknown = (B.suffixUnknown or 0) + 1
             end
-            local limit, reason, worth = V.limit(V.of(id, day, pk or (id .. ":?")))
+            local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
+            local limit, reason, worth = V.limit(val)
             if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit
                 and worth - price >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
                 local last = recent[id]
@@ -519,8 +520,7 @@ function B.censusReport(report)
     report(("census of the last %s rounds: %d rows, %d items, %d pages in %.1fs (%.0f rows and %.2fs per page)")
         :format(c.kind, c.total, items, c.pages, c.secs, perPage, secPage))
     if unknownItems > 0 then
-        report(("  %d items (%d rows) not loaded yet: run /snipe census again in a few seconds"):format(unknownItems,
-            unknownRows))
+        report(("  %d items (%d rows) not loaded yet (asked the game for them)"):format(unknownItems, unknownRows))
     end
     report("  Uncommon: " .. cost(byQ[1]))
     report("  Rare: " .. cost(byQ[2]))
@@ -540,6 +540,7 @@ function B.censusReport(report)
     end
     report(("  versions: %d of %d items listed with several random suffixes, %d with several item levels%s"):format(
         multiSuffix, items, multiLevel, #examples > 0 and (" (e.g. " .. table.concat(examples, "; ") .. ")") or ""))
+    return unknownItems
 end
 
 function B.onClose()

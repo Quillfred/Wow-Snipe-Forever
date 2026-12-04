@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.12.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.13.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -29,7 +29,7 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
 Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | census | report | set [name value] | reset yes`.
 
 `/snipe report` opens a window with everything `/snipe status` and `/snipe census` print, for one
-screenshot; its text can also be copied (click in it, Ctrl+A, Ctrl+C) and pasted as text.
+screenshot (the census counts again by itself while the game loads items); its text can also be copied (click in it, Ctrl+A, Ctrl+C) and pasted as text.
 
 `/snipe census` (after a gear round) counts that round's rows by quality and, for greens, by required
 level, with each group's pages, time and median disenchant value, and how one item's versions differ.
@@ -76,7 +76,9 @@ and how long the last purchase took to be answered.
   (it is a bonus ID), so the suffix is read from the link's name. Gear rows that come without a
   link (item not loaded) are read again after the game loads them; rows that still have none are
   left out for items listed in several versions, so suffixes never mix. Browse keys number
-  suffixes their own way: each number is named from a deal check's links (kept between sessions). Disenchant
+  suffixes their own way: each number is named from a deal check's links (kept between sessions).
+  A browse row whose suffix has no name yet is judged against the item's cheapest priced version
+  (cheap against that is cheap for any suffix); the deal check then judges the real auction. Disenchant
   value stays per item: an item's versions share one item level. `/snipe status` shows how many
   versions the last full scan priced separately, and whether browse keys and links agree on the suffix.
 - Disenchant deals need SkillRoute; the window says so when it isn't loaded.

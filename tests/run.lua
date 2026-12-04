@@ -777,6 +777,10 @@ do
     check(ns.Value.browseKey(key) == nil, "unknown browse suffix: no version key yet")
     check(ns.Value.learnSuffix(key, "|cnIQ2:|Hitem:" .. SFX .. "::::::::40:1490:::1:12719|h[Bandit Cloak of the Whale]|h|r")
         and ns.Value.browseKey(key) == SFX .. ":of the Whale", "browse suffix named from a check's link")
+    ns.Value.clear()
+    local cv = ns.Value.cheapestVersion(SFX, today)
+    check(cv and cv.market == 100000 and ns.Value.cheapestVersion(COMMODITY, today) == nil,
+        "an unnamed browse suffix is judged against the item's cheapest priced version")
     check(ns.Value.browseKey({ itemID = SFX, itemSuffix = 0 }) == SFX and ns.Value.browseKey({ itemID = COMMODITY, itemSuffix = 3 }) == COMMODITY,
         "no suffix, or not gear: per item")
     -- no suffix number in the link: the name in the link, else the scan's own name
@@ -847,6 +851,7 @@ check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found n
 check(all:find("3 versions priced separately") and all:find("1 of them left out"), "status: gear versions priced per suffix")
 SlashCmdList.FOREVERSNIPER("report")
 local rep = ns.UI.reportText or ""
+check(not rep:find("|4") and rep:find("%dm %d%ds ago"), "report: plain time format")
 check(rep:find("^Forever Sniper test report") and rep:find("where the time went") and rep:find("census")
     and not rep:find("|c%x%x%x%x%x%x%x%x"), "report window holds status and census, without colour codes")
 check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")

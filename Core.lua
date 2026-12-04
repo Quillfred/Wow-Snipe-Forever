@@ -10,6 +10,15 @@ function ns.print(text)
     DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffSniper:|r " .. tostring(text))
 end
 
+-- "3m 05s": plain text (the game's own time format carries codes only chat renders).
+function ns.ago(secs)
+    secs = math.max(0, math.floor(secs))
+    if secs >= 3600 then
+        return ("%dh %02dm"):format(secs / 3600, secs % 3600 / 60)
+    end
+    return ("%dm %02ds"):format(secs / 60, secs % 60)
+end
+
 function ns.money(c)
     c = math.floor(c or 0)
     local neg = c < 0 and "-" or ""
@@ -218,7 +227,7 @@ local function status(out)
         out("last full scan failed: " .. l.failed)
     elseif l then
         out(("last full scan (" .. (l.source or "our") .. ") %s ago: %d auctions, %d items; answer %.0fs, read %.0fms, evaluate %.0fms, total %.0fs")
-            :format(SecondsToTime and SecondsToTime(time() - l.at) or (time() - l.at) .. "s", l.rows, l.items, l.waitS,
+            :format(ns.ago(time() - l.at), l.rows, l.items, l.waitS,
                 l.readMs, l.evalMs, l.totalS))
     end
     if l and not l.failed then
@@ -357,17 +366,32 @@ SlashCmdList.FOREVERSNIPER = function(msg)
     elseif cmd == "report" then
         -- Everything /snipe status and /snipe census print, in one window (one screenshot, or
         -- Ctrl+A, Ctrl+C to copy it as text).
-        local lines = {}
-        local function add(m)
-            lines[#lines + 1] = tostring(m)
+        -- The census counts again every 5 s (3 times at most) while items it asked the game for
+        -- are still loading, so one window ends up complete.
+        local tries = 0
+        local function build()
+            tries = tries + 1
+            local lines = {}
+            local function add(m)
+                lines[#lines + 1] = tostring(m)
+            end
+            local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+            local ok, ver = pcall(meta, "ForeverSniper", "Version")
+            add("Forever Sniper " .. (ok and ver or "?") .. " report, " .. date("%Y-%m-%d %H:%M:%S"))
+            status(add)
+            add("")
+            local unknown = ns.Browse.censusReport(add)
+            if unknown and unknown > 0 and tries <= 3 and C_Timer and C_Timer.After then
+                add(("  (counting again in 5 s, %d of 3)"):format(tries))
+                C_Timer.After(5, function()
+                    if ns.UI.reportShown() then
+                        build()
+                    end
+                end)
+            end
+            ns.UI.report(lines)
         end
-        local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
-        local ok, ver = pcall(meta, "ForeverSniper", "Version")
-        add("Forever Sniper " .. (ok and ver or "?") .. " report, " .. date("%Y-%m-%d %H:%M"))
-        status(add)
-        add("")
-        ns.Browse.censusReport(add)
-        ns.UI.report(lines)
+        build()
     elseif cmd == "census" then
         ns.Browse.censusReport(ns.print)
     elseif cmd == "reset" then

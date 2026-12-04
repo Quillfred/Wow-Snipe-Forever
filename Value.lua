@@ -8,8 +8,11 @@ ns.Value = V
 
 local deCache = {} -- item id -> disenchant value or false; cleared after each full scan
 
+local versionIndex -- item id -> its version price keys ("id:of the X"), built once per full scan
+local cheapest = {} -- item id -> the valuation of its cheapest trusted version, or false
+
 function V.clear()
-    deCache = {}
+    deCache, versionIndex, cheapest = {}, nil, {}
 end
 
 -- SkillRoute's read-only interface (SkillRouteAPI, version 1), when it is loaded.
@@ -181,6 +184,41 @@ function V.browseKey(key)
         ns.db.suffixNames[num] = name
         return name
     end
+end
+
+-- For a browse row whose suffix has no name yet: the item's version with the lowest trusted
+-- market value. A row cheap enough against it is cheap for any suffix; the deal check then
+-- judges the real auction by its own suffix. nil when no version has a trusted value.
+function V.cheapestVersion(id, day)
+    local c = cheapest[id]
+    if c ~= nil then
+        return c or nil
+    end
+    if not versionIndex then
+        versionIndex = {}
+        for key in pairs(ns.realm.items) do
+            if type(key) == "string" then
+                local item = tonumber(key:match("^(%d+):"))
+                if item then
+                    local list = versionIndex[item]
+                    if not list then
+                        list = {}
+                        versionIndex[item] = list
+                    end
+                    list[#list + 1] = key
+                end
+            end
+        end
+    end
+    local best
+    for _, key in ipairs(versionIndex[id] or {}) do
+        local v = V.of(id, day, key)
+        if v.market and (not best or v.market < best.market) then
+            best = v
+        end
+    end
+    cheapest[id] = best or false
+    return best
 end
 
 -- { market = trusted fast-selling market value or nil, m = raw market data, rate, vendor, de }
