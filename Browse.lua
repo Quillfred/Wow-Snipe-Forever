@@ -181,7 +181,9 @@ local function stop(why, full)
     if round and full then
         B.last = { kind = round.kind, secs = gt() - round.started, items = round.items, found = round.found,
             at = time(), pages = round.pages, ids = round.nIds, queueWait = round.queueWait,
-            answerWait = round.answerWait, throttleWait = round.throttleWait }
+            answerWait = round.answerWait, throttleWait = round.throttleWait,
+            keyLookups = V.lookups.key - round.keyAt, keyMisses = V.lookups.keyMiss - round.keyMissAt,
+            loads = ns.loads.asked - round.loadsAt }
         if B.KINDS[round.kind].gear then
             B.censusBy[round.kind] = { rows = round.census, total = round.items, pages = round.pages,
                 secs = B.last.secs, at = time(), level = round.level }
@@ -250,9 +252,15 @@ local function onPage(res, why, req)
             c.levels[key.itemLevel or 0] = true
             c.suffixes[key.itemSuffix or 0] = true
             if round.minLv or round.maxLv then
-                -- Is the server honouring the level filter? (only items already loaded)
-                local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-                local name, _, _, _, req = get(id)
+                -- Is the server honouring the level filter? Only items already in the client's
+                -- cache: asking about any other item would send a request to the server.
+                local cached = C_Item and C_Item.IsItemDataCachedByID
+                local name, req
+                if cached and cached(id) then
+                    local get = C_Item.GetItemInfo or GetItemInfo
+                    V.lookups.info = V.lookups.info + 1
+                    name, _, _, _, req = get(id)
+                end
                 if name and req then
                     round.lvKnown = round.lvKnown + 1
                     if (round.minLv and req < round.minLv) or (round.maxLv and req > round.maxLv) then
@@ -325,6 +333,7 @@ function B.step()
     local maxLv = k.levels == "low" and B.level - 1 or nil
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
         nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {},
+        keyAt = V.lookups.key, keyMissAt = V.lookups.keyMiss, loadsAt = ns.loads.asked,
         minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv }
     A.request({ all = true, round = round.id, seen = 0, filters = qualityFilters(k.quality),
         classes = classFilters(k.classes), minLevel = minLv, maxLevel = maxLv, cb = onPage })
@@ -388,7 +397,7 @@ function B.filterTest(report)
                         end
                         if not v then
                             unknown = unknown + 1
-                            ns.requestLoad(key.itemID)
+                            ns.requestLoad(key.itemID, true)
                         end
                     end
                     local known = n - unknown

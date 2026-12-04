@@ -139,12 +139,13 @@ handlers.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
     ns.AH.onDropped()
 end
 -- Item loads we asked for (census, scans, browse): how many the game answers, and how fast.
-ns.loads = { asked = 0, answered = 0, failed = 0, pending = {}, waitSum = 0 }
-function ns.requestLoad(id)
+ns.loads = { asked = 0, answered = 0, failed = 0, pending = {}, done = {}, waitSum = 0 }
+-- force: ask even if asked lately (/snipe filtertest, which the player runs on purpose).
+function ns.requestLoad(id, force)
     local L = ns.loads
-    local at = L.pending[id]
-    if at and GetTime() - at < 60 then
-        return -- asked within the last minute
+    local at = L.pending[id] or L.done[id]
+    if at and not force and GetTime() - at < 600 then
+        return -- asked within the last 10 minutes (each ask is a server request)
     end
     L.pending[id] = GetTime()
     L.asked = L.asked + 1
@@ -160,6 +161,7 @@ local function loaded(id, ok)
     local at = L.pending[id]
     if at then
         L.pending[id] = nil
+        L.done[id] = GetTime()
         if ok then
             L.answered = L.answered + 1
             L.waitSum = L.waitSum + (GetTime() - at)
@@ -285,8 +287,11 @@ local function status(out)
         if b then
             out(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(
                 kind, b.items, b.ids, b.secs, b.pages, b.found))
-            out(("  where the time went: %.1fs waiting to send pages (%.1fs of it the game's throttle), %.1fs waiting for answers, %.1fs reading")
-                :format(b.queueWait, b.throttleWait or 0, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
+            out(("  where the time went: %.1fs waiting to send pages (%.1fs of it the game's throttle, %.2fs per page), %.1fs waiting for answers, %.1fs reading")
+                :format(b.queueWait, b.throttleWait or 0, (b.throttleWait or 0) / math.max(1, b.pages), b.answerWait,
+                    math.max(0, b.secs - b.queueWait - b.answerWait)))
+            out(("  server lookups during it: %d key names asked (%d unanswered), %d item loads")
+                :format(b.keyLookups or 0, b.keyMisses or 0, b.loads or 0))
         end
     end
     if ns.Browse.rounds then

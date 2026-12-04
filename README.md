@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.14.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.15.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -60,6 +60,7 @@ and how long the last purchase took to be answered.
 | deMinScans | 8 | full-scan prices a material needs (today and yesterday) before its early price is used |
 | browseFilters | 1 | browse rounds use the AH's quality and category filters (0: browse everything) |
 | vendorEvery | 5 | every 5th goods round browses greys and whites instead, for vendor flips only (0: never; full scans still check them) |
+| keyNames | 1 | ask the AH for the names of unnamed browse suffixes (each key at most every 10 min); 0: learn them only from deal checks |
 | lowEvery | 5 | every 5th gear round browses greens below the greenHigh level (0: never) |
 | greenLevel | 0 | greenHigh rounds start at this required level; 0 tunes it to ~10 s rounds, never above 41 |
 

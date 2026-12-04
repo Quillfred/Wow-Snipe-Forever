@@ -167,6 +167,10 @@ end
 -- The price key of a browse row's item key: its suffix number mapped to the suffix name the
 -- scans price by (learned from deal checks, else the AH's name for the key). nil: a version
 -- not known yet (only its vendor and disenchant value count then).
+V.KEY_RETRY = 600
+V.lookups = { key = 0, keyMiss = 0, info = 0 } -- server-bound lookups made by browse rounds
+local keyAsked = {} -- "id:number" -> when the AH was last asked for that key's name
+
 function V.browseKey(key)
     local id, sfx = key.itemID, key.itemSuffix
     if not sfx or sfx == 0 or not V.isGear(id) then
@@ -177,6 +181,14 @@ function V.browseKey(key)
     if name then
         return name
     end
+    -- Ask the AH for the key's name at most once every 10 minutes per key (each unanswered ask
+    -- is a server request; a round can hold tens of thousands of unnamed rows).
+    local now = GetTime()
+    if ns.db.settings.keyNames ~= 1 or (keyAsked[num] and now - keyAsked[num] < V.KEY_RETRY) then
+        return nil
+    end
+    keyAsked[num] = now
+    V.lookups.key = V.lookups.key + 1
     local AH = C_AuctionHouse
     local info = AH and AH.GetItemKeyInfo and AH.GetItemKeyInfo(key)
     name = info and info.itemName and V.priceKey(id, 0, nil, info.itemName)
@@ -184,6 +196,7 @@ function V.browseKey(key)
         ns.db.suffixNames[num] = name
         return name
     end
+    V.lookups.keyMiss = V.lookups.keyMiss + 1
 end
 
 -- For a browse row whose suffix has no name yet: the item's version with the lowest trusted

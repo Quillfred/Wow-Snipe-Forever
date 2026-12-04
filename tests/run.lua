@@ -778,6 +778,14 @@ do
     -- browse keys number suffixes their own way: the name is learned from a check's links
     local key = { itemID = SFX, itemLevel = 40, itemSuffix = 14308 }
     check(ns.Value.browseKey(key) == nil, "unknown browse suffix: no version key yet")
+    local k0 = ns.Value.lookups.key
+    local other = { itemID = SFX, itemLevel = 40, itemSuffix = 777 }
+    ns.Value.browseKey(other); ns.Value.browseKey(other)
+    check(ns.Value.lookups.key == k0 + 1, "an unnamed key's name is asked for at most once per 10 minutes")
+    ns.db.settings.keyNames = 0
+    ns.Value.browseKey({ itemID = SFX, itemLevel = 40, itemSuffix = 778 })
+    check(ns.Value.lookups.key == k0 + 1, "keyNames 0: no key name lookups")
+    ns.db.settings.keyNames = 1
     check(ns.Value.learnSuffix(key, "|cnIQ2:|Hitem:" .. SFX .. "::::::::40:1490:::1:12719|h[Bandit Cloak of the Whale]|h|r")
         and ns.Value.browseKey(key) == SFX .. ":of the Whale", "browse suffix named from a check's link")
     ns.Value.clear()
@@ -866,6 +874,7 @@ check(all:find("3 versions priced separately") and all:find("1 of them left out"
 SlashCmdList.FOREVERSNIPER("report")
 local rep = ns.UI.reportText or ""
 check(not rep:find("|4") and rep:find("%dm %d%ds ago"), "report: plain time format")
+check(rep:find("server lookups during it: %d+ key names asked") and rep:find("s per page%)"), "report: lookups and throttle per page per round")
 check(rep:find("^Forever Sniper test report") and rep:find("where the time went") and rep:find("census")
     and not rep:find("|c%x%x%x%x%x%x%x%x"), "report window holds status and census, without colour codes")
 check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")
