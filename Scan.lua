@@ -13,6 +13,10 @@ S.SETTLE = 5 -- the list must stop growing for this long
 S.SHORT = 60 -- ...or this long when it looks like a part (a whole number of 1024-row blocks)
 S.BUDGET_MS = 8 -- per frame, for reading and evaluating
 S.MAX_CANDIDATES = 60
+-- No rows this long after the call, with other callers' searches sent meanwhile: the answer is
+-- probably lost (ForeverFlip saw searches during the wait keep it away). Searching resumes, and
+-- the answer is still read if it arrives before the next call.
+S.SPOILED_WAIT = 120
 
 S.state = "idle" -- idle | waiting | reading | evaluating
 S.last = nil -- timings of the last scan, for /snipe status
@@ -54,10 +58,19 @@ end
 
 -- Another addon (SkillRoute, ForeverFlip...) called ReplicateItems: the cooldown starts, and its
 -- answer fills the same list we read, so it is waited for and read like our own.
+-- How many AH calls other callers (the player, the game's UI, other addons) have made.
+local function othersActivity()
+    local n = 0
+    for _, c in pairs(ns.AH.pausedBy or {}) do
+        n = n + c
+    end
+    return n
+end
+
 function S.onForeignReplicate()
     ns.db.lastReplicate = time()
     if S.state == "idle" and ns.realm and S.available then
-        job = { baseMark = mark(), calledAt = gt(), lastN = -1, changedAt = gt(), source = "another addon's" }
+        job = { baseMark = mark(), calledAt = gt(), lastN = -1, changedAt = gt(), source = "another addon's", others = othersActivity() }
         S.state = "waiting"
     elseif job then
         job.calledAt = gt() -- a new call while we wait: its answer is the one to read
@@ -79,9 +92,10 @@ function S.onReplicateEvent()
 end
 
 local function start()
+    S.watch = nil
     local m = mark()
     ns.db.lastReplicate = time()
-    job = { baseMark = m, calledAt = gt(), lastN = -1, changedAt = gt(), source = "our" }
+    job = { baseMark = m, calledAt = gt(), lastN = -1, changedAt = gt(), source = "our", others = othersActivity() }
     local ok, err = ns.AH.call("ReplicateItems")
     if not ok then
         job = nil
@@ -92,7 +106,10 @@ local function start()
     ns.print("full scan called; waiting for the server's answer (can take minutes)")
 end
 
-local function giveUp(why)
+local function giveUp(why, watch)
+    if watch then
+        S.watch = { baseMark = job.baseMark, calledAt = job.calledAt, source = job.source }
+    end
     job = nil
     S.state = "idle"
     S.last = { failed = why, at = time() }
@@ -109,6 +126,11 @@ local function waitStep()
         return
     end
     job.polled = t
+    if not job.late and job.lastN <= 0 and t - job.calledAt > S.SPOILED_WAIT
+        and othersActivity() > (job.others or 0) then
+        return giveUp("other searches were sent during the wait and no rows came in 2 minutes; "
+            .. "sniping meanwhile, and the answer is still read if it comes", true)
+    end
     local m, n = mark()
     if m == job.baseMark or n == 0 then
         return
@@ -263,8 +285,23 @@ function S.step()
     elseif S.state == "evaluating" then
         evalStep()
     elseif ns.running and ns.AH.open and S.available and S.cooldownLeft() == 0
-        and ns.AH.pending() == 0 and not ns.Buy.busy() then
-        start()
+        and ns.AH.pending() == 0 and not ns.Buy.busy() and gt() >= ns.AH.pauseUntil then
+        start() -- only into a quiet AH: nobody else's search in the last 10 s
+    elseif S.watch then
+        -- A late answer to a call we stopped waiting for: read it like any other.
+        local w = S.watch
+        if gt() - w.calledAt > S.ANSWER_WAIT then
+            S.watch = nil
+        elseif gt() - (w.polled or 0) >= 2 then
+            w.polled = gt()
+            local m, n = mark()
+            if m ~= w.baseMark and n > 0 then
+                S.watch = nil
+                job = { baseMark = w.baseMark, calledAt = w.calledAt, lastN = -1, changedAt = gt(),
+                    source = w.source .. ", late", late = true }
+                S.state = "waiting"
+            end
+        end
     end
 end
 

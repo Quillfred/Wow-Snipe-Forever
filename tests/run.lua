@@ -701,5 +701,36 @@ check((ns.Browse.stopped or 0) > stoppedBefore and ns.Browse.lastStop.why == "no
 C_AuctionHouse.RequestMoreBrowseResults = realMore
 ns.setRunning(false)
 
+-- The full scan waits for a quiet AH, gives up early on a spoiled wait, and still reads a late answer.
+ns.Deals.clear()
+browseAll = {}
+ns.setRunning(true)
+for _ = 1, 30 do tick(1) end -- let any round finish
+wall = wall + 2000
+ns.db.lastReplicate = wall - 1000
+ns.AH.pauseUntil = clock + 5 -- someone just searched
+local calls0 = #callsNamed("ReplicateItems")
+tick(10) -- 1 s
+check(#callsNamed("ReplicateItems") == calls0, "no full scan call into a busy AH")
+clock = clock + 6
+tick(2)
+check(#callsNamed("ReplicateItems") == calls0 + 1 and ns.Scan.state == "waiting", "called once the AH is quiet")
+C_AuctionHouse.SendSearchQuery({ itemID = 10001, itemLevel = 0 }) -- another addon searches during the wait
+pendingAnswers = {}
+clock = clock + 121
+tick(2)
+check(ns.Scan.state == "idle" and ns.Scan.watch and not ns.Scan.blocking(), "spoiled wait ends after 2 minutes; searching resumes")
+check(ns.UI.scanLine():find("late answer"), "window says it still watches for the answer")
+local scans0 = ns.realm.scans
+replicate[#replicate + 1] = { 6003, 1, 100, "late" } -- the answer comes after all
+clock = clock + 3
+tick(2)
+check(ns.Scan.state == "waiting" and ns.Scan.watch == nil, "late answer noticed")
+clock = clock + 6
+n = 0
+repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
+check(ns.realm.scans == scans0 + 1 and ns.Scan.last.source == "our, late", "late answer read")
+ns.setRunning(false)
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

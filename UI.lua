@@ -101,7 +101,11 @@ function U.scanLine()
         parts[1] = "full scan: " .. S.state
     else
         local left = S.cooldownLeft()
-        parts[1] = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60) or "full scan ready"
+        parts[1] = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60)
+            or (GetTime() < ns.AH.pauseUntil and "full scan ready, waiting for a quiet AH" or "full scan ready")
+        if S.watch then
+            parts[1] = parts[1] .. " (watching for a late answer)"
+        end
     end
     if ns.Browse.running() then
         local n, secs = ns.Browse.progress()
