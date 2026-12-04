@@ -7,6 +7,7 @@ local L = {}
 ns.Deals = L
 
 L.list = {} -- checked deals, best first
+L.notDeals = {} -- reason -> checks that found no deal this session
 local byId = {}
 local waiting, queued = {}, {} -- candidate ids to check, and a set of them
 local checking = {} -- ids with a check in flight
@@ -208,6 +209,11 @@ function L.check(id, front, test, done)
             end
         elseif old then
             remove(id) -- the search answered and it is no longer a deal
+        end
+        if not deal then
+            -- Why checked items were not deals (/snipe status), to tune the candidate rules.
+            local k = why or "?"
+            L.notDeals[k] = (L.notDeals[k] or 0) + 1
         end
         if done then
             done(deal, why)

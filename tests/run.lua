@@ -690,6 +690,7 @@ DEFAULT_CHAT_FRAME.AddMessage = function(_, m) printed[#printed + 1] = m end
 SlashCmdList.FOREVERSNIPER("status")
 DEFAULT_CHAT_FRAME.AddMessage = realAdd
 local all = table.concat(printed, "\n")
+check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found no deal")
 check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")
 -- A page that never answers: the round stops early, and says why.
 local realMore = C_AuctionHouse.RequestMoreBrowseResults

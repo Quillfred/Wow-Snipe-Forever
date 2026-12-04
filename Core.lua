@@ -224,6 +224,14 @@ local function status()
         ns.print(("  where the time went: %.1fs waiting to send pages, %.1fs waiting for answers, %.1fs reading")
             :format(b.queueWait, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
     end
+    local nd = {}
+    for why, n in pairs(ns.Deals.notDeals) do
+        nd[#nd + 1] = why .. " " .. n
+    end
+    if #nd > 0 then
+        table.sort(nd)
+        ns.print("checked, not a deal: " .. table.concat(nd, ", "))
+    end
     local pb = {}
     for fn, n in pairs(A.pausedBy or {}) do
         pb[#pb + 1] = fn .. " " .. n

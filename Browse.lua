@@ -8,7 +8,8 @@ local B = {}
 ns.Browse = B
 
 B.GAP = 2 -- seconds between rounds
-B.RECHECK = 600 -- an item checked at the same lowest price is not checked again for 10 min
+B.RECHECK = 3600 -- an item checked at the same lowest price is not checked again for an hour
+-- (a cheap browse row that isn't a deal is usually a bid: it stays one until its price changes)
 
 local round -- the round in progress: { id, seen, started, items, found }
 local nextRound = 0
