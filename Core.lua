@@ -217,12 +217,19 @@ local function status()
             :format(SecondsToTime and SecondsToTime(time() - l.at) or (time() - l.at) .. "s", l.rows, l.items, l.waitS,
                 l.readMs, l.evalMs, l.totalS))
     end
-    local b = ns.Browse.last
-    if b then
-        ns.print(("last browse round: %d rows (%d items) in %.1fs, %d pages, %d to check; %d rounds done"):format(
-            b.items, b.ids, b.secs, b.pages, b.found, ns.Browse.rounds or 0))
-        ns.print(("  where the time went: %.1fs waiting to send pages, %.1fs waiting for answers, %.1fs reading")
-            :format(b.queueWait, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
+    for _, kind in ipairs({ "gear", "goods", "vendor", "all" }) do
+        local b = ns.Browse.lastBy[kind]
+        if b then
+            ns.print(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(
+                kind, b.items, b.ids, b.secs, b.pages, b.found))
+            ns.print(("  where the time went: %.1fs waiting to send pages, %.1fs waiting for answers, %.1fs reading")
+                :format(b.queueWait, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
+        end
+    end
+    if ns.Browse.rounds then
+        ns.print(("browse rounds done: %d%s"):format(ns.Browse.rounds, ns.db.settings.browseFilters ~= 1
+            and " (filters off)" or ns.Browse.ignored and (" (filters ignored by the server: " .. ns.Browse.ignored .. ")")
+            or ""))
     end
     local nd = {}
     for why, n in pairs(ns.Deals.notDeals) do
@@ -315,6 +322,12 @@ SlashCmdList.FOREVERSNIPER = function(msg)
                 ns.UI.status("test: " .. tostring(why))
             end
         end)
+    elseif cmd == "filtertest" then
+        if not ns.AH.open then
+            return ns.print("open the auction house first")
+        end
+        ns.print("filter test: sending two browse queries (Uncommon and above; weapons and armour)...")
+        ns.Browse.filterTest(ns.print)
     elseif cmd == "reset" then
         if rest ~= "yes" then
             return ns.print("/snipe reset yes  wipes this realm's price history")
@@ -324,6 +337,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | filtertest | set [name value] | reset yes]")
     end
 end

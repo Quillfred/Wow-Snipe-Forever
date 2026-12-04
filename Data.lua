@@ -27,6 +27,8 @@ D.SETTINGS = {
     disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
     minSales = { 1, 0, 1000 }, -- market deals only for items selling at least this many a day
     sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
+    browseFilters = { 1, 0, 1 }, -- 1: browse rounds use the AH's quality and category filters
+    vendorEvery = { 5, 0, 100 }, -- every Nth round browses greys and whites for vendor flips (0: never)
     sound = { 1, 0, 1 },
 }
 

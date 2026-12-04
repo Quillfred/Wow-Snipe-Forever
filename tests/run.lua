@@ -224,7 +224,8 @@ _G.GetItemInfoInstant = function(id)
     local it = items[id]
     return id, nil, nil, nil, nil, it and it.classID
 end
-_G.Enum = { AuctionHouseSortOrder = { Price = 0 } }
+_G.Enum = { AuctionHouseSortOrder = { Price = 0 }, AuctionHouseFilter = { PoorQuality = 1, CommonQuality = 2,
+    UncommonQuality = 3, RareQuality = 4, EpicQuality = 5, LegendaryQuality = 6 } } -- no ArtifactQuality: skipped
 local function protected(name)
     return function(...)
         calls[#calls + 1] = { name = name, args = { ... }, inPress = inPress }
@@ -232,6 +233,22 @@ local function protected(name)
 end
 local pendingAnswers = {}
 browseAll, browseShown = {}, 0 -- the whole-house browse list (rows of { itemKey, minPrice }), 2 per page
+honourFilters = false -- true: the fake server applies browse quality and category filters
+local browseQuery
+local function browseList()
+    if not honourFilters or not browseQuery then return browseAll end
+    local F = Enum.AuctionHouseFilter
+    local qOf = { [0] = F.PoorQuality, [1] = F.CommonQuality, [2] = F.UncommonQuality, [3] = F.RareQuality }
+    local qs, cs, anyQ, anyC = {}, {}, false, false
+    for _, f in ipairs(browseQuery.filters or {}) do qs[f], anyQ = true, true end
+    for _, c in ipairs(browseQuery.itemClassFilters or {}) do cs[c.classID], anyC = true, true end
+    local out = {}
+    for _, r in ipairs(browseAll) do
+        local it = items[r.itemKey.itemID] or {}
+        if (not anyQ or qs[qOf[it.quality or 1]]) and (not anyC or cs[it.classID]) then out[#out + 1] = r end
+    end
+    return out
+end
 _G.C_AuctionHouse = {
     IsThrottledMessageSystemReady = function() return true end,
     ReplicateItems = function() calls[#calls + 1] = { name = "ReplicateItems" } end,
@@ -246,7 +263,7 @@ _G.C_AuctionHouse = {
         pendingAnswers[#pendingAnswers + 1] = key
     end,
     HasFullBrowseResults = function()
-        return _G.lastBrowse ~= "" or browseShown >= #browseAll
+        return _G.lastBrowse ~= "" or browseShown >= #browseList()
     end,
     RequestMoreBrowseResults = function()
         calls[#calls + 1] = { name = "RequestMoreBrowseResults" }
@@ -255,14 +272,16 @@ _G.C_AuctionHouse = {
     end,
     SendBrowseQuery = function(q)
         browseShown = 2
+        if q.searchString == "" then browseQuery = q end
         calls[#calls + 1] = { name = "SendBrowseQuery", args = { q } }
         pendingAnswers[#pendingAnswers + 1] = { browse = q.searchString }
     end,
     GetBrowseResults = function()
         local out = {}
         if _G.lastBrowse == "" then
-            for i = 1, math.min(browseShown, #browseAll) do
-                out[i] = browseAll[i]
+            local list = browseList()
+            for i = 1, math.min(browseShown, #list) do
+                out[i] = list[i]
             end
             return out
         end
@@ -272,6 +291,10 @@ _G.C_AuctionHouse = {
             end
         end
         return out
+    end,
+    GetItemKeyInfo = function(key)
+        local it = items[key.itemID]
+        return it and it.quality and { quality = it.quality } or nil
     end,
     GetNumCommoditySearchResults = function(id) return #(searchResults[id].commodity or {}) end,
     GetCommoditySearchResultInfo = function(id, i)
@@ -676,7 +699,7 @@ check(browsesAfter == browsesBefore, "gear key from the browse round reused")
 -- the player's own browse interrupts a round
 ns.setRunning(true)
 for _ = 1, 30 do tick(1) end
-check(ns.UI.scanLine():find("browsing %d+ items") or ns.UI.scanLine():find("browse %d+s"), "round progress shown")
+check(ns.UI.scanLine():find("browsing %a+: %d+ items") or ns.UI.scanLine():find("browse %a+ %d+s"), "round progress shown")
 for _ = 1, 30 do tick(1) end
 C_AuctionHouse.SendBrowseQuery({ searchString = "Linen" }) -- the player's own search
 for _ = 1, 5 do tick(1) end
@@ -701,6 +724,103 @@ for _ = 1, 250 do tick(1) end -- 25 s
 check((ns.Browse.stopped or 0) > stoppedBefore and ns.Browse.lastStop.why == "no answer", "stopped round recorded with its reason")
 C_AuctionHouse.RequestMoreBrowseResults = realMore
 ns.setRunning(false)
+
+-- Filtered rounds: gear and goods in turn, a grey/white vendor round every vendorEvery-th round.
+do
+    local function roundQueries()
+        local out = {}
+        for _, c in ipairs(callsNamed("SendBrowseQuery")) do
+            if c.args[1].searchString == "" then out[#out + 1] = c.args[1] end
+        end
+        return out
+    end
+    local function classesOf(q)
+        local t = {}
+        for _, c in ipairs(q.itemClassFilters) do t[#t + 1] = c.classID end
+        return table.concat(t, ",")
+    end
+    local F = Enum.AuctionHouseFilter
+    for _ = 1, 200 do tick(1) end -- let the last block's unanswered page time out
+    ns.Deals.clear()
+    ns.Browse.ignored = nil
+    local q0 = #roundQueries()
+    local G1, G2, W1, T1 = 11001, 11002, 11003, 11004
+    items[G1] = { name = "Green Sword", vendor = 100, classID = 2, quality = 2 }
+    items[G2] = { name = "Blue Helm", vendor = 100, classID = 4, quality = 3 }
+    items[W1] = { name = "Grey Junk", vendor = 400000, classID = 15, quality = 0 } -- vendor flip
+    items[T1] = { name = "Linen Cloth", vendor = 10, classID = 7, quality = 1 }
+    searchResults[W1] = { item = { { 100000, 1, 7777 } } }
+    browseAll = {
+        { itemKey = { itemID = W1, itemLevel = 0 }, minPrice = 100000 },
+        { itemKey = { itemID = T1, itemLevel = 0 }, minPrice = 999999 },
+        { itemKey = { itemID = G1, itemLevel = 20 }, minPrice = 999999 },
+        { itemKey = { itemID = G2, itemLevel = 30 }, minPrice = 999999 },
+    }
+    honourFilters = true
+    ns.db.settings.vendorEvery = 3
+    ns.setRunning(true)
+    for _ = 1, 120 do tick(1) end -- 12 s: several short rounds
+    ns.setRunning(false)
+    local qs = roundQueries()
+    local kinds = {}
+    for i = q0 + 1, #qs do
+        local q = qs[i]
+        local cl = classesOf(q)
+        if cl == "2,4" then
+            kinds[#kinds + 1] = "gear"
+            check(#q.filters == 4 and q.filters[1] == F.UncommonQuality, "gear round: Uncommon and above")
+        elseif cl == "7,9" then
+            kinds[#kinds + 1] = "goods"
+            check(#q.filters == 0, "goods round: every quality (trade goods are mostly white)")
+        elseif cl == "" then
+            kinds[#kinds + 1] = "vendor"
+            check(#q.filters == 2 and q.filters[1] == F.PoorQuality, "vendor round: greys and whites only")
+        end
+    end
+    local seq = table.concat(kinds, " ")
+    check(seq:find("^%a+ %a+ vendor") ~= nil and seq:find("gear") and seq:find("goods"), "round cycle: " .. seq)
+    check(ns.Browse.lastBy.gear and ns.Browse.lastBy.gear.items == 2 and ns.Browse.lastBy.gear.pages == 1,
+        "a filtered round reads only its rows")
+    check(ns.Browse.lastBy.goods and ns.Browse.lastBy.goods.items == 1, "goods round sees the white cloth")
+    check(ns.Browse.ignored == nil, "honoured filters are not flagged")
+    local found
+    for _, d in ipairs(ns.Deals.list) do if d.id == W1 and d.reason == "vendor" then found = true end end
+    check(found, "vendor round finds a grey vendor flip")
+    -- /snipe filtertest: both checks pass on a server that honours the filters
+    local printed = {}
+    local realAdd = DEFAULT_CHAT_FRAME.AddMessage
+    DEFAULT_CHAT_FRAME.AddMessage = function(_, m) printed[#printed + 1] = m end
+    SlashCmdList.FOREVERSNIPER("filtertest")
+    tick(10)
+    local out = table.concat(printed, "\n")
+    check(select(2, out:gsub("honoured", "")) == 2, "filter test: both filters honoured")
+    -- ...and says IGNORED when the server sends everything back
+    honourFilters = false
+    printed = {}
+    SlashCmdList.FOREVERSNIPER("filtertest")
+    tick(10)
+    out = table.concat(printed, "\n")
+    DEFAULT_CHAT_FRAME.AddMessage = realAdd
+    check(select(2, out:gsub("IGNORED", "")) == 2, "filter test: ignored filters reported: " .. out)
+    -- A server that ignores the category filter: rounds notice and go unfiltered.
+    browseAll = {}
+    for i = 1, 30 do
+        local id = 12000 + i
+        items[id] = { name = "Misc " .. i, vendor = 1, classID = 15, quality = 1 }
+        browseAll[i] = { itemKey = { itemID = id, itemLevel = 0 }, minPrice = 999999 }
+    end
+    ns.db.settings.vendorEvery = 0
+    q0 = #roundQueries()
+    ns.setRunning(true)
+    for _ = 1, 200 do tick(1) end
+    ns.setRunning(false)
+    check(ns.Browse.ignored ~= nil, "ignored category filter detected")
+    qs = roundQueries()
+    check(#qs > q0 and classesOf(qs[#qs]) == "" and #qs[#qs].filters == 0, "rounds go unfiltered after that")
+    ns.Browse.ignored = nil
+    ns.db.settings.vendorEvery = 5
+    browseAll = {}
+end
 
 -- The full scan waits for a quiet AH, gives up early on a spoiled wait, and still reads a late answer.
 ns.Deals.clear()

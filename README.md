@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.5.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.6.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -23,7 +23,7 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
 - For the first 3 days it only offers **vendor deals** (cheaper than what a merchant pays),
   while it builds market data. Market deals start after that.
 
-Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | set [name value] | reset yes`.
+Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | set [name value] | reset yes`.
 
 `/snipe status` shows the last scan's timings (server answer, reading, evaluating), the search round trip
 and how long the last purchase took to be answered.
@@ -46,6 +46,8 @@ and how long the last purchase took to be answered.
 | sound | 1 | 0 turns the alert sound off |
 | minSales / sellDays | 1 / 3 | market deals only for items selling this many a day; buy at most what sells in this many days |
 | disenchant / dePct | 1 / 0.85 | value gear by disenchanting (needs SkillRoute); buy at most at this share of that value |
+| browseFilters | 1 | browse rounds use the AH's quality and category filters (0: browse everything) |
+| vendorEvery | 5 | every 5th round browses greys and whites for vendor flips only (0: never; full scans still check them) |
 
 ## How it values items
 
@@ -85,6 +87,14 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
   its real auctions are checked before it's offered. Rounds wait while a full scan's answer is awaited,
   while a purchase is in progress, and for 10 s after your own search. While a round runs, its pages
   can show up in the default Browse list.
+- **Filtered rounds** (0.2.6): rounds take turns between
+  - **gear**: weapons and armour, Uncommon and above (resale and disenchanting);
+  - **goods**: trade goods and recipes, every quality (cloth, herbs and ore are white);
+  - **vendor**: greys and whites only, every `vendorEvery`-th round, offering vendor flips only.
+  Every full scan still checks all items, greys and whites included. If a round sees more than 5%
+  of its rows outside its categories, the server is ignoring the filter: rounds then browse
+  everything, and `/snipe status` says so. Only buyouts are used: a browse row's price may be a bid,
+  so the item's real auctions are always opened before it is offered.
 - **Sale speed:** units sold per day, from the cheap units that disappeared between two full scans
   at most 2 hours apart (needs at least an hour of such pairs in the last 7 days). Market deals are
   only offered for items selling at least `minSales` a day (1), and buy at most what sells in
@@ -103,6 +113,12 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
    of about 7,000 items in roughly 10 s (`/snipe status`: "last browse round: … items in …s").
 3. Search for something yourself while it runs: your results must be yours (the sniper pauses).
 4. After two full scans within 2 hours, deals show "x/day" once an item has an hour of sales data.
+5. **Filter test** (0.2.6): at the AH, `/snipe filtertest`. It sends two browse queries and reads the
+   first page of each (cheapest first, so greys and whites would show at once):
+   - Uncommon and above only: expect "0 outside the filter … honoured".
+   - Weapons and armour only: expect the same.
+   Then press Start and compare `/snipe status`: "last gear round" and "last goods round" should
+   each take far fewer pages than the old 58-page round.
 
 ## Not yet
 

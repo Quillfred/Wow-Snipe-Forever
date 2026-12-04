@@ -108,11 +108,11 @@ function U.scanLine()
         end
     end
     if ns.Browse.running() then
-        local n, secs = ns.Browse.progress()
-        parts[#parts + 1] = ("browsing %d items, %ds (%d done, %d stopped)"):format(n, secs, ns.Browse.rounds or 0,
-            ns.Browse.stopped or 0)
+        local n, secs, kind = ns.Browse.progress()
+        parts[#parts + 1] = ("browsing %s: %d items, %ds (%d done, %d stopped)"):format(kind, n, secs,
+            ns.Browse.rounds or 0, ns.Browse.stopped or 0)
     elseif ns.Browse.last then
-        parts[#parts + 1] = ("browse %.0fs"):format(ns.Browse.last.secs)
+        parts[#parts + 1] = ("browse %s %.0fs"):format(ns.Browse.last.kind, ns.Browse.last.secs)
     end
     parts[#parts + 1] = ns.Deals.waiting() .. " to check"
     if not ns.marketReady() then

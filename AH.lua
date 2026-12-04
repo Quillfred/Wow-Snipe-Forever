@@ -70,6 +70,7 @@ end
 -- Ask for a search; cb(result) gets nil on failure, or
 -- { kind = "commodity" | "item", rows = { { u, c, own, auctionID, link } } } (cheapest first).
 -- A browse ({ browse = name }) answers { keys = { itemKey, ... } }.
+-- A browse round's query ({ all = true, filters, classes }) answers { new, total, full }.
 function A.request(req, front)
     req.queuedAt = now()
     if front then
@@ -150,8 +151,8 @@ function A.step()
         ok = A.call("SendBrowseQuery", {
             searchString = req.browse or "",
             sorts = priceSort(),
-            filters = {},
-            itemClassFilters = {},
+            filters = req.filters or {},
+            itemClassFilters = req.classes or {},
         })
         A.browseOwner = req.all and req.round or nil
     else

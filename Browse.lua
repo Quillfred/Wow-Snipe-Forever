@@ -1,7 +1,11 @@
--- Browse rounds between full scans: the whole item list (one row per item key with its
--- lowest price), page by page, again and again. A row's price may be a bid, so a cheap row
--- only makes a candidate: Deals checks its real auctions before offering it.
--- auxForever measured about 8.5 s per round for about 7,700 items on Forever.
+-- Browse rounds between full scans: the item list (one row per item key with its lowest
+-- price), page by page, again and again. A row's price may be a bid, so a cheap row only
+-- makes a candidate: Deals checks its real auctions (buyouts) before offering it.
+-- Rounds use the AH's own filters so they need fewer pages:
+--   gear   weapons and armour, Uncommon and above (resale and disenchanting)
+--   goods  trade goods and recipes, every quality (cloth, herbs and ore are white)
+--   vendor greys and whites, every vendorEvery-th round, vendor flips only
+-- Greys and whites are also checked for vendor flips by every full scan.
 local _, ns = ...
 local A, V, D = ns.AH, ns.Value, ns.Data
 local B = {}
@@ -10,12 +14,28 @@ ns.Browse = B
 B.GAP = 2 -- seconds between rounds
 B.RECHECK = 3600 -- an item checked at the same lowest price is not checked again for an hour
 -- (a cheap browse row that isn't a deal is usually a bid: it stays one until its price changes)
+B.IGNORED_SHARE = 0.05 -- more rows than this outside a round's categories: the server ignores the filter
+B.IGNORED_MIN = 20 -- rows with a known category needed before judging that
 
-local round -- the round in progress: { id, seen, started, items, found }
+local UNCOMMON_UP = { "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }
+local POOR_COMMON = { "PoorQuality", "CommonQuality" }
+
+-- name -> { classes = { classID, ... } or nil, quality = { filter names } or nil, vendorOnly }
+B.KINDS = {
+    gear = { classes = { 2, 4 }, quality = UNCOMMON_UP },
+    goods = { classes = { 7, 9 } },
+    vendor = { quality = POOR_COMMON, vendorOnly = true },
+    all = {},
+}
+
+local round -- the round in progress: { id, kind, seen, started, items, found, ... }
 local nextRound = 0
 local nextId = 0
+local turn = 0 -- rounds started, for the gear/goods/vendor cycle
 local recent = {} -- item id -> { price, at } of the last candidate made from a round
-B.last = nil -- { secs, items, found, at } of the last full round
+B.last = nil -- the last full round: { kind, secs, items, ids, pages, found, queueWait, answerWait, at }
+B.lastBy = {} -- kind -> the same, per kind
+B.ignored = nil -- why the server was found to ignore the filters (rounds then go unfiltered)
 
 local function gt()
     return GetTime()
@@ -25,11 +45,67 @@ function B.running()
     return round ~= nil
 end
 
--- Items seen and seconds so far in the round in progress, or nil.
+-- Items seen, seconds so far and kind of the round in progress, or nil.
 function B.progress()
     if round then
-        return round.items, gt() - round.started
+        return round.items, gt() - round.started, round.kind
     end
+end
+
+-- The AH's filter values for quality names this client has (some may be missing).
+local function qualityFilters(names)
+    local F = Enum and Enum.AuctionHouseFilter
+    local out = {}
+    if F then
+        for _, n in ipairs(names or {}) do
+            if F[n] ~= nil then
+                out[#out + 1] = F[n]
+            end
+        end
+    end
+    return out
+end
+
+local function classFilters(classes)
+    local out = {}
+    for i, c in ipairs(classes or {}) do
+        out[i] = { classID = c }
+    end
+    return out
+end
+
+local function classOf(id)
+    local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if get then
+        local _, _, _, _, _, c = get(id)
+        return c
+    end
+end
+
+-- Quality from the AH's own item key cache, else the item cache; nil when not loaded yet.
+local function qualityOf(key)
+    local AH = C_AuctionHouse
+    local info = AH and AH.GetItemKeyInfo and AH.GetItemKeyInfo(key)
+    if info and info.quality then
+        return info.quality
+    end
+    if C_Item and C_Item.GetItemQualityByID then
+        return C_Item.GetItemQualityByID(key.itemID)
+    end
+end
+
+-- The next round's kind: gear and goods in turn, vendor every vendorEvery-th round.
+local function nextKind()
+    local s = ns.db.settings
+    if s.browseFilters ~= 1 or B.ignored then
+        return "all"
+    end
+    turn = turn + 1
+    if s.vendorEvery > 0 and turn % s.vendorEvery == 0 then
+        return "vendor"
+    end
+    B.alt = B.alt == "gear" and "goods" or "gear"
+    return B.alt
 end
 
 -- Rounds wait for: Start, the open AH, no full scan awaited, no purchase or quote, no other
@@ -47,12 +123,14 @@ end
 
 local function stop(why, full)
     if round and full then
-        B.last = { secs = gt() - round.started, items = round.items, found = round.found, at = time(),
-            pages = round.pages, ids = round.nIds, queueWait = round.queueWait, answerWait = round.answerWait }
+        B.last = { kind = round.kind, secs = gt() - round.started, items = round.items, found = round.found,
+            at = time(), pages = round.pages, ids = round.nIds, queueWait = round.queueWait,
+            answerWait = round.answerWait }
+        B.lastBy[round.kind] = B.last
         B.rounds = (B.rounds or 0) + 1
     elseif round then
         -- A round that ended early: why, and how far it got (shown in the window and /snipe status).
-        B.lastStop = { why = why or "?", items = round.items, secs = gt() - round.started, at = time() }
+        B.lastStop = { kind = round.kind, why = why or "?", items = round.items, secs = gt() - round.started, at = time() }
         B.stopped = (B.stopped or 0) + 1
     end
     round = nil
@@ -74,6 +152,14 @@ local function onPage(res, why, req)
     end
     local day = D.today()
     local s = ns.db.settings
+    local kind = B.KINDS[round.kind]
+    local inClass
+    if kind.classes then
+        inClass = {}
+        for _, c in ipairs(kind.classes) do
+            inClass[c] = true
+        end
+    end
     for _, r in ipairs(res.new) do
         local key = r.itemKey
         local id = key and key.itemID
@@ -87,8 +173,18 @@ local function onPage(res, why, req)
             if (key.itemLevel or 0) > 0 then
                 ns.Deals.learnKey(id, key)
             end
-            local limit, _, worth = V.limit(V.of(id, day))
-            if limit and price <= limit and worth - price >= s.minProfit / math.max(1, s.maxUnits) then
+            if inClass then
+                -- Is the server honouring the category filter? (instant: no item load needed)
+                local c = classOf(id)
+                if c then
+                    round.known = round.known + 1
+                    if not inClass[c] then
+                        round.outside = round.outside + 1
+                    end
+                end
+            end
+            local limit, reason, worth = V.limit(V.of(id, day))
+            if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit and worth - price >= s.minProfit / math.max(1, s.maxUnits) then
                 local last = recent[id]
                 if not last or last.price ~= price or time() - last.at > B.RECHECK then
                     recent[id] = { price = price, at = time() }
@@ -99,6 +195,12 @@ local function onPage(res, why, req)
         end
     end
     round.seen = res.total
+    if round.known >= B.IGNORED_MIN and round.outside > round.known * B.IGNORED_SHARE then
+        -- The filter came back ignored: rounds go unfiltered (the whole house) from now on.
+        B.ignored = ("%d of %d rows outside %s"):format(round.outside, round.known, round.kind)
+        ns.print("browse filters seem to be ignored by the server (" .. B.ignored .. "): browsing everything")
+        return stop("filters ignored")
+    end
     if res.full then
         return stop(nil, true)
     end
@@ -110,9 +212,77 @@ function B.step()
         return
     end
     nextId = nextId + 1
-    round = { id = nextId, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {}, nIds = 0,
-        queueWait = 0, answerWait = 0 }
-    A.request({ all = true, round = round.id, seen = 0, cb = onPage })
+    local kind = nextKind()
+    local k = B.KINDS[kind]
+    round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
+        nIds = 0, queueWait = 0, answerWait = 0, known = 0, outside = 0 }
+    A.request({ all = true, round = round.id, seen = 0, filters = qualityFilters(k.quality),
+        classes = classFilters(k.classes), cb = onPage })
+end
+
+-- /snipe filtertest: does the server honour the browse filters? Two queries, the first page
+-- of each (cheapest first, so greys and whites would show at once):
+--   1. Uncommon and above only: no grey or white rows may come back.
+--   2. Weapons and armour only: no other category may come back.
+function B.filterTest(report)
+    local tests = {}
+    local q = qualityFilters(UNCOMMON_UP)
+    if #q == 0 then
+        report("filter test: this client has no Enum.AuctionHouseFilter quality values")
+    else
+        tests[#tests + 1] = { name = "Uncommon and above only", filters = q, minQ = 2 }
+    end
+    tests[#tests + 1] = { name = "weapons and armour only", classes = { 2, 4 } }
+    local i = 0
+    local function nextTest()
+        i = i + 1
+        local t = tests[i]
+        if not t then
+            return
+        end
+        A.request({ all = true, round = "filtertest", seen = 0, filters = t.filters or {},
+            classes = classFilters(t.classes), cb = function(res, why)
+                if not res then
+                    report(("filter test, %s: %s"):format(t.name, tostring(why)))
+                    return nextTest()
+                end
+                local n, bad, unknown, worst = 0, 0, 0, nil
+                local inClass = {}
+                for _, c in ipairs(t.classes or {}) do
+                    inClass[c] = true
+                end
+                for _, r in ipairs(res.new) do
+                    local key = r.itemKey
+                    if key and key.itemID then
+                        n = n + 1
+                        local v
+                        if t.minQ then
+                            v = qualityOf(key)
+                            if v and v < t.minQ then
+                                bad = bad + 1
+                                worst = worst or key.itemID
+                            end
+                        else
+                            v = classOf(key.itemID)
+                            if v and not inClass[v] then
+                                bad = bad + 1
+                                worst = worst or key.itemID
+                            end
+                        end
+                        if not v then
+                            unknown = unknown + 1
+                        end
+                    end
+                end
+                local verdict = n == 0 and "|cffffcc00no rows: can't tell|r"
+                    or bad == 0 and "|cff40ff40honoured|r"
+                    or ("|cffff4040IGNORED|r (first offender: item %d)"):format(worst)
+                report(("filter test, %s: %d rows on the first page, %d outside the filter, %d not known yet: %s")
+                    :format(t.name, n, bad, unknown, verdict))
+                nextTest()
+            end }, true)
+    end
+    nextTest()
 end
 
 function B.onClose()
