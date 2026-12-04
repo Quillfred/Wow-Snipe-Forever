@@ -16,7 +16,7 @@ local AH
 local queue, current = {}, nil
 local notReadySince
 A.stats = { sent = 0, answered = 0, timeouts = 0, totalWait = 0 }
-A.suffixCheck = { match = 0, differ = 0 } -- item search rows whose link suffix matches their key's
+A.suffixes = { learned = 0 } -- browse suffix numbers named from deal checks this session
 
 local function now()
     return GetTime()
@@ -204,19 +204,18 @@ function A.onItemResults(key)
         return
     end
     local rows = {}
-    local sfx = A.suffixCheck
+    local learned = false
     for i = 1, (AH.GetNumItemSearchResults(key) or 0) do
         local r = AH.GetItemSearchResultInfo(key, i)
-        if r and r.itemLink then
-            -- Browse rounds price gear by its key's suffix, scans and checks by its link's:
-            -- count whether the two agree (/snipe status).
-            if ns.Pricing.suffixOf(r.itemLink) == (key.itemSuffix or 0) then
-                sfx.match = sfx.match + 1
-            else
-                sfx.differ = sfx.differ + 1
-                sfx.example = sfx.example or (key.itemID .. ": key " .. tostring(key.itemSuffix) .. ", link "
-                    .. ns.Pricing.suffixOf(r.itemLink))
+        if not learned and r and r.itemLink then
+            -- The key's suffix number gets the name in its links, for browse rounds.
+            local num = key.itemID .. ":" .. tostring(key.itemSuffix)
+            local known = ns.db.suffixNames[num]
+            learned = ns.Value.learnSuffix(key, r.itemLink)
+            if learned and not known then
+                A.suffixes.learned = A.suffixes.learned + 1
             end
+            learned = true
         end
         if r and (r.buyoutAmount or 0) > 0 and r.auctionID then
             rows[#rows + 1] = { u = r.buyoutAmount, c = r.quantity or 1, own = own(r), auctionID = r.auctionID,

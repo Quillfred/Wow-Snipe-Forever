@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.10.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.11.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -68,8 +68,12 @@ and how long the last purchase took to be answered.
   wall of 9,999g listings left after a sell-out cannot make a normal price look cheap.
 - Skipped when data covers too few days, is stale, or one seller makes up the market.
 
-- **Random suffixes** (0.2.9): weapons and armour with a random suffix are priced per item and
-  suffix ("of the Eagle" and "of the Monkey" separately), read from each auction's link. Disenchant
+- **Random suffixes** (0.2.11): weapons and armour with a random suffix are priced per item and
+  suffix ("of the Eagle" and "of the Monkey" separately). Forever's links carry no suffix number
+  (it is a bonus ID), so the suffix is read from the link's name. Gear rows that come without a
+  link (item not loaded) are read again after the game loads them; rows that still have none are
+  left out for items listed in several versions, so suffixes never mix. Browse keys number
+  suffixes their own way: each number is named from a deal check's links (kept between sessions). Disenchant
   value stays per item: an item's versions share one item level. `/snipe status` shows how many
   versions the last full scan priced separately, and whether browse keys and links agree on the suffix.
 - Disenchant deals need SkillRoute; the window says so when it isn't loaded.
@@ -104,14 +108,14 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
   its real auctions are checked before it's offered. Rounds wait while a full scan's answer is awaited,
   while a purchase is in progress, and for 10 s after your own search. While a round runs, its pages
   can show up in the default Browse list.
-- **Filtered rounds** (0.2.10): goods and gear rounds take turns.
+- **Filtered rounds** (0.2.11): goods and gear rounds take turns, 0.25 s apart.
   - **goods**: trade goods and recipes, every quality (cloth, herbs and ore are white);
     every `vendorEvery`-th one is a **vendor** round instead: greys and whites, vendor flips only.
-  - gear alternates **rare** (weapons and armour, Rare and above) and **greenHigh** (Uncommon weapons
+  - gear alternates **rare** (weapons and armour, Rare and above, ~1 s) and a big round: **greenHigh** (Uncommon weapons
     and armour from a required level up to 60: disenchant value rises steeply with level).
     greenHigh's starting level moves 5 levels at a time to keep the round near 10 s, and never goes
     above 41, so greens 41-60 are always in the fast rounds.
-  - every `lowEvery`-th gear round is **greenLow**: the greens below that level.
+  - every `lowEvery`-th big round is **greenLow**: the greens below that level.
   Each deal is still valued by the item itself (its own disenchant result), not by its level range.
   Every full scan still checks all items, greys and whites included. If a round sees more than 5%
   of its rows outside its categories, the server is ignoring the filter: rounds then browse

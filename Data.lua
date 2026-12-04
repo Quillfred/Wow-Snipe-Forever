@@ -32,7 +32,7 @@ D.SETTINGS = {
     sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
     browseFilters = { 1, 0, 1 }, -- 1: browse rounds use the AH's quality and category filters
     vendorEvery = { 5, 0, 100 }, -- every Nth goods round browses greys and whites for vendor flips (0: never)
-    lowEvery = { 5, 0, 100 }, -- every Nth gear round browses greens below the greenHigh level (0: never)
+    lowEvery = { 5, 0, 100 }, -- every Nth big gear round browses greens below the greenHigh level (0: never)
     greenLevel = { 0, 0, 41 }, -- greenHigh rounds start at this required level (0: tuned to ~10 s rounds, never above 41)
     sound = { 1, 0, 1 },
 }
@@ -81,6 +81,16 @@ function D.load(raw, day)
     if type(l) ~= "table" or not P.finite(l.at) or not (type(l.failed) == "string"
         or (P.finite(l.rows) and P.finite(l.items) and P.finite(l.candidates) and P.finite(l.waitS))) then
         raw.lastScan = nil
+    end
+    -- Browse keys number random suffixes differently from links: "id:number" -> "id:of the X",
+    -- learned from deal checks (Value.learnSuffix).
+    if type(raw.suffixNames) ~= "table" then
+        raw.suffixNames = {}
+    end
+    for k, v in pairs(raw.suffixNames) do
+        if type(k) ~= "string" or not k:match("^%d+:%-?%d+$") or type(v) ~= "string" or not v:match("^%d+:%a") then
+            raw.suffixNames[k] = nil
+        end
     end
     if not (P.finite(raw.lastReplicate) and raw.lastReplicate > 0) then
         raw.lastReplicate = 0

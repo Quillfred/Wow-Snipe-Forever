@@ -279,7 +279,11 @@ _G.C_AuctionHouse = {
     IsThrottledMessageSystemReady = function() return true end,
     ReplicateItems = function() calls[#calls + 1] = { name = "ReplicateItems" } end,
     GetNumReplicateItems = function() return #replicate end,
-    GetReplicateItemLink = function(i) local r = replicate[i + 1]; return r and r[5] end,
+    GetReplicateItemLink = function(i)
+        local r = replicate[i + 1]
+        if not r or r.lazy == "never" or (r.lazy and not (items[r[1]] or {}).loaded) then return nil end
+        return r[5]
+    end,
     GetReplicateItemInfo = function(i)
         local r = replicate[i + 1]
         if not r then return nil end
@@ -314,7 +318,7 @@ _G.C_AuctionHouse = {
         end
         for id, it in pairs(items) do
             if it.name == _G.lastBrowse and it.gearLevel then
-                out[#out + 1] = { itemKey = { itemID = id, itemLevel = it.gearLevel, itemSuffix = 0 } }
+                out[#out + 1] = { itemKey = { itemID = id, itemLevel = it.gearLevel, itemSuffix = it.suffixKey or 0 } }
             end
         end
         return out
@@ -364,7 +368,7 @@ end
 local timers = {}
 _G.C_Timer = { After = function(secs, fn) timers[#timers + 1] = { at = clock + secs, fn = fn } end }
 _G.C_Item = _G.C_Item or {}
-C_Item.RequestLoadItemDataByID = function(id) if items[id] then items[id].hiddenQ = nil end end
+C_Item.RequestLoadItemDataByID = function(id) if items[id] then items[id].hiddenQ, items[id].loaded = nil, true end end
 local function tick(n, dt)
     for _ = 1, n or 1 do
         clock = clock + (dt or 0.1)
@@ -441,6 +445,8 @@ items[SFX] = { name = "Bandit Cloak", vendor = 5000, gearLevel = 40, classID = 4
 local function sfxLink(sfx) return "|cnIQ2:|Hitem:" .. SFX .. "::::::" .. sfx .. ":12345:40|h[Bandit Cloak]|h|r" end
 replicate[#replicate + 1] = { SFX, 1, 900000, "d", sfxLink(5) }
 replicate[#replicate + 1] = { SFX, 1, 90000, "e", sfxLink(6) }
+replicate[#replicate + 1] = { SFX, 1, 800000, "f", sfxLink(7), lazy = true } -- link once the item loads
+replicate[#replicate + 1] = { SFX, 1, 50, "g", sfxLink(8), lazy = "never" } -- never a link
 searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
 searchResults[GEAR] = { item = { { 300000, 1, 777 }, { 1100000, 1, 778 } } }
 searchResults[VENDOR] = { item = { { 100000, 1, 900 } } }
@@ -454,12 +460,15 @@ repeat
     n = n + 1
 until ns.Scan.state == "idle" or n > 5000
 local cpu = os.clock() - t0
-check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250006, "full scan read")
+check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250008, "full scan read")
 print(("full scan of %d rows: %.2fs CPU in this test (Lua 5.1), %d frames; read %.0fms, evaluate %.0fms")
     :format(ns.Scan.last.rows, cpu, n, ns.Scan.last.readMs, ns.Scan.last.evalMs))
 check(ns.realm.items[10001] and ns.realm.items[10001][today], "scan recorded into history")
 check(ns.realm.items[SFX .. ":5"][today].p[1] == 900000 and ns.realm.items[SFX .. ":6"][today].p[1] == 90000
     and ns.realm.items[SFX] == nil, "gear priced per random suffix")
+check(ns.realm.items[SFX .. ":7"] and ns.realm.items[SFX .. ":7"][today].p[1] == 800000, "a row without a link is read again once its item loads")
+check(ns.Scan.last.links.dropped == 1 and ns.realm.items[SFX .. ":8"] == nil,
+    "a row that never gets a link is left out when its item has versions")
 
 -- Candidate checks run (gear needs a browse for its key) and become deals.
 tick(40)
@@ -751,14 +760,23 @@ do
     end
     ns.realm.items[SFX .. ":5"], ns.realm.items[SFX .. ":6"], ns.realm.items[SFX] = hist(1000000), hist(100000), nil
     ns.Data.clearCache(); ns.Value.clear(); ns.Deals.clear()
-    searchResults[SFX] = { item = { { 200000, 1, 61, sfxLink(6) }, { 500000, 1, 62, sfxLink(5) } } }
-    local sc0 = ns.AH.suffixCheck.differ
+    items[SFX].suffixKey = 14309
+    searchResults[SFX] = { item = { { 200000, 1, 61, "|cnIQ2:|Hitem:" .. SFX .. "::::::::40|h[Bandit Cloak of the Monkey]|h|r" },
+        { 500000, 1, 62, sfxLink(5) } } }
     ns.Deals.check(SFX, true)
     tick(10)
     local d = ns.Deals.list[1]
     check(d and d.id == SFX and #d.auctions == 1 and d.auctions[1].auctionID == 62 and d.reason == "market"
         and d.profit == 947000 - 500000, "gear deal judged per suffix")
-    check(ns.AH.suffixCheck.differ == sc0 + 2, "suffix check counts link vs key")
+    check(ns.db.suffixNames[SFX .. ":14309"] == SFX .. ":of the Monkey" and ns.AH.suffixes.learned >= 1,
+        "a deal check names its key's suffix")
+    -- browse keys number suffixes their own way: the name is learned from a check's links
+    local key = { itemID = SFX, itemLevel = 40, itemSuffix = 14308 }
+    check(ns.Value.browseKey(key) == nil, "unknown browse suffix: no version key yet")
+    check(ns.Value.learnSuffix(key, "|cnIQ2:|Hitem:" .. SFX .. "::::::::40:1490:::1:12719|h[Bandit Cloak of the Whale]|h|r")
+        and ns.Value.browseKey(key) == SFX .. ":of the Whale", "browse suffix named from a check's link")
+    check(ns.Value.browseKey({ itemID = SFX, itemSuffix = 0 }) == SFX and ns.Value.browseKey({ itemID = COMMODITY, itemSuffix = 3 }) == COMMODITY,
+        "no suffix, or not gear: per item")
     -- no suffix number in the link: the name in the link, else the scan's own name
     local V = ns.Value
     check(V.priceKey(SFX, 0, "|cnIQ2:|Hitem:" .. SFX .. "::::::::|h[Bandit Cloak of the Eagle]|h|r") == SFX .. ":of the Eagle",
@@ -824,7 +842,7 @@ SlashCmdList.FOREVERSNIPER("status")
 DEFAULT_CHAT_FRAME.AddMessage = realAdd
 local all = table.concat(printed, "\n")
 check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found no deal")
-check(all:find("2 versions priced separately"), "status: gear versions priced per suffix")
+check(all:find("3 versions priced separately") and all:find("1 of them left out"), "status: gear versions priced per suffix")
 check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")
 -- A page that never answers: the round stops early, and says why.
 local realMore = C_AuctionHouse.RequestMoreBrowseResults
@@ -906,6 +924,13 @@ do
         local a, b = kinds[i] == "goods" or kinds[i] == "vendor", kinds[i + 1] == "goods" or kinds[i + 1] == "vendor"
         if a == b then alternate = false end
     end
+    local gearSeq = {}
+    for _, k in ipairs(kinds) do if k ~= "goods" and k ~= "vendor" then gearSeq[#gearSeq + 1] = k end end
+    local rareFirst = #gearSeq >= 4
+    for i = 1, #gearSeq - 1 do
+        if (gearSeq[i] == "rare") == (gearSeq[i + 1] == "rare") then rareFirst = false end
+    end
+    check(rareFirst, "Rare+ round before every big gear round: " .. table.concat(gearSeq, " "))
     check(alternate and seq:find("rare") and seq:find("greenHigh") and seq:find("greenLow") and seq:find("vendor"),
         "round cycle: " .. seq)
     check(ns.Browse.lastBy.rare and ns.Browse.lastBy.rare.items == 1 and ns.Browse.lastBy.greenHigh.items == 1

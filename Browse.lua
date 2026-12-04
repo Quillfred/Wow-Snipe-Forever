@@ -2,11 +2,11 @@
 -- price), page by page, again and again. A row's price may be a bid, so a cheap row only
 -- makes a candidate: Deals checks its real auctions (buyouts) before offering it.
 -- Rounds use the AH's own filters so they need fewer pages. Gear and goods take turns:
---   rare      weapons and armour, Rare and above (every other gear round)
---   greenHigh Uncommon weapons and armour from required level B.level up (every other gear
---             round): disenchanting pays most there (dust and essence value rises with level).
---             B.level moves 5 levels at a time so this round takes about 10 s.
---   greenLow  Uncommon weapons and armour below B.level (every lowEvery-th gear round)
+--   rare      weapons and armour, Rare and above: about 1 s, before every big gear round
+--   greenHigh Uncommon weapons and armour from required level B.level up: disenchanting pays
+--             most there (dust and essence value rises with level). B.level moves 5 levels at
+--             a time so this round takes about 10 s, and never goes above 41.
+--   greenLow  Uncommon weapons and armour below B.level: every lowEvery-th big gear round
 --   goods     trade goods and recipes, every quality (cloth, herbs and ore are white)
 --   vendor    greys and whites, in place of every vendorEvery-th goods round, vendor flips only
 -- Every full scan still checks all items.
@@ -15,7 +15,7 @@ local A, V, D, P = ns.AH, ns.Value, ns.Data, ns.Pricing
 local B = {}
 ns.Browse = B
 
-B.GAP = 2 -- seconds between rounds
+B.GAP = 0.25 -- seconds between rounds (the game's throttle paces every page anyway)
 B.RECHECK = 3600 -- an item checked at the same lowest price is not checked again for an hour
 -- (a cheap browse row that isn't a deal is usually a bid: it stays one until its price changes)
 B.IGNORED_SHARE = 0.05 -- more rows than this outside a round's categories: the server ignores the filter
@@ -46,7 +46,7 @@ B.level = 41 -- greenHigh starts here (from the census: disenchant value rises s
 local round -- the round in progress: { id, kind, seen, started, items, found, ... }
 local nextRound = 0
 local nextId = 0
-local turn, goodsTurn, gearTurn = 0, 0, 0 -- rounds started, for the cycle
+local turn, goodsTurn, gearTurn, bigTurn = 0, 0, 0, 0 -- rounds started, for the cycle
 local recent = {} -- item id -> { price, at } of the last candidate made from a round
 B.last = nil -- the last full round: { kind, secs, items, ids, pages, found, queueWait, answerWait, at }
 B.lastBy = {} -- kind -> the same, per kind
@@ -134,14 +134,17 @@ local function nextKind()
         return "goods"
     end
     gearTurn = gearTurn + 1
-    if B.levelsIgnored then
-        return gearTurn % 2 == 1 and "rare" or "greens"
+    if gearTurn % 2 == 1 then
+        return "rare"
     end
-    if s.lowEvery > 0 and gearTurn % s.lowEvery == 0 then
+    if B.levelsIgnored then
+        return "greens"
+    end
+    bigTurn = bigTurn + 1
+    if s.lowEvery > 0 and bigTurn % s.lowEvery == 0 then
         return "greenLow"
     end
-    B.hiAlt = not B.hiAlt
-    return B.hiAlt and "rare" or "greenHigh"
+    return "greenHigh"
 end
 
 -- After a full greenHigh round: keep it near 10 s by moving its lowest level 5 at a time
@@ -264,7 +267,15 @@ local function onPage(res, why, req)
                     end
                 end
             end
-            local limit, reason, worth = V.limit(V.of(id, day, V.priceKey(id, key.itemSuffix)))
+            -- A gear version: priced by its suffix's name; a version not known yet gets no market
+            -- value ("id:?" has no history), only its item's vendor and disenchant value.
+            local pk = V.browseKey(key)
+            if pk then
+                B.suffixKnown = (B.suffixKnown or 0) + (pk ~= id and 1 or 0)
+            else
+                B.suffixUnknown = (B.suffixUnknown or 0) + 1
+            end
+            local limit, reason, worth = V.limit(V.of(id, day, pk or (id .. ":?")))
             if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit
                 and worth - price >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
                 local last = recent[id]

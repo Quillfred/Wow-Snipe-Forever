@@ -147,7 +147,8 @@ local function waitStep()
     if quiet >= need then
         job.n, job.answeredAt, job.i = n, t, 0
         job.items, job.readMs, job.frames, job.idSeen, job.nItems = {}, 0, 0, {}, 0
-        job.links = { gear = 0, none = 0, number = 0, name = 0, samples = {} }
+        job.links = { gear = 0, none = 0, number = 0, name = 0, dropped = 0, samples = {} }
+        job.retry, job.unread, job.asked, job.hasVersions, job.pass, job.ri = {}, {}, {}, {}, 0, 0
         S.state = "reading"
     end
 end
@@ -156,67 +157,137 @@ local function getLinkOk()
     return AH.GetReplicateItemLink ~= nil
 end
 
+S.RETRY_WAIT = 3 -- seconds for the game to load items whose gear rows came without a link
+S.RETRY_PASSES = 2
+
+-- One auction into its price key's rows.
+local function addRow(key, id, buyout, count, owner)
+    local items = job.items
+    local it = items[key]
+    if not it then
+        it = { u = {}, c = {}, o = {}, id = id }
+        items[key] = it
+        if key ~= id then
+            job.versions = (job.versions or 0) + 1
+            job.hasVersions[id] = true
+        end
+        if not job.idSeen[id] then -- distinct items, for the summary
+            job.idSeen[id] = true
+            job.nItems = job.nItems + 1
+        end
+    end
+    local k = #it.u + 1
+    it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
+end
+
+-- Read row i. Gear is priced per random suffix, named in its link ("... of the Eagle": Forever
+-- links carry no suffix number) or in the scan's own name. A gear row without a link (item not
+-- loaded yet) is kept for a later pass, or on the last pass returned unread (true).
+local function readRow(i, last)
+    local get, getLink = AH.GetReplicateItemInfo, AH.GetReplicateItemLink
+    local rname, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
+    if not (id and (buyout or 0) > 0 and (count or 0) > 0) then
+        return
+    end
+    local key = id
+    if getLink and V.isGear(id) then
+        local link = getLink(i)
+        local d = job.links
+        if not link and not last then
+            job.retry[#job.retry + 1] = i
+            if not job.asked[id] and C_Item and C_Item.RequestLoadItemDataByID then
+                job.asked[id] = true
+                C_Item.RequestLoadItemDataByID(id)
+            end
+            return
+        end
+        local sfx = P.suffixOf(link)
+        key = V.priceKey(id, sfx, link, rname)
+        -- What the links carry (/snipe status): gear rows, with a suffix number, with only a
+        -- suffix name, without a link even after the retries, and a few raw links.
+        d.gear = d.gear + 1
+        if not link then
+            d.none = d.none + 1
+            if key == id then
+                return true -- unknown version: decided once every row is read
+            end
+        elseif sfx ~= 0 then
+            d.number = d.number + 1
+        elseif key ~= id then
+            d.name = d.name + 1
+        end
+        if link and #d.samples < 3 and (key ~= id or d.gear % 5000 == 1) then
+            d.samples[#d.samples + 1] = link
+        end
+    end
+    addRow(key, id, buyout, count, owner)
+end
+
 local function readStep()
     local t0 = debugprofilestop()
-    local items, n, i = job.items, job.n, job.i
-    local get, getLink = AH.GetReplicateItemInfo, AH.GetReplicateItemLink
-    local isGear, priceKey, suffixOf = V.isGear, V.priceKey, P.suffixOf
-    while i < n do
-        local rname, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
-        if id and (buyout or 0) > 0 and (count or 0) > 0 then
-            -- Gear is priced per random suffix: its link says which (only gear links are read).
-            local key = id
-            if getLink and isGear(id) then
-                local link = getLink(i)
-                local sfx = suffixOf(link)
-                key = priceKey(id, sfx, link, rname)
-                -- What the links carry (/snipe status): gear rows, links with a suffix number,
-                -- with only a suffix name, and a few raw links.
-                local d = job.links
-                d.gear = d.gear + 1
-                if not link then
-                    d.none = d.none + 1
-                elseif sfx ~= 0 then
-                    d.number = d.number + 1
-                elseif key ~= id then
-                    d.name = d.name + 1
-                end
-                if link and #d.samples < 3 and (key ~= id or d.gear % 5000 == 1) then
-                    d.samples[#d.samples + 1] = link
-                end
-            end
-            local it = items[key]
-            if not it then
-                it = { u = {}, c = {}, o = {}, id = id }
-                items[key] = it
-                if key ~= id then
-                    job.versions = (job.versions or 0) + 1
-                end
-                if not job.idSeen[id] then -- distinct items, for the summary
-                    job.idSeen[id] = true
-                    job.nItems = job.nItems + 1
-                end
-            end
-            local k = #it.u + 1
-            it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
+    if job.retryAt then
+        -- Later passes over the gear rows that came without a link.
+        if gt() < job.retryAt then
+            return
         end
-        i = i + 1
-        if i % 256 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
-            break
+        if job.ri == 0 then
+            job.retryList, job.retry = job.retry, {} -- rows still without a link go into a new list
+        end
+        local list, last = job.retryList, job.pass >= S.RETRY_PASSES
+        while job.ri < #list do
+            job.ri = job.ri + 1
+            if readRow(list[job.ri], last) then
+                job.unread[#job.unread + 1] = list[job.ri]
+            end
+            if job.ri % 256 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
+                job.readMs = job.readMs + (debugprofilestop() - t0)
+                return
+            end
+        end
+        job.retryAt, job.ri = nil, 0
+        job.retry = last and {} or job.retry
+    else
+        local n, i = job.n, job.i
+        while i < n do
+            readRow(i, false)
+            i = i + 1
+            if i % 256 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
+                break
+            end
+        end
+        job.i = i
+        if i < n then
+            job.readMs = job.readMs + (debugprofilestop() - t0)
+            job.frames = job.frames + 1
+            return
         end
     end
-    job.i = i
     job.readMs = job.readMs + (debugprofilestop() - t0)
     job.frames = job.frames + 1
-    if i >= n then
-        job.ids, job.k, job.seen, job.at = {}, 0, {}, time()
-        for key in pairs(items) do -- price keys: item ids, or "id:suffix" for gear versions
-            job.ids[#job.ids + 1] = key
-            job.seen[key] = true
-        end
-        job.cands, job.evalMs, job.day = {}, 0, D.today()
-        S.state = "evaluating"
+    if #job.retry > 0 and job.pass < S.RETRY_PASSES then
+        job.pass = job.pass + 1
+        job.retryAt, job.ri = gt() + S.RETRY_WAIT, 0
+        return
     end
+    -- Rows still without a link: an item listed in several versions can't be priced from them
+    -- (they would mix suffixes); an item with no versions is priced per item as usual.
+    local get = AH.GetReplicateItemInfo
+    for _, i in ipairs(job.unread) do
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
+        if job.hasVersions[id] then
+            job.links.dropped = job.links.dropped + 1
+        else
+            addRow(id, id, buyout, count, owner)
+        end
+    end
+    local items = job.items
+    job.ids, job.k, job.seen, job.at = {}, 0, {}, time()
+    for key in pairs(items) do -- price keys: item ids, or "id:of the X" for gear versions
+        job.ids[#job.ids + 1] = key
+        job.seen[key] = true
+    end
+    job.cands, job.evalMs, job.day = {}, 0, D.today()
+    S.state = "evaluating"
 end
 
 -- Rows of one item, cheapest first, in the shape Pricing.scanPrice takes.

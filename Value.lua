@@ -146,6 +146,43 @@ function V.priceKey(id, suffix, link, name)
     return id
 end
 
+-- A deal check's search answered for a browse key: its rows' links name the key's suffix.
+-- Returns true when the key's suffix is now known.
+function V.learnSuffix(key, link)
+    local sfx = key and key.itemSuffix
+    if not sfx or sfx == 0 or not link then
+        return false
+    end
+    local name = V.priceKey(key.itemID, 0, link)
+    if name == key.itemID then
+        return false
+    end
+    ns.db.suffixNames[key.itemID .. ":" .. sfx] = name
+    return true
+end
+
+-- The price key of a browse row's item key: its suffix number mapped to the suffix name the
+-- scans price by (learned from deal checks, else the AH's name for the key). nil: a version
+-- not known yet (only its vendor and disenchant value count then).
+function V.browseKey(key)
+    local id, sfx = key.itemID, key.itemSuffix
+    if not sfx or sfx == 0 or not V.isGear(id) then
+        return id
+    end
+    local num = id .. ":" .. sfx
+    local name = ns.db.suffixNames[num]
+    if name then
+        return name
+    end
+    local AH = C_AuctionHouse
+    local info = AH and AH.GetItemKeyInfo and AH.GetItemKeyInfo(key)
+    name = info and info.itemName and V.priceKey(id, 0, nil, info.itemName)
+    if name and name ~= id then
+        ns.db.suffixNames[num] = name
+        return name
+    end
+end
+
 -- { market = trusted fast-selling market value or nil, m = raw market data, rate, vendor, de }
 -- pk: the price key of one version (V.priceKey); the item id when omitted. Disenchant value is
 -- per item id: an item's versions share one item level (census: no item listed under several).

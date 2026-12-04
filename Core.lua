@@ -224,8 +224,8 @@ local function status()
             or "  |cffff8040this client has no GetReplicateItemLink: gear is priced per item, all suffixes pooled|r")
         local k = l.links
         if k then
-            ns.print(("  gear links: %d rows, %d with a suffix number, %d with only a suffix name, %d without a link")
-                :format(k.gear, k.number, k.name, k.none))
+            ns.print(("  gear links: %d rows, %d with a suffix number, %d with a suffix name, %d still without a link (%d of them left out: their item has several versions)")
+                :format(k.gear, k.number, k.name, k.none, k.dropped or 0))
             for _, x in ipairs(k.samples) do
                 ns.print("    " .. x:gsub("|", "||"))
             end
@@ -271,11 +271,12 @@ local function status()
     end
     ns.print("disenchant values: " .. (ns.db.settings.disenchant ~= 1 and "off"
         or (ns.Value.api() and "on (SkillRoute)" or "off: disenchant deals need SkillRoute 0.38.11 or later")))
-    local sc = A.suffixCheck
-    if sc.match + sc.differ > 0 then
-        ns.print(("random suffix: %d gear rows' links match their item key, %d differ%s"):format(sc.match, sc.differ,
-            sc.example and (" (e.g. item " .. sc.example .. ")") or ""))
+    local named = 0
+    for _ in pairs(ns.db.suffixNames) do
+        named = named + 1
     end
+    ns.print(("browse suffixes: %d known by name (%d learned this session); browse rows: %d versions priced, %d not known yet")
+        :format(named, A.suffixes.learned, ns.Browse.suffixKnown or 0, ns.Browse.suffixUnknown or 0))
     local st = A.stats
     ns.print(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
         :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts,
