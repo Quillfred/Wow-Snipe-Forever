@@ -11,7 +11,8 @@ D.SCANS_PER_DAY = 32 -- scan prices kept per item per day
 -- name = { default, min, max }
 D.SETTINGS = {
     maxPct = { 0.70, 0.05, 0.95 }, -- buy at most at this share of market value
-    minProfit = { 50000, 0, P.MAX_PRICE }, -- copper per purchase (5g)
+    minProfit = { 50000, 0, P.MAX_PRICE }, -- copper per market resale (5g)
+    vendorMinProfit = { 1000, 0, P.MAX_PRICE }, -- copper per vendor flip (10s)
     maxSpend = { 5000000, 1, P.MAX_PRICE }, -- copper per purchase (500g)
     maxUnits = { 20, 1, 10000 }, -- commodity units per deal
     maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
@@ -25,11 +26,14 @@ D.SETTINGS = {
     testCap = { 50000, 1, 10000000 }, -- the buy test never spends more (5g)
     dePct = { 0.85, 0.05, 0.99 }, -- buy for disenchanting at most at this share of its value
     disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
+    deMinProfit = { 2000, 0, P.MAX_PRICE }, -- copper per disenchant deal (20s)
     deMinScans = { 8, 1, 64 }, -- scans of a material (today and yesterday) before its early price is used
     minSales = { 1, 0, 1000 }, -- market deals only for items selling at least this many a day
     sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
     browseFilters = { 1, 0, 1 }, -- 1: browse rounds use the AH's quality and category filters
-    vendorEvery = { 5, 0, 100 }, -- every Nth round browses greys and whites for vendor flips (0: never)
+    vendorEvery = { 5, 0, 100 }, -- every Nth goods round browses greys and whites for vendor flips (0: never)
+    lowEvery = { 5, 0, 100 }, -- every Nth gear round browses greens below the greenHigh level (0: never)
+    greenLevel = { 0, 0, 41 }, -- greenHigh rounds start at this required level (0: tuned to ~10 s rounds, never above 41)
     sound = { 1, 0, 1 },
 }
 

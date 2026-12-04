@@ -118,8 +118,11 @@ do -- random suffix from links, and price keys
     check(P.suffixOf("|cnIQ2:|Hitem:7919::::::-24:12345:60:::::|h[x]|h|r") == -24, "suffix from a Forever link")
     check(P.suffixOf("|cff1eff00|Hitem:7919:0:0:0:0:0:1017:0:60|h[x]|h|r") == 1017, "suffix with zero fields")
     check(P.suffixOf("item:7919::::::::") == 0 and P.suffixOf(nil) == 0, "no suffix")
-    check(P.validKey(5) and P.validKey("5:-24") and not P.validKey("5:x") and not P.validKey(0) and not P.validKey(1.5),
-        "valid price keys")
+    check(P.validKey(5) and P.validKey("5:-24") and P.validKey("5:of the Eagle") and not P.validKey("5:")
+        and not P.validKey("x:5") and not P.validKey(0) and not P.validKey(1.5), "valid price keys")
+    local S2 = setmetatable({ vendorMinProfit = 1000, deMinProfit = 2000 }, { __index = S })
+    check(P.minProfit("vendor", S2) == 1000 and P.minProfit("disenchant", S2) == 2000 and P.minProfit("market", S2) == 50000,
+        "minimum profit per deal type")
 end
 do -- quantile and the early price rules
     check(P.quantile({ 5, 1, 4, 2, 3, 6, 7, 8 }, 0.25) == 2 and P.quantile({}, 0.5) == nil, "quantile")
@@ -261,10 +264,14 @@ local function browseList()
     local qs, cs, anyQ, anyC = {}, {}, false, false
     for _, f in ipairs(browseQuery.filters or {}) do qs[f], anyQ = true, true end
     for _, c in ipairs(browseQuery.itemClassFilters or {}) do cs[c.classID], anyC = true, true end
+    local lo, hi = browseQuery.minLevel or 0, browseQuery.maxLevel or 999
     local out = {}
     for _, r in ipairs(browseAll) do
         local it = items[r.itemKey.itemID] or {}
-        if (not anyQ or qs[qOf[it.quality or 1]]) and (not anyC or cs[it.classID]) then out[#out + 1] = r end
+        local req = it.reqLevel or 1
+        if (not anyQ or qs[qOf[it.quality or 1]]) and (not anyC or cs[it.classID]) and req >= lo and req <= hi then
+            out[#out + 1] = r
+        end
     end
     return out
 end
@@ -752,6 +759,20 @@ do
     check(d and d.id == SFX and #d.auctions == 1 and d.auctions[1].auctionID == 62 and d.reason == "market"
         and d.profit == 947000 - 500000, "gear deal judged per suffix")
     check(ns.AH.suffixCheck.differ == sc0 + 2, "suffix check counts link vs key")
+    -- no suffix number in the link: the name in the link, else the scan's own name
+    local V = ns.Value
+    check(V.priceKey(SFX, 0, "|cnIQ2:|Hitem:" .. SFX .. "::::::::|h[Bandit Cloak of the Eagle]|h|r") == SFX .. ":of the Eagle",
+        "suffix from the link's name")
+    check(V.priceKey(SFX, 0, "|cnIQ2:|Hitem:" .. SFX .. "::::::::|h[Bandit Cloak]|h|r", "Bandit Cloak of the Owl")
+        == SFX .. ":of the Owl", "suffix from the scan's name")
+    check(V.priceKey(SFX, 0, nil, "Bandit Cloak") == SFX and V.priceKey(COMMODITY, 7) == COMMODITY,
+        "no suffix, or not gear: per item")
+    -- vendor flips need 10s, not the 5g of a resale
+    local vd = ns.Deals.evaluate(VENDOR, "item", { { u = 5000, c = 1, auctionID = 1 } }, { vendor = 10000 },
+        ns.db.settings, 1e9)
+    check(vd and vd.reason == "vendor" and vd.profit == 5000, "a 50s vendor flip is offered")
+    check(ns.Deals.evaluate(VENDOR, "item", { { u = 9500, c = 1, auctionID = 1 } }, { vendor = 10000 },
+        ns.db.settings, 1e9) == nil, "a 5s vendor flip is not")
     ns.Deals.clear()
 end
 
@@ -815,7 +836,8 @@ check((ns.Browse.stopped or 0) > stoppedBefore and ns.Browse.lastStop.why == "no
 C_AuctionHouse.RequestMoreBrowseResults = realMore
 ns.setRunning(false)
 
--- Filtered rounds: gear and goods in turn, a grey/white vendor round every vendorEvery-th round.
+-- Filtered rounds: goods and gear in turn; gear alternates Rare+ and high-level greens, with
+-- low-level greens every lowEvery-th gear round; greys/whites replace every vendorEvery-th goods round.
 do
     local function roundQueries()
         local out = {}
@@ -833,9 +855,10 @@ do
     for _ = 1, 200 do tick(1) end -- let the last block's unanswered page time out
     ns.Deals.clear()
     ns.Browse.ignored = nil
+    ns.Browse.censusBy = {}
     local q0 = #roundQueries()
     local G1, G2, W1, T1 = 11001, 11002, 11003, 11004
-    items[G1] = { name = "Green Sword", vendor = 100, classID = 2, quality = 2 }
+    items[G1] = { name = "Green Sword", vendor = 100, classID = 2, quality = 2, reqLevel = 45 }
     items[G2] = { name = "Blue Helm", vendor = 100, classID = 4, quality = 3 }
     items[W1] = { name = "Grey Junk", vendor = 400000, classID = 15, quality = 0 } -- vendor flip
     items[T1] = { name = "Linen Cloth", vendor = 10, classID = 7, quality = 1 }
@@ -848,17 +871,27 @@ do
     }
     honourFilters = true
     ns.db.settings.vendorEvery = 3
+    ns.db.settings.lowEvery = 3
+    ns.db.settings.greenLevel = 41 -- fixed: the tiny test rounds would tune it down
     ns.setRunning(true)
-    for _ = 1, 120 do tick(1) end -- 12 s: several short rounds
+    for _ = 1, 200 do tick(1) end -- 20 s: several short rounds
     ns.setRunning(false)
+    ns.db.settings.greenLevel = 0
     local qs = roundQueries()
     local kinds = {}
     for i = q0 + 1, #qs do
         local q = qs[i]
         local cl = classesOf(q)
-        if cl == "2,4" then
-            kinds[#kinds + 1] = "gear"
-            check(#q.filters == 4 and q.filters[1] == F.UncommonQuality, "gear round: Uncommon and above")
+        if cl == "2,4" and q.filters[1] == F.RareQuality then
+            kinds[#kinds + 1] = "rare"
+            check(#q.filters == 3 and not q.minLevel and not q.maxLevel, "rare round: Rare and above, every level")
+        elseif cl == "2,4" and q.minLevel then
+            kinds[#kinds + 1] = "greenHigh"
+            check(#q.filters == 1 and q.filters[1] == F.UncommonQuality and q.minLevel == 41 and not q.maxLevel,
+                "greenHigh round: Uncommon from level 41")
+        elseif cl == "2,4" and q.maxLevel then
+            kinds[#kinds + 1] = "greenLow"
+            check(#q.filters == 1 and q.maxLevel == 40 and not q.minLevel, "greenLow round: Uncommon below 41")
         elseif cl == "7,9" then
             kinds[#kinds + 1] = "goods"
             check(#q.filters == 0, "goods round: every quality (trade goods are mostly white)")
@@ -868,21 +901,40 @@ do
         end
     end
     local seq = table.concat(kinds, " ")
-    check(seq:find("^%a+ %a+ vendor") ~= nil and seq:find("gear") and seq:find("goods"), "round cycle: " .. seq)
-    check(ns.Browse.lastBy.gear and ns.Browse.lastBy.gear.items == 2 and ns.Browse.lastBy.gear.pages == 1,
-        "a filtered round reads only its rows")
+    local alternate = true
+    for i = 1, #kinds - 1 do
+        local a, b = kinds[i] == "goods" or kinds[i] == "vendor", kinds[i + 1] == "goods" or kinds[i + 1] == "vendor"
+        if a == b then alternate = false end
+    end
+    check(alternate and seq:find("rare") and seq:find("greenHigh") and seq:find("greenLow") and seq:find("vendor"),
+        "round cycle: " .. seq)
+    check(ns.Browse.lastBy.rare and ns.Browse.lastBy.rare.items == 1 and ns.Browse.lastBy.greenHigh.items == 1
+        and ns.Browse.lastBy.greenLow.items == 0, "split rounds read only their rows")
     check(ns.Browse.lastBy.goods and ns.Browse.lastBy.goods.items == 1, "goods round sees the white cloth")
     check(ns.Browse.ignored == nil, "honoured filters are not flagged")
     local found
     for _, d in ipairs(ns.Deals.list) do if d.id == W1 and d.reason == "vendor" then found = true end end
     check(found, "vendor round finds a grey vendor flip")
     -- /snipe census: the last gear round by quality and green required level
-    items[G1].reqLevel = 23
     local cen = {}
     ns.Browse.censusReport(function(m) cen[#cen + 1] = m end)
     local ctext = table.concat(cen, "\n")
-    check(ctext:find("census of the last gear round: 2 rows, 2 items") and ctext:find("Uncommon: 1 rows")
-        and ctext:find("Rare: 1 rows") and ctext:find("21%-25: 1 rows"), "census counts: " .. ctext)
+    check(ctext:find("rounds: 2 rows, 2 items") and ctext:find("Uncommon: 1 rows")
+        and ctext:find("Rare: 1 rows") and ctext:find("41%-45: 1 rows.*greenHigh starts here"), "census counts: " .. ctext)
+    -- greenHigh's level follows its round time, 5 levels at a time, never above 41
+    local B = ns.Browse
+    B.level = 41
+    B.tuneLevel(20)
+    check(B.level == 41, "level never above 41")
+    B.tuneLevel(3)
+    check(B.level == 36 and ns.db.greenLevel == 36, "fast round: more greens in it")
+    B.tuneLevel(9)
+    check(B.level == 36, "a round near 10 s keeps the level")
+    B.tuneLevel(15)
+    check(B.level == 41, "slow round: fewer greens")
+    for _ = 1, 20 do B.tuneLevel(1) end
+    check(B.level == 11, "level floor 11")
+    B.level = 41
     -- the game holds each request 0.5 s: the round says so
     local realReady = C_AuctionHouse.IsThrottledMessageSystemReady
     local held = 0

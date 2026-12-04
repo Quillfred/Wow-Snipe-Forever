@@ -159,6 +159,8 @@ function A.step()
             sorts = priceSort(),
             filters = req.filters or {},
             itemClassFilters = req.classes or {},
+            minLevel = req.minLevel, -- required level range (nil: any)
+            maxLevel = req.maxLevel,
         })
         A.browseOwner = req.all and req.round or nil
     else

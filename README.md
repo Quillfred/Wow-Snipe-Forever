@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.9.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.10.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -39,7 +39,9 @@ and how long the last purchase took to be answered.
 | name | default | meaning |
 |---|---|---|
 | maxPct | 0.70 | buy at most at this share of market value |
-| minProfit | 50000 | copper per purchase (5g) after the 5% cut and the expected lost deposit |
+| minProfit | 50000 | copper per market resale (5g) after the 5% cut and the expected lost deposit (maxPct already means at least ~35% return) |
+| vendorMinProfit | 1000 | copper per vendor flip (10s) |
+| deMinProfit | 2000 | copper per disenchant deal (20s) |
 | maxSpend | 5000000 | copper per purchase (500g) |
 | maxUnits | 20 | commodity units per deal |
 | maxCopies | 3 | copies of one gear item per session |
@@ -54,7 +56,9 @@ and how long the last purchase took to be answered.
 | disenchant / dePct | 1 / 0.85 | value gear by disenchanting (needs SkillRoute); buy at most at this share of that value |
 | deMinScans | 8 | full-scan prices a material needs (today and yesterday) before its early price is used |
 | browseFilters | 1 | browse rounds use the AH's quality and category filters (0: browse everything) |
-| vendorEvery | 5 | every 5th round browses greys and whites for vendor flips only (0: never; full scans still check them) |
+| vendorEvery | 5 | every 5th goods round browses greys and whites instead, for vendor flips only (0: never; full scans still check them) |
+| lowEvery | 5 | every 5th gear round browses greens below the greenHigh level (0: never) |
+| greenLevel | 0 | greenHigh rounds start at this required level; 0 tunes it to ~10 s rounds, never above 41 |
 
 ## How it values items
 
@@ -100,10 +104,15 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
   its real auctions are checked before it's offered. Rounds wait while a full scan's answer is awaited,
   while a purchase is in progress, and for 10 s after your own search. While a round runs, its pages
   can show up in the default Browse list.
-- **Filtered rounds** (0.2.6): rounds take turns between
-  - **gear**: weapons and armour, Uncommon and above (resale and disenchanting);
+- **Filtered rounds** (0.2.10): goods and gear rounds take turns.
   - **goods**: trade goods and recipes, every quality (cloth, herbs and ore are white);
-  - **vendor**: greys and whites only, every `vendorEvery`-th round, offering vendor flips only.
+    every `vendorEvery`-th one is a **vendor** round instead: greys and whites, vendor flips only.
+  - gear alternates **rare** (weapons and armour, Rare and above) and **greenHigh** (Uncommon weapons
+    and armour from a required level up to 60: disenchant value rises steeply with level).
+    greenHigh's starting level moves 5 levels at a time to keep the round near 10 s, and never goes
+    above 41, so greens 41-60 are always in the fast rounds.
+  - every `lowEvery`-th gear round is **greenLow**: the greens below that level.
+  Each deal is still valued by the item itself (its own disenchant result), not by its level range.
   Every full scan still checks all items, greys and whites included. If a round sees more than 5%
   of its rows outside its categories, the server is ignoring the filter: rounds then browse
   everything, and `/snipe status` says so. Only buyouts are used: a browse row's price may be a bid,

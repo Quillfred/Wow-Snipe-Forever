@@ -109,11 +109,39 @@ function V.isGear(id)
     return g
 end
 
+local baseNames = {}
+local function baseName(id)
+    local n = baseNames[id]
+    if n == nil then
+        local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+        n = get(id)
+        if n then
+            baseNames[id] = n
+        end
+    end
+    return n
+end
+
 -- Where an item's price history is kept: gear with a random suffix per item and suffix (an
 -- "of the Eagle" sells for more than an "of the Monkey"), everything else per item id.
-function V.priceKey(id, suffix)
-    if suffix and suffix ~= 0 and V.isGear(id) then
+-- The suffix is its number when known (browse keys, links that carry it), else the end of the
+-- link's name after the item's own name ("of the Eagle").
+function V.priceKey(id, suffix, link, name)
+    if not V.isGear(id) then
+        return id
+    end
+    if suffix and suffix ~= 0 then
         return id .. ":" .. suffix
+    end
+    -- no number: the name in the link, else the name the full scan gave ("... of the Eagle")
+    for _, full in ipairs({ link and P.linkName(link) or false, name or false }) do
+        local base = full and baseName(id)
+        if base and #full > #base and full:sub(1, #base) == base then
+            local tail = full:sub(#base + 1):match("^%s*(.-)%s*$")
+            if tail:match("^%a") then
+                return id .. ":" .. tail
+            end
+        end
     end
     return id
 end

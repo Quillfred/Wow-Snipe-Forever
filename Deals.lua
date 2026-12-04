@@ -98,7 +98,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             return nil, "no listing under the limit"
         end
         local profit = P.profit(worth, qty, total)
-        if profit < s.minProfit then
+        if profit < P.minProfit(reason, s) then
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
@@ -118,7 +118,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         end
         local limit, reason, worth, cap = judge(v, s)
         valued = valued or limit ~= nil
-        if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money and worth - r.u >= s.minProfit
+        if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money
+            and worth - r.u >= P.minProfit(reason, s)
             and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
             perKey[key] = (perKey[key] or 0) + 1
             auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
@@ -208,7 +209,7 @@ function L.check(id, front, test, done)
             if res.kind == "item" and L.isGear(id) then
                 local byKey = {}
                 valOf = function(r) -- each gear auction by its own random suffix (from its link)
-                    local key = ns.Value.priceKey(id, P.suffixOf(r.link))
+                    local key = ns.Value.priceKey(id, P.suffixOf(r.link), r.link)
                     if key == id then
                         return val, id
                     end

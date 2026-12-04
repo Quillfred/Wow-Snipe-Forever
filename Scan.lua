@@ -147,6 +147,7 @@ local function waitStep()
     if quiet >= need then
         job.n, job.answeredAt, job.i = n, t, 0
         job.items, job.readMs, job.frames, job.idSeen, job.nItems = {}, 0, 0, {}, 0
+        job.links = { gear = 0, none = 0, number = 0, name = 0, samples = {} }
         S.state = "reading"
     end
 end
@@ -161,12 +162,28 @@ local function readStep()
     local get, getLink = AH.GetReplicateItemInfo, AH.GetReplicateItemLink
     local isGear, priceKey, suffixOf = V.isGear, V.priceKey, P.suffixOf
     while i < n do
-        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
+        local rname, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
         if id and (buyout or 0) > 0 and (count or 0) > 0 then
             -- Gear is priced per random suffix: its link says which (only gear links are read).
             local key = id
             if getLink and isGear(id) then
-                key = priceKey(id, suffixOf(getLink(i)))
+                local link = getLink(i)
+                local sfx = suffixOf(link)
+                key = priceKey(id, sfx, link, rname)
+                -- What the links carry (/snipe status): gear rows, links with a suffix number,
+                -- with only a suffix name, and a few raw links.
+                local d = job.links
+                d.gear = d.gear + 1
+                if not link then
+                    d.none = d.none + 1
+                elseif sfx ~= 0 then
+                    d.number = d.number + 1
+                elseif key ~= id then
+                    d.name = d.name + 1
+                end
+                if link and #d.samples < 3 and (key ~= id or d.gear % 5000 == 1) then
+                    d.samples[#d.samples + 1] = link
+                end
             end
             local it = items[key]
             if not it then
@@ -227,7 +244,7 @@ local function evalStep()
         job.items[key] = nil
         local price, _, share = P.scanPrice(rows)
         -- Judge against history only, never this scan's own listings.
-        local limit, _, worth = V.limit(V.of(id, day, key))
+        local limit, reason, worth = V.limit(V.of(id, day, key))
         local cheapest = rows[1].u
         -- Sale speed: the cheap units of the last look that are gone now.
         local snap = realm.snap[key]
@@ -238,7 +255,7 @@ local function evalStep()
             local level = math.floor(price * P.CHEAP_LEVEL)
             realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
         end
-        if limit and cheapest <= limit and worth - cheapest >= s.minProfit / math.max(1, s.maxUnits) then
+        if limit and cheapest <= limit and worth - cheapest >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
             job.cands[#job.cands + 1] = { id = id, est = worth - cheapest }
         end
         if price then
@@ -286,6 +303,7 @@ local function evalStep()
             totalS = gt() - job.calledAt,
             source = job.source,
             versions = job.versions or 0, -- gear priced per random suffix
+            links = job.links,
             suffixes = getLinkOk(),
         }
         ns.db.lastScan = S.last

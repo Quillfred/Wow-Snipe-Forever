@@ -140,8 +140,8 @@ end
 -- Market value from saved history: days = { [dayNumber] = { p = {scan prices}, s = {shares} } }.
 -- Returns a table { value, days, scans, lastDay, share } or nil without data in the last 14 days.
 -- value: recency-weighted median of each day's median scan price.
--- The random suffix in an item link (the item string's 7th field after the item id: id,
--- enchant, 4 gems, suffix), 0 when there is none.
+-- The random suffix in an item link: item:ID:enchant:gem1:gem2:gem3:gem4:suffixID:..., the 6th
+-- field after the item id (may be negative); 0 when there is none.
 function P.suffixOf(link)
     if type(link) ~= "string" then
         return 0
@@ -149,12 +149,29 @@ function P.suffixOf(link)
     return tonumber(link:match("item:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:(%-?%d+)")) or 0
 end
 
--- A saved price key: an item id, or "id:suffix" for one random-suffix version of gear.
+-- The name shown in an item link ("Bandit Cloak of the Eagle"), or nil.
+function P.linkName(link)
+    return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
+end
+
+-- A saved price key: an item id, "id:suffix" (a random suffix's number) or "id:of the X" (its
+-- name, when the link carries no number) for one random-suffix version of gear.
 function P.validKey(k)
     if type(k) == "number" then
         return k > 0 and k == math.floor(k)
     end
-    return type(k) == "string" and k:match("^%d+:%-?%d+$") ~= nil
+    return type(k) == "string" and (k:match("^%d+:%-?%d+$") ~= nil or k:match("^%d+:%a.*$") ~= nil)
+end
+
+-- The least profit a deal must make, per deal type: vendor flips and disenchant deals are
+-- small and certain or near-certain; market resale carries the risk of not selling.
+function P.minProfit(reason, s)
+    if reason == "vendor" then
+        return s.vendorMinProfit
+    elseif reason == "disenchant" then
+        return s.deMinProfit
+    end
+    return s.minProfit
 end
 
 -- The q-quantile (0-1) of a list, nearest rank; nil for an empty list.

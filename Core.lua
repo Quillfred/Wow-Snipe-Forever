@@ -83,6 +83,7 @@ handlers.PLAYER_LOGIN = function()
     local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName()
     local key = realm .. "-" .. (UnitFactionGroup("player") or "?")
     ns.realm = ns.Data.realm(ns.db, key)
+    ns.Browse.load()
     if not (ns.Pricing.finite(ns.realm.firstDay)) then
         ns.realm.firstDay = nil
     end
@@ -221,8 +222,20 @@ local function status()
     if l and not l.failed then
         ns.print(l.suffixes and ("  gear with random suffixes: %d versions priced separately"):format(l.versions or 0)
             or "  |cffff8040this client has no GetReplicateItemLink: gear is priced per item, all suffixes pooled|r")
+        local k = l.links
+        if k then
+            ns.print(("  gear links: %d rows, %d with a suffix number, %d with only a suffix name, %d without a link")
+                :format(k.gear, k.number, k.name, k.none))
+            for _, x in ipairs(k.samples) do
+                ns.print("    " .. x:gsub("|", "||"))
+            end
+        end
     end
-    for _, kind in ipairs({ "gear", "goods", "vendor", "all" }) do
+    local B_ = ns.Browse
+    ns.print(("gear rounds: greens from level %d up in the fast rounds%s%s"):format(B_.level,
+        ns.db.settings.greenLevel > 0 and " (fixed by greenLevel)" or " (tuned to ~10 s, never above 41)",
+        B_.levelsIgnored and (", |cffff8040level filter ignored: " .. B_.levelsIgnored .. "|r") or ""))
+    for _, kind in ipairs({ "rare", "greenHigh", "greenLow", "greens", "goods", "vendor", "all" }) do
         local b = ns.Browse.lastBy[kind]
         if b then
             ns.print(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(

@@ -1,13 +1,17 @@
 -- Browse rounds between full scans: the item list (one row per item key with its lowest
 -- price), page by page, again and again. A row's price may be a bid, so a cheap row only
 -- makes a candidate: Deals checks its real auctions (buyouts) before offering it.
--- Rounds use the AH's own filters so they need fewer pages:
---   gear   weapons and armour, Uncommon and above (resale and disenchanting)
---   goods  trade goods and recipes, every quality (cloth, herbs and ore are white)
---   vendor greys and whites, every vendorEvery-th round, vendor flips only
--- Greys and whites are also checked for vendor flips by every full scan.
+-- Rounds use the AH's own filters so they need fewer pages. Gear and goods take turns:
+--   rare      weapons and armour, Rare and above (every other gear round)
+--   greenHigh Uncommon weapons and armour from required level B.level up (every other gear
+--             round): disenchanting pays most there (dust and essence value rises with level).
+--             B.level moves 5 levels at a time so this round takes about 10 s.
+--   greenLow  Uncommon weapons and armour below B.level (every lowEvery-th gear round)
+--   goods     trade goods and recipes, every quality (cloth, herbs and ore are white)
+--   vendor    greys and whites, in place of every vendorEvery-th goods round, vendor flips only
+-- Every full scan still checks all items.
 local _, ns = ...
-local A, V, D = ns.AH, ns.Value, ns.Data
+local A, V, D, P = ns.AH, ns.Value, ns.Data, ns.Pricing
 local B = {}
 ns.Browse = B
 
@@ -17,25 +21,38 @@ B.RECHECK = 3600 -- an item checked at the same lowest price is not checked agai
 B.IGNORED_SHARE = 0.05 -- more rows than this outside a round's categories: the server ignores the filter
 B.IGNORED_MIN = 20 -- rows with a known category needed before judging that
 
-local UNCOMMON_UP = { "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }
-local POOR_COMMON = { "PoorQuality", "CommonQuality" }
+B.TARGET = { 7, 12 } -- seconds: a greenHigh round outside this moves B.level by 5
+B.LEVELS = { 11, 41 } -- B.level stays within these: greens 41-60 always stay in the fast rounds
 
--- name -> { classes = { classID, ... } or nil, quality = { filter names } or nil, vendorOnly }
+local UNCOMMON_UP = { "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }
+local RARE_UP = { "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }
+local UNCOMMON = { "UncommonQuality" }
+local POOR_COMMON = { "PoorQuality", "CommonQuality" }
+local GEAR = { 2, 4 }
+
+-- name -> { classes = { classID, ... } or nil, quality = { filter names } or nil,
+--   levels = "high" | "low" (required level from / below B.level), vendorOnly, gear }
 B.KINDS = {
-    gear = { classes = { 2, 4 }, quality = UNCOMMON_UP },
+    rare = { classes = GEAR, quality = RARE_UP, gear = true },
+    greenHigh = { classes = GEAR, quality = UNCOMMON, levels = "high", gear = true },
+    greenLow = { classes = GEAR, quality = UNCOMMON, levels = "low", gear = true },
+    greens = { classes = GEAR, quality = UNCOMMON, gear = true }, -- when level filters are ignored
     goods = { classes = { 7, 9 } },
     vendor = { quality = POOR_COMMON, vendorOnly = true },
-    all = {},
+    all = { gear = true },
 }
+B.level = 41 -- greenHigh starts here (from the census: disenchant value rises steeply from 41)
 
 local round -- the round in progress: { id, kind, seen, started, items, found, ... }
 local nextRound = 0
 local nextId = 0
-local turn = 0 -- rounds started, for the gear/goods/vendor cycle
+local turn, goodsTurn, gearTurn = 0, 0, 0 -- rounds started, for the cycle
 local recent = {} -- item id -> { price, at } of the last candidate made from a round
 B.last = nil -- the last full round: { kind, secs, items, ids, pages, found, queueWait, answerWait, at }
 B.lastBy = {} -- kind -> the same, per kind
 B.ignored = nil -- why the server was found to ignore the filters (rounds then go unfiltered)
+B.levelsIgnored = nil -- why the level filter seems ignored (greens then go in one round)
+B.censusBy = {} -- gear round kind -> its census (/snipe census)
 
 local function gt()
     return GetTime()
@@ -43,6 +60,14 @@ end
 
 function B.running()
     return round ~= nil
+end
+
+-- Called on login: the saved greenHigh level.
+function B.load()
+    local l = ns.db.greenLevel
+    if type(l) == "number" and l >= B.LEVELS[1] and l <= B.LEVELS[2] and (l - 1) % 5 == 0 then
+        B.level = l
+    end
 end
 
 -- Items seen, seconds so far and kind of the round in progress, or nil.
@@ -101,12 +126,40 @@ local function nextKind()
         return "all"
     end
     turn = turn + 1
-    if s.vendorEvery > 0 and turn % s.vendorEvery == 0 then
-        return "vendor"
+    if turn % 2 == 1 then
+        goodsTurn = goodsTurn + 1
+        if s.vendorEvery > 0 and goodsTurn % s.vendorEvery == 0 then
+            return "vendor"
+        end
+        return "goods"
     end
-    B.alt = B.alt == "gear" and "goods" or "gear"
-    return B.alt
+    gearTurn = gearTurn + 1
+    if B.levelsIgnored then
+        return gearTurn % 2 == 1 and "rare" or "greens"
+    end
+    if s.lowEvery > 0 and gearTurn % s.lowEvery == 0 then
+        return "greenLow"
+    end
+    B.hiAlt = not B.hiAlt
+    return B.hiAlt and "rare" or "greenHigh"
 end
+
+-- After a full greenHigh round: keep it near 10 s by moving its lowest level 5 at a time
+-- (unless the greenLevel setting fixes it).
+local function tuneLevel(secs)
+    local fixed = ns.db.settings.greenLevel
+    if fixed > 0 then
+        B.level = fixed
+        return
+    end
+    if secs > B.TARGET[2] and B.level < B.LEVELS[2] then
+        B.level = B.level + 5
+    elseif secs < B.TARGET[1] and B.level > B.LEVELS[1] then
+        B.level = B.level - 5
+    end
+    ns.db.greenLevel = B.level
+end
+B.tuneLevel = tuneLevel
 
 -- Rounds wait for: Start, the open AH, no full scan awaited, no purchase or quote, no other
 -- search queued, no candidate waiting, and a fresh top deal (keeping it fresh comes first).
@@ -126,9 +179,12 @@ local function stop(why, full)
         B.last = { kind = round.kind, secs = gt() - round.started, items = round.items, found = round.found,
             at = time(), pages = round.pages, ids = round.nIds, queueWait = round.queueWait,
             answerWait = round.answerWait, throttleWait = round.throttleWait }
-        if round.kind == "gear" or round.kind == "all" then
-            B.census = { rows = round.census, total = round.items, pages = round.pages, secs = B.last.secs,
-                kind = round.kind, at = time() }
+        if B.KINDS[round.kind].gear then
+            B.censusBy[round.kind] = { rows = round.census, total = round.items, pages = round.pages,
+                secs = B.last.secs, at = time(), level = round.level }
+        end
+        if round.kind == "greenHigh" then
+            tuneLevel(B.last.secs)
         end
         B.lastBy[round.kind] = B.last
         B.rounds = (B.rounds or 0) + 1
@@ -187,6 +243,17 @@ local function onPage(res, why, req)
             c.rows = c.rows + 1
             c.levels[key.itemLevel or 0] = true
             c.suffixes[key.itemSuffix or 0] = true
+            if round.minLv or round.maxLv then
+                -- Is the server honouring the level filter? (only items already loaded)
+                local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+                local name, _, _, _, req = get(id)
+                if name and req then
+                    round.lvKnown = round.lvKnown + 1
+                    if (round.minLv and req < round.minLv) or (round.maxLv and req > round.maxLv) then
+                        round.lvOutside = round.lvOutside + 1
+                    end
+                end
+            end
             if inClass then
                 -- Is the server honouring the category filter? (instant: no item load needed)
                 local c = classOf(id)
@@ -198,7 +265,8 @@ local function onPage(res, why, req)
                 end
             end
             local limit, reason, worth = V.limit(V.of(id, day, V.priceKey(id, key.itemSuffix)))
-            if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit and worth - price >= s.minProfit / math.max(1, s.maxUnits) then
+            if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit
+                and worth - price >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
                 local last = recent[id]
                 if not last or last.price ~= price or time() - last.at > B.RECHECK then
                     recent[id] = { price = price, at = time() }
@@ -215,6 +283,12 @@ local function onPage(res, why, req)
         ns.print("browse filters seem to be ignored by the server (" .. B.ignored .. "): browsing everything")
         return stop("filters ignored")
     end
+    if round.lvKnown >= B.IGNORED_MIN and round.lvOutside > round.lvKnown * B.IGNORED_SHARE then
+        B.levelsIgnored = ("%d of %d rows outside levels %s-%s"):format(round.lvOutside, round.lvKnown,
+            round.minLv or 1, round.maxLv or 60)
+        ns.print("browse level filter seems ignored (" .. B.levelsIgnored .. "): greens go in one round")
+        return stop("level filter ignored")
+    end
     if res.full then
         return stop(nil, true)
     end
@@ -228,10 +302,17 @@ function B.step()
     nextId = nextId + 1
     local kind = nextKind()
     local k = B.KINDS[kind]
+    local fixed = ns.db.settings.greenLevel
+    if fixed > 0 then
+        B.level = fixed
+    end
+    local minLv = k.levels == "high" and B.level or nil
+    local maxLv = k.levels == "low" and B.level - 1 or nil
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
-        nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {} }
+        nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {},
+        minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv }
     A.request({ all = true, round = round.id, seen = 0, filters = qualityFilters(k.quality),
-        classes = classFilters(k.classes), cb = onPage })
+        classes = classFilters(k.classes), minLevel = minLv, maxLevel = maxLv, cb = onPage })
 end
 
 -- /snipe filtertest: does the server honour the browse filters? Two queries, the first page
@@ -319,8 +400,46 @@ end
 -- with each group's page count and time at the round's own pace, and the median disenchant
 -- value of the greens in each level range. Also how one item's versions differ (item level,
 -- random suffix). Items not loaded yet are asked for: run it again a few seconds later.
+-- The gear census: the latest round of each gear kind merged (the split rounds together
+-- cover all Uncommon-and-above gear), else the latest unfiltered round.
+function B.mergedCensus()
+    local kinds = { "rare", "greenHigh", "greenLow", "greens" }
+    local c, names = { rows = {}, total = 0, pages = 0, secs = 0 }, {}
+    for _, kind in ipairs(kinds) do
+        local k = B.censusBy[kind]
+        if k then
+            names[#names + 1] = kind
+            for id, e in pairs(k.rows) do
+                local m = c.rows[id]
+                if not m then
+                    m = { rows = 0, levels = {}, suffixes = {}, key = e.key }
+                    c.rows[id] = m
+                end
+                m.rows = m.rows + e.rows
+                for l in pairs(e.levels) do
+                    m.levels[l] = true
+                end
+                for x in pairs(e.suffixes) do
+                    m.suffixes[x] = true
+                end
+            end
+            c.total, c.pages, c.secs = c.total + k.total, c.pages + k.pages, c.secs + k.secs
+        end
+    end
+    if #names == 0 then
+        local k = B.censusBy.all
+        if not k then
+            return nil
+        end
+        names[1] = "all"
+        c = { rows = k.rows, total = k.total, pages = k.pages, secs = k.secs }
+    end
+    c.kind = table.concat(names, " + ")
+    return c
+end
+
 function B.censusReport(report)
-    local c = B.census
+    local c = B.mergedCensus()
     if not c then
         return report("census: no gear round has finished yet this session (press Start and wait for one)")
     end
@@ -349,6 +468,8 @@ function B.censusReport(report)
             multiSuffix = multiSuffix + 1
         end
         local name, _, q, _, req = get(id)
+        local ki = e.key and C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(e.key)
+        q = q or (ki and ki.quality) -- the AH's own cache often knows the quality first
         if nl > 1 then
             multiLevel = multiLevel + 1
             if #examples < 3 then
@@ -360,7 +481,7 @@ function B.censusReport(report)
                 examples[#examples + 1] = (name or ("item " .. id)) .. ": " .. table.concat(lv, "/")
             end
         end
-        if not name or not q then
+        if not q or (q == 2 and not req) then
             unknownRows, unknownItems = unknownRows + e.rows, unknownItems + 1
             if C_Item and C_Item.RequestLoadItemDataByID then
                 C_Item.RequestLoadItemDataByID(id)
@@ -384,7 +505,7 @@ function B.censusReport(report)
             end
         end
     end
-    report(("census of the last %s round: %d rows, %d items, %d pages in %.1fs (%.0f rows and %.2fs per page)")
+    report(("census of the last %s rounds: %d rows, %d items, %d pages in %.1fs (%.0f rows and %.2fs per page)")
         :format(c.kind, c.total, items, c.pages, c.secs, perPage, secPage))
     if unknownItems > 0 then
         report(("  %d items (%d rows) not loaded yet: run /snipe census again in a few seconds"):format(unknownItems,
@@ -403,8 +524,8 @@ function B.censusReport(report)
     for _, st in ipairs(starts) do
         local g = greens[st]
         local med = ns.Pricing.median(g.de)
-        report(("    %d-%d: %s; %d items, DE %s (%d priced)"):format(st, st == 1 and 10 or st + 4, cost(g.rows),
-            g.items, med and ns.money(med) or "-", #g.de))
+        report(("    %d-%d: %s; %d items, DE %s (%d priced)%s"):format(st, st == 1 and 10 or st + 4, cost(g.rows),
+            g.items, med and ns.money(med) or "-", #g.de, st == B.level and "  <- greenHigh starts here" or ""))
     end
     report(("  versions: %d of %d items listed with several random suffixes, %d with several item levels%s"):format(
         multiSuffix, items, multiLevel, #examples > 0 and (" (e.g. " .. table.concat(examples, "; ") .. ")") or ""))
