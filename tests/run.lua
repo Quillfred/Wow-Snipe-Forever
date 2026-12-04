@@ -1093,5 +1093,23 @@ repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
 check(ns.realm.scans == scans0 + 1 and ns.Scan.last.source == "our, late", "late answer read")
 ns.setRunning(false)
 
+-- Window positions: a finished drag is saved; bad saved entries are dropped at load.
+local dragged = 0
+for i, f in ipairs(frames) do
+    if f.scripts.OnDragStop then
+        f.GetPoint = function() return "TOPLEFT", UIParent, "BOTTOMLEFT", 100 + i, 200 end
+        f.scripts.OnDragStop(f)
+        dragged = dragged + 1
+    end
+end
+local w = ns.db.windows
+check(dragged == 2 and w.main and w.report and w.main[1] == "TOPLEFT" and w.report[2] == "BOTTOMLEFT"
+    and w.main[3] ~= w.report[3], "both windows save their spot when dragged")
+local wdb = ns.Data.load({ version = 1, windows = { main = { "TOPLEFT", "BOTTOMLEFT", 5, 6 },
+    report = { "NOWHERE", "CENTER", 0, 0 }, other = { "TOP", "TOP", 1, 1 } } }, 100)
+check(wdb.windows.main and wdb.windows.main[3] == 5 and not wdb.windows.report and not wdb.windows.other,
+    "saved window spots validated at load")
+check(type(ns.Data.load({ version = 1, windows = "x" }, 100).windows) == "table", "bad windows table reset")
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.15.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.16.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -25,6 +25,8 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
   Disenchant deals need each material to have `deMinScans` (8) full-scan prices from today and
   yesterday; until 3 days exist the material is priced cautiously at the lower quartile of those
   scans (or SkillRoute's AH price, if lower).
+
+Both windows (the sniper window and the report) stay where you drag them, across `/reload` and logins.
 
 Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | census | report | set [name value] | reset yes`.
 

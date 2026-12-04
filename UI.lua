@@ -8,15 +8,36 @@ local ROWS = 8
 local frame, statusText, scanText, rows, startBtn
 local lastStatus = ""
 
+-- Window positions live in the saved data (ns.db.windows), so they survive a /reload.
+local function place(f, name, point, relPoint, x, y)
+    local w = ns.db.windows[name]
+    f:ClearAllPoints()
+    if w then
+        f:SetPoint(w[1], UIParent, w[2], w[3], w[4])
+    else
+        f:SetPoint(point, UIParent, relPoint, x, y)
+    end
+end
+
+local function remember(f, name)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relPoint, x, y = self:GetPoint(1)
+        if point then
+            ns.db.windows[name] = { point, relPoint, x, y }
+        end
+    end)
+end
+
 local function make()
     frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent, "BasicFrameTemplateWithInset")
     frame:SetSize(460, 78 + ROWS * 18 + 40)
-    frame:SetPoint("CENTER", UIParent, "CENTER", 300, 100)
+    place(frame, "main", "CENTER", "CENTER", 300, 100)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    remember(frame, "main")
     frame:SetClampedToScreen(true)
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("TOP", 0, -5)
@@ -169,13 +190,13 @@ function U.report(lines)
     if not reportFrame then
         reportFrame = CreateFrame("Frame", "ForeverSniperReport", UIParent, "BasicFrameTemplateWithInset")
         reportFrame:SetSize(760, 600)
-        reportFrame:SetPoint("CENTER")
+        place(reportFrame, "report", "CENTER", "CENTER", 0, 0)
         reportFrame:SetFrameStrata("DIALOG")
         reportFrame:SetMovable(true)
         reportFrame:EnableMouse(true)
         reportFrame:RegisterForDrag("LeftButton")
         reportFrame:SetScript("OnDragStart", reportFrame.StartMoving)
-        reportFrame:SetScript("OnDragStop", reportFrame.StopMovingOrSizing)
+        remember(reportFrame, "report")
         reportFrame:SetClampedToScreen(true)
         tinsert(UISpecialFrames, "ForeverSniperReport")
         local title = reportFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

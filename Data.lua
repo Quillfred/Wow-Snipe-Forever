@@ -85,6 +85,18 @@ function D.load(raw, day)
     end
     -- Browse keys number random suffixes differently from links: "id:number" -> "id:of the X",
     -- learned from deal checks (Value.learnSuffix).
+    -- Window positions {point, relPoint, x, y} (UI.lua); a bad entry falls back to the default spot.
+    local ANCHORS = { TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true,
+        BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true }
+    if type(raw.windows) ~= "table" then
+        raw.windows = {}
+    end
+    for k, w in pairs(raw.windows) do
+        if (k ~= "main" and k ~= "report") or type(w) ~= "table" or not ANCHORS[w[1]]
+            or not ANCHORS[w[2]] or not P.finite(w[3]) or not P.finite(w[4]) then
+            raw.windows[k] = nil
+        end
+    end
     if type(raw.suffixNames) ~= "table" then
         raw.suffixNames = {}
     end
