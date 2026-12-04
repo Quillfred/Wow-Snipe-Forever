@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: Forever Sniper
+## Notes: Finds auctions far below market value; you press a key to buy each one.
+## Version: 0.2.0
+## SavedVariables: ForeverSniperDB
+## OptionalDeps: SkillRoute
+
+Pricing.lua
+Data.lua
+Value.lua
+AH.lua
+Scan.lua
+Deals.lua
+Browse.lua
+Buy.lua
+UI.lua
+Core.lua

@@ -1,0 +1,211 @@
+-- Saved data: settings, the full-scan cooldown and each realm's price history.
+-- Checked on every login; anything malformed is dropped and rebuilt from new scans.
+local _, ns = ...
+local P = ns.Pricing
+local D = {}
+ns.Data = D
+
+D.VERSION = 1
+D.SCANS_PER_DAY = 32 -- scan prices kept per item per day
+
+-- name = { default, min, max }
+D.SETTINGS = {
+    maxPct = { 0.70, 0.05, 0.95 }, -- buy at most at this share of market value
+    minProfit = { 50000, 0, P.MAX_PRICE }, -- copper per purchase (5g)
+    maxSpend = { 5000000, 1, P.MAX_PRICE }, -- copper per purchase (500g)
+    maxUnits = { 20, 1, 10000 }, -- commodity units per deal
+    maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
+    minDays = { 3, 1, 14 }, -- days of data before market deals are offered
+    staleDays = { 2, 0, 13 }, -- newest data must be at most this many days old
+    maxSellerShare = { 0.8, 0.1, 1 }, -- skip when one seller holds more of the market
+    depositRate = { 0.6, 0, 10 }, -- 24 h relist deposit as a share of vendor price (measured in game: 60%)
+    relists = { 1, 0, 10 }, -- expected failed relists per unit
+    recheckAge = { 8, 1, 120 }, -- seconds a deal's auctions stay trusted
+    quoteTolerance = { 0.05, 0, 0.5 }, -- commodity quote may exceed what we saw by this much
+    testCap = { 50000, 1, 10000000 }, -- the buy test never spends more (5g)
+    dePct = { 0.85, 0.05, 0.99 }, -- buy for disenchanting at most at this share of its value
+    disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
+    minSales = { 1, 0, 1000 }, -- market deals only for items selling at least this many a day
+    sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
+    sound = { 1, 0, 1 },
+}
+
+local function today()
+    return math.floor(GetServerTime() / 86400)
+end
+D.today = today
+
+-- Check and repair the saved table. Returns the usable db and a short report.
+function D.load(raw, day)
+    local notes = {}
+    if type(raw) ~= "table" or raw.version ~= D.VERSION then
+        if raw ~= nil then
+            notes[#notes + 1] = "saved data was from another version or unreadable: starting fresh"
+        end
+        raw = { version = D.VERSION }
+    end
+    -- settings
+    local s = type(raw.settings) == "table" and raw.settings or {}
+    for k, spec in pairs(D.SETTINGS) do
+        local v = s[k]
+        if not (P.finite(v) and v >= spec[2] and v <= spec[3]) then
+            if v ~= nil then
+                notes[#notes + 1] = "setting " .. k .. " was invalid: reset"
+            end
+            s[k] = spec[1]
+        end
+    end
+    for k in pairs(s) do
+        if not D.SETTINGS[k] then
+            s[k] = nil
+        end
+    end
+    raw.settings = s
+    -- 0.1.6: the deposit default was 0.15 before it was measured (0.6); move the old default along.
+    if (raw.settingsRev or 1) < 2 then
+        if s.depositRate == 0.15 then
+            s.depositRate = 0.6
+            notes[#notes + 1] = "deposit rate updated to the measured 60% of vendor price"
+        end
+        raw.settingsRev = 2
+    end
+    -- The last full scan's summary, shown in the window after a /reload.
+    local l = raw.lastScan
+    if type(l) ~= "table" or not P.finite(l.at) or not (type(l.failed) == "string"
+        or (P.finite(l.rows) and P.finite(l.items) and P.finite(l.candidates) and P.finite(l.waitS))) then
+        raw.lastScan = nil
+    end
+    if not (P.finite(raw.lastReplicate) and raw.lastReplicate > 0) then
+        raw.lastReplicate = 0
+    end
+    -- realms
+    if type(raw.realms) ~= "table" then
+        raw.realms = {}
+    end
+    local dropped, items = 0, 0
+    for rk, r in pairs(raw.realms) do
+        if type(rk) ~= "string" or type(r) ~= "table" or type(r.items) ~= "table" then
+            raw.realms[rk] = nil
+            dropped = dropped + 1
+        else
+            for id, days in pairs(r.items) do
+                local clean, bad = nil, 1
+                if type(id) == "number" and id > 0 and id == math.floor(id) then
+                    clean, bad = P.cleanDays(days, day)
+                end
+                dropped = dropped + bad
+                r.items[id] = clean
+                if clean then
+                    items = items + 1
+                end
+            end
+            -- last look at each item's cheap units, for sale speed: { at, level, units }
+            if type(r.snap) ~= "table" then
+                r.snap = {}
+            end
+            for id, sn in pairs(r.snap) do
+                if type(id) ~= "number" or type(sn) ~= "table" or not P.finite(sn.at) or not P.finite(sn.level)
+                    or not P.finite(sn.units) or sn.units < 0 then
+                    r.snap[id] = nil
+                end
+            end
+            if type(r.peak) ~= "table" or not P.finite(r.peak.total) or not P.finite(r.peak.at) then
+                r.peak = nil
+            end
+        end
+    end
+    if dropped > 0 then
+        notes[#notes + 1] = dropped .. " malformed saved price entries dropped"
+    end
+    return raw, notes, items
+end
+
+-- The realm's history table, made on first use.
+function D.realm(db, key)
+    local r = db.realms[key]
+    if not r then
+        r = { items = {}, snap = {} }
+        db.realms[key] = r
+    end
+    return r
+end
+
+local cache = {} -- market value per item id, cleared when the item gets new data or the day changes
+local cacheDay
+
+function D.market(realm, id, day)
+    if cacheDay ~= day then
+        cache, cacheDay = {}, day
+    end
+    local m = cache[id]
+    if m == nil then
+        local days = realm.items[id]
+        m = days and P.marketValue(days, day) or false
+        cache[id] = m
+    end
+    return m or nil
+end
+
+-- Add one scan's price for an item.
+function D.record(realm, id, price, share, day)
+    local days = realm.items[id]
+    if not days then
+        days = {}
+        realm.items[id] = days
+    end
+    local e = days[day]
+    if not e then
+        e = { p = {}, s = {} }
+        days[day] = e
+        -- prune days that fell out of the window
+        for d in pairs(days) do
+            if day - d >= P.HISTORY_DAYS then
+                days[d] = nil
+            end
+        end
+    end
+    if #e.p < D.SCANS_PER_DAY then
+        e.p[#e.p + 1], e.s[#e.s + 1] = price, share
+    else
+        local i = math.random(D.SCANS_PER_DAY)
+        e.p[i], e.s[i] = price, share
+    end
+    cache[id] = nil
+end
+
+-- Units sold between two scans `secs` apart, counted on the day of the second.
+function D.recordSales(realm, id, sold, secs, day)
+    local days = realm.items[id]
+    if not days then
+        days = {}
+        realm.items[id] = days
+    end
+    local e = days[day]
+    if not e then
+        e = { p = {}, s = {} }
+        days[day] = e
+    end
+    e.sold, e.secs = (e.sold or 0) + sold, (e.secs or 0) + secs
+    cache[id] = nil
+end
+
+function D.clearCache()
+    cache = {}
+end
+
+-- Items whose newest data is older than the window (dropped after a scan finishes).
+function D.prune(realm, day)
+    for id, days in pairs(realm.items) do
+        for d in pairs(days) do
+            if day - d >= P.HISTORY_DAYS then
+                days[d] = nil
+            end
+        end
+        if not next(days) then
+            realm.items[id] = nil
+        end
+    end
+    cache = {}
+end
+
+return D

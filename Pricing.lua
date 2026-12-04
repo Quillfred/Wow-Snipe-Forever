@@ -1,0 +1,347 @@
+-- Pricing maths. Pure functions only: no game API, so tests/run.lua can check every rule.
+-- All prices are copper per unit unless a name says "total".
+local _, ns = ...
+local P = {}
+ns.Pricing = P
+
+P.AH_CUT = 0.05
+P.HISTORY_DAYS = 14
+P.HALF_LIFE = 4 -- days: a day's weight halves every 4 days in the market value
+P.LOW_PART = 0.15 -- a scan's price comes from at least the cheapest 15% of units...
+P.HIGH_PART = 0.30 -- ...and at most 30%, while the next price is under 1.2x the one before
+P.JUMP = 1.2
+P.OUTLIER_SD = 1.5
+P.MAX_PRICE = 1e11 -- 10 million gold: any larger number in saved data is corrupt
+P.SALES_DAYS = 7 -- sale speed from the last 7 days
+P.SALES_MIN_SECS = 3600 -- ...once at least an hour of scan pairs was watched
+P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries would count as sales)
+P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
+
+local floor, ceil, abs, sqrt = math.floor, math.ceil, math.abs, math.sqrt
+
+local function finite(x)
+    return type(x) == "number" and x == x and x > -math.huge and x < math.huge
+end
+P.finite = finite
+
+-- Median of a list of numbers (nil for an empty list). Does not change the list.
+function P.median(list)
+    local n = #list
+    if n == 0 then
+        return nil
+    end
+    local t = {}
+    for i = 1, n do
+        t[i] = list[i]
+    end
+    table.sort(t)
+    if n % 2 == 1 then
+        return t[(n + 1) / 2]
+    end
+    return (t[n / 2] + t[n / 2 + 1]) / 2
+end
+
+-- Weighted median: the smallest value at which the cumulative weight reaches half the total.
+function P.weightedMedian(values, weights)
+    local n = #values
+    if n == 0 then
+        return nil
+    end
+    local idx, total = {}, 0
+    for i = 1, n do
+        idx[i] = i
+        total = total + weights[i]
+    end
+    table.sort(idx, function(a, b)
+        return values[a] < values[b]
+    end)
+    local acc = 0
+    for _, i in ipairs(idx) do
+        acc = acc + weights[i]
+        if acc >= total / 2 then
+            return values[i]
+        end
+    end
+    return values[idx[n]]
+end
+
+-- One scan's price for one item, from its listings sorted cheapest first:
+-- rows = { { u = unit price, c = units, o = owner or nil }, ... }.
+-- Takes the cheapest 15% of units, extends up to 30% while prices rise less than 20% a step,
+-- drops points more than 1.5 standard deviations from the mean, and averages the rest.
+-- Returns price, units listed, the largest share of the counted units held by one seller.
+function P.scanPrice(rows)
+    local total = 0
+    for i = 1, #rows do
+        total = total + rows[i].c
+    end
+    if total <= 0 then
+        return nil, 0, 0
+    end
+    local lo = math.max(1, ceil(total * P.LOW_PART))
+    local hi = math.max(lo, floor(total * P.HIGH_PART))
+    local vals, wts, taken = {}, {}, 0
+    for i = 1, #rows do
+        local r = rows[i]
+        if taken >= lo then
+            local prev = vals[#vals]
+            if taken >= hi or r.u > prev * P.JUMP then
+                break
+            end
+        end
+        local w = math.min(r.c, hi - taken)
+        if w <= 0 then
+            break
+        end
+        vals[#vals + 1], wts[#wts + 1] = r.u, w
+        taken = taken + w
+    end
+    -- Weighted mean and standard deviation of the part taken.
+    local sw, sv = 0, 0
+    for i = 1, #vals do
+        sw, sv = sw + wts[i], sv + vals[i] * wts[i]
+    end
+    local mean = sv / sw
+    local var = 0
+    for i = 1, #vals do
+        var = var + wts[i] * (vals[i] - mean) ^ 2
+    end
+    local sd = sqrt(var / sw)
+    local kw, kv = 0, 0
+    for i = 1, #vals do
+        if sd == 0 or abs(vals[i] - mean) <= P.OUTLIER_SD * sd then
+            kw, kv = kw + wts[i], kv + vals[i] * wts[i]
+        end
+    end
+    local price = floor(kv / kw + 0.5)
+    -- Seller share among the units taken (unknown owners count as separate sellers).
+    local byOwner, best, counted = {}, 0, 0
+    taken = 0
+    for i = 1, #rows do
+        if taken >= sw then
+            break
+        end
+        local r = rows[i]
+        local w = math.min(r.c, sw - taken)
+        taken = taken + w
+        counted = counted + w
+        if r.o then
+            byOwner[r.o] = (byOwner[r.o] or 0) + w
+            if byOwner[r.o] > best then
+                best = byOwner[r.o]
+            end
+        elseif w > best then
+            best = w
+        end
+    end
+    return price, total, best / counted
+end
+
+-- Market value from saved history: days = { [dayNumber] = { p = {scan prices}, s = {shares} } }.
+-- Returns a table { value, days, scans, lastDay, share } or nil without data in the last 14 days.
+-- value: recency-weighted median of each day's median scan price.
+function P.marketValue(days, today)
+    local vals, wts, shares = {}, {}, {}
+    local nDays, nScans, last = 0, 0, nil
+    local sold, secs = 0, 0
+    for d, e in pairs(days) do
+        local age = today - d
+        if age >= 0 and age < P.SALES_DAYS and e.secs then
+            sold, secs = sold + e.sold, secs + e.secs
+        end
+        if age >= 0 and age < P.HISTORY_DAYS and #e.p > 0 then
+            local w = 0.5 ^ (age / P.HALF_LIFE)
+            vals[#vals + 1] = P.median(e.p)
+            wts[#wts + 1] = w
+            shares[#shares + 1] = P.median(e.s) or 0
+            nDays, nScans = nDays + 1, nScans + #e.p
+            if not last or d > last then
+                last = d
+            end
+        end
+    end
+    if nDays == 0 then
+        return nil
+    end
+    return {
+        value = floor(P.weightedMedian(vals, wts) + 0.5),
+        days = nDays,
+        scans = nScans,
+        lastDay = last,
+        share = P.weightedMedian(shares, wts),
+        -- units sold per day, from the cheap units that disappeared between close scans
+        rate = secs >= P.SALES_MIN_SECS and sold / secs * 86400 or nil,
+    }
+end
+
+-- Why a market value can't be trusted, or nil when it can.
+function P.marketProblem(m, today, s)
+    if not m then
+        return "no data"
+    end
+    if m.days < s.minDays then
+        return "building market data"
+    end
+    if today - m.lastDay > s.staleDays then
+        return "stale data"
+    end
+    if m.share > s.maxSellerShare then
+        return "one seller makes the market"
+    end
+    return nil
+end
+
+-- Deposit lost per unit when a relist expires unsold.
+function P.lostDeposit(vendor, s)
+    return floor((vendor or 0) * s.depositRate * s.relists + 0.5)
+end
+
+-- The highest unit price worth buying at, and why. market may be nil (or untrusted: pass nil);
+-- vendor may be 0; de: what disenchanting one is worth (nil for none).
+-- Returns limit, reason, worth (what one unit is worth to us), or nil.
+function P.buyLimit(market, vendor, s, de)
+    local best, reason, worth
+    local function offer(lim, why, w)
+        if lim > 0 and (not best or lim > best) then
+            best, reason, worth = lim, why, w
+        end
+    end
+    if market then
+        local value = floor(market * (1 - P.AH_CUT)) - P.lostDeposit(vendor, s)
+        offer(math.min(floor(market * s.maxPct), value - 1), "market", value)
+    end
+    if vendor and vendor > 1 then
+        offer(vendor - 1, "vendor", vendor)
+    end
+    if de and de > 1 then
+        offer(math.min(floor(de * s.dePct), de - 1), "disenchant", de)
+    end
+    return best, reason, worth
+end
+
+-- What disenchanting one item is worth: loot = { { item, chance 0-1, min, max } },
+-- price(item) = what one material sells for to us (after the AH cut), or nil when unknown.
+-- nil when outcomes worth more than 10% of the chance are unpriced.
+function P.deValue(loot, price)
+    if not loot then
+        return nil
+    end
+    local value, known, total = 0, 0, 0
+    for _, r in ipairs(loot) do
+        total = total + r[2]
+        local p = price(r[1])
+        if p then
+            value = value + r[2] * (r[3] + r[4]) / 2 * p
+            known = known + r[2]
+        end
+    end
+    if total <= 0 or known / total < 0.9 then
+        return nil
+    end
+    return floor(value)
+end
+
+-- Sale speed: units at or below a price, from rows sorted cheapest first.
+function P.unitsAtOrBelow(rows, level)
+    local n = 0
+    for i = 1, #rows do
+        if rows[i].u > level then
+            break
+        end
+        n = n + rows[i].c
+    end
+    return n
+end
+
+-- Units the market took between two scans: the cheap units of the first that are gone.
+-- (New cheap listings hide sales, so this errs low; expiries make it err high, hence SNAP_MAX.)
+function P.soldBetween(prevUnits, unitsNow)
+    return math.max(0, prevUnits - unitsNow)
+end
+
+-- How many to buy at most: what sells in `sellDays` days.
+function P.speedCap(rate, sellDays)
+    return rate and floor(rate * sellDays) or 0
+end
+
+-- Profit of buying `qty` units for `total` copper when one unit is worth `worth`.
+function P.profit(worth, qty, total)
+    return worth * qty - total
+end
+
+-- Commodity: how many units to buy from listings sorted cheapest first
+-- (rows = { { u, c, own } }), within the limit, unit cap, spend cap and money.
+-- Returns qty, total.
+function P.pickCommodity(rows, limit, maxUnits, maxSpend, money)
+    local qty, total = 0, 0
+    for i = 1, #rows do
+        local r = rows[i]
+        if r.u > limit then
+            break
+        end
+        if not r.own then
+            local room = maxUnits - qty
+            local afford = floor((math.min(maxSpend, money) - total) / r.u)
+            local n = math.min(r.c, room, afford)
+            if n <= 0 then
+                break
+            end
+            qty, total = qty + n, total + n * r.u
+        end
+    end
+    return qty, total
+end
+
+-- A commodity quote may be confirmed only when it is close to the listings we saw and the
+-- purchase still clears the minimum profit at the quoted price.
+function P.quoteOk(seenTotal, quotedTotal, worth, qty, s)
+    if not (finite(quotedTotal) and quotedTotal > 0) then
+        return false, "no quote"
+    end
+    if quotedTotal > seenTotal * (1 + s.quoteTolerance) then
+        return false, "price rose"
+    end
+    if P.profit(worth, qty, quotedTotal) < s.minProfit then
+        return false, "profit too low at quoted price"
+    end
+    return true
+end
+
+-- Saved-data check: keeps only well-formed numbers. Returns the cleaned days table and the
+-- number of entries dropped.
+function P.cleanDays(days, today)
+    if type(days) ~= "table" then
+        return nil, 1
+    end
+    local out, dropped, any = {}, 0, false
+    for d, e in pairs(days) do
+        local ok = type(d) == "number" and d == floor(d) and today - d >= 0
+            and type(e) == "table" and type(e.p) == "table" and type(e.s) == "table"
+        if ok and today - d >= P.HISTORY_DAYS then
+            -- too old: pruned, not corrupt
+        elseif ok then
+            local p, s = {}, {}
+            for i = 1, #e.p do
+                local v, sh = e.p[i], e.s[i]
+                if finite(v) and v > 0 and v < P.MAX_PRICE and finite(sh) and sh >= 0 and sh <= 1 then
+                    p[#p + 1], s[#s + 1] = v, sh
+                else
+                    dropped = dropped + 1
+                end
+            end
+            local sold = finite(e.sold) and e.sold >= 0 and e.sold < 1e9 and e.sold or nil
+            local secs = finite(e.secs) and e.secs > 0 and e.secs < 1e8 and e.secs or nil
+            if (e.sold ~= nil and not sold) or (e.secs ~= nil and not secs) then
+                dropped = dropped + 1
+            end
+            if #p > 0 or (sold and secs) then
+                out[d], any = { p = p, s = s, sold = secs and sold or nil, secs = sold and secs or nil }, true
+            end
+        else
+            dropped = dropped + 1
+        end
+    end
+    return any and out or nil, dropped
+end
+
+return P

@@ -1,0 +1,674 @@
+-- Run from the addon folder:  lua5.1 tests/run.lua
+-- 1. Pricing maths.  2. The whole addon against a fake game client (scan, checks, Buy next).
+local failures, passed = 0, 0
+local function check(cond, name)
+    if cond then
+        passed = passed + 1
+    else
+        failures = failures + 1
+        print("FAIL: " .. name)
+    end
+end
+local function near(a, b, tol)
+    return a and b and math.abs(a - b) <= (tol or 0.5)
+end
+
+local ns = {}
+local function load(file)
+    local chunk = assert(loadfile(file))
+    chunk("ForeverSniper", ns)
+end
+
+-- 1. Pricing ---------------------------------------------------------------------------------
+load("Pricing.lua")
+local P = ns.Pricing
+local S = { maxPct = 0.70, minProfit = 50000, maxSpend = 5000000, maxUnits = 20, maxCopies = 3, minDays = 3,
+    staleDays = 2, maxSellerShare = 0.8, depositRate = 0.15, relists = 1, recheckAge = 8, quoteTolerance = 0.05,
+    testCap = 50000, sound = 0 }
+
+check(P.median({ 3, 1, 2 }) == 2 and P.median({ 4, 1, 3, 2 }) == 2.5 and P.median({}) == nil, "median")
+check(P.weightedMedian({ 1, 100 }, { 3, 1 }) == 1 and P.weightedMedian({ 1, 100 }, { 1, 3 }) == 100, "weighted median")
+
+local function rows(spec) -- { {price, count, owner}, ... }
+    local t = {}
+    for i, r in ipairs(spec) do
+        t[i] = { u = r[1], c = r[2], o = r[3] }
+    end
+    return t
+end
+
+do -- even market: price is the cheap part
+    local r = {}
+    for i = 1, 20 do
+        r[i] = { 100 + i, 1, "s" .. i }
+    end
+    local price, units, share = P.scanPrice(rows(r))
+    check(units == 20, "scanPrice units")
+    check(price >= 101 and price <= 106, "scanPrice takes the cheapest part: " .. tostring(price))
+    check(near(share, 1 / 6, 0.01), "scanPrice seller share")
+end
+do -- one absurd listing among the cheap part is dropped as an outlier
+    local r = { { 100, 5, "a" }, { 101, 5, "b" }, { 102, 5, "c" }, { 103, 5, "d" }, { 104, 5, "e" }, { 104, 5, "f" },
+        { 104, 5, "g" }, { 9999999, 5, "x" } }
+    local price = P.scanPrice(rows(r))
+    check(price < 110, "scanPrice ignores a wall above the cheap part: " .. tostring(price))
+end
+do -- a single big stack can't stretch the window past 30%
+    local price = P.scanPrice(rows({ { 50, 1000, "a" }, { 500, 1, "b" } }))
+    check(price == 50, "scanPrice big stack")
+end
+do -- seller share: one seller owns the cheap part
+    local _, _, share = P.scanPrice(rows({ { 10, 50, "w" }, { 11, 50, "w" }, { 30, 100, "z" } }))
+    check(share == 1, "scanPrice one seller share")
+end
+
+local function day(prices, share)
+    local s = {}
+    for i = 1, #prices do
+        s[i] = share or 0.2
+    end
+    return { p = prices, s = s }
+end
+
+do -- a sell-out wall of 9,999g for one day doesn't move the 14-day value
+    local days = {}
+    for d = 100, 112 do
+        days[d] = day({ 10000, 10200, 9800 })
+    end
+    days[113] = day({ 99990000, 99990000 }, 1) -- today, only the wall left
+    local m = P.marketValue(days, 113)
+    check(m.value <= 10200 and m.value >= 9800, "market value ignores a one-day wall: " .. m.value)
+    check(m.days == 14 and m.scans == 41 and m.lastDay == 113, "market value counts")
+end
+do -- recent days weigh more: a price change shows after enough recent days
+    local days = {}
+    for d = 100, 107 do
+        days[d] = day({ 10000 })
+    end
+    for d = 108, 113 do
+        days[d] = day({ 20000 })
+    end
+    check(P.marketValue(days, 113).value == 20000, "recency weighting")
+    check(P.marketValue({ [80] = day({ 5 }) }, 113) == nil, "data older than 14 days ignored")
+end
+do -- trust rules
+    local m = { value = 1, days = 2, lastDay = 10, share = 0.2 }
+    check(P.marketProblem(m, 10, S) == "building market data", "too few days")
+    m.days = 5
+    check(P.marketProblem(m, 13, S) == "stale data", "stale")
+    check(P.marketProblem(m, 11, S) == nil, "trusted")
+    m.share = 0.9
+    check(P.marketProblem(m, 11, S) == "one seller makes the market", "one seller")
+end
+do -- profit: 5% cut and lost deposit
+    -- market 100g, vendor 1g: worth = 95g - 15s deposit; limit = min(70g, worth - 1c)
+    local limit, reason, worth = P.buyLimit(1000000, 10000, S)
+    check(worth == 950000 - 1500, "worth after cut and deposit: " .. tostring(worth))
+    check(limit == 700000 and reason == "market", "limit is 70% of market")
+    -- maxPct 0.99: the cut and deposit bind instead
+    local s2 = setmetatable({ maxPct = 0.95 }, { __index = S })
+    check(P.buyLimit(1000000, 10000, s2) == 950000 - 1500 - 1, "limit never above value after costs")
+    -- no market: only vendor deals
+    local l2, r2, w2 = P.buyLimit(nil, 5000, S)
+    check(l2 == 4999 and r2 == "vendor" and w2 == 5000, "vendor deal")
+    check(P.buyLimit(nil, 0, S) == nil, "no value, no deal")
+    check(P.profit(948500, 2, 1000000) == 897000, "profit")
+end
+do -- commodity picking respects limit, own listings, units, spend and money
+    local r = { { u = 100, c = 5 }, { u = 110, c = 5, own = true }, { u = 120, c = 50 }, { u = 900, c = 5 } }
+    local q, t = P.pickCommodity(r, 150, 20, 1e9, 1e9)
+    check(q == 20 and t == 5 * 100 + 15 * 120, "commodity units cap")
+    q, t = P.pickCommodity(r, 150, 100, 1e9, 1e9)
+    check(q == 55 and t == 500 + 50 * 120, "commodity limit stops at 900")
+    q, t = P.pickCommodity(r, 150, 100, 1000, 1e9)
+    check(q == 9 and t == 500 + 4 * 120, "commodity spend cap")
+    q = P.pickCommodity(r, 150, 100, 1e9, 99)
+    check(q == 0, "commodity money cap")
+end
+do -- quote check
+    check(P.quoteOk(1000000, 1040000, 100000, 20, S), "quote within 5%")
+    check(not P.quoteOk(1000000, 1060000, 100000, 20, S), "quote above 5%")
+    check(not P.quoteOk(1000000, 1000000, 52000, 20, S), "quote leaves too little profit")
+    check(not P.quoteOk(1000000, 0 / 0, 100000, 20, S), "quote NaN")
+end
+do -- saved data cleaning
+    local clean, bad = P.cleanDays({ [10] = { p = { 5, -1, 0 / 0, 7 }, s = { 0.1, 0.1, 0.1, 2 } }, [11] = "x",
+        [-1] = { p = {}, s = {} } }, 12)
+    check(clean and #clean[10].p == 1 and clean[10].p[1] == 5, "clean keeps good numbers")
+    check(bad == 4, "clean counts bad entries: " .. tostring(bad))
+    check(P.cleanDays("junk", 12) == nil, "clean rejects junk")
+end
+
+do -- disenchant value: chance x average count x material price; unpriced outcomes
+    local loot = { { 1, 0.75, 1, 2 }, { 2, 0.2, 1, 2 }, { 3, 0.05, 1, 1 } }
+    local prices = { [1] = 100, [2] = 500 }
+    check(P.deValue(loot, function(i) return prices[i] end) == 262, "disenchant value")
+    prices[2] = nil
+    check(P.deValue(loot, function(i) return prices[i] end) == nil, "disenchant value needs 90% priced")
+    check(P.deValue(nil, function() end) == nil, "no loot, no value")
+    local s3 = setmetatable({ dePct = 0.85 }, { __index = S })
+    local l, r, w = P.buyLimit(nil, 100, s3, 10000)
+    check(l == 8500 and r == "disenchant" and w == 10000, "disenchant deal limit")
+    check(select(2, P.buyLimit(1000000, 100, s3, 10000)) == "market", "market beats a smaller disenchant value")
+end
+do -- sale speed
+    local days = { [10] = { p = { 100 }, s = { 0.1 }, sold = 6, secs = 3600 }, [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 3600 } }
+    check(P.marketValue(days, 11).rate == 8 / 7200 * 86400, "sale rate per day")
+    check(P.marketValue({ [11] = { p = { 100 }, s = { 0.1 }, sold = 5, secs = 600 } }, 11).rate == nil, "rate needs an hour watched")
+    check(P.marketValue({ [2] = { p = { 100 }, s = { 0.1 }, sold = 5, secs = 9000 }, [11] = { p = { 100 }, s = { 0.1 } } }, 11).rate == nil,
+        "sales older than 7 days ignored")
+    local r = { { u = 10, c = 3 }, { u = 12, c = 2 }, { u = 20, c = 9 } }
+    check(P.unitsAtOrBelow(r, 12) == 5 and P.unitsAtOrBelow(r, 9) == 0, "units at or below")
+    check(P.soldBetween(5, 2) == 3 and P.soldBetween(2, 5) == 0, "sold between scans")
+    check(P.speedCap(2.4, 3) == 7 and P.speedCap(nil, 3) == 0, "speed cap")
+    local clean, bad = P.cleanDays({ [10] = { p = {}, s = {}, sold = 3, secs = 100 }, [11] = { p = { 5 }, s = { 0.1 }, sold = -1 } }, 12)
+    check(clean[10].sold == 3 and clean[11].sold == nil and bad == 1, "sales kept and checked in saved data")
+end
+
+-- 2. The addon against a fake client -----------------------------------------------------------
+local clock, wall = 1000, 1700000000
+local events, frames = {}, {}
+local calls = {} -- protected calls: { name, args, inPress }
+local inPress = false
+local money = 100000000 -- 10,000g
+local replicate = {} -- rows { id, count, buyout, owner }
+local searchResults = {} -- itemID -> { commodity = rows } or { item = rows }
+local items = {} -- itemID -> { name, vendor }
+
+local function fire(event, ...)
+    for _, f in ipairs(frames) do
+        if f.events[event] and f.scripts.OnEvent then
+            f.scripts.OnEvent(f, event, ...)
+        end
+    end
+end
+local function frameStub()
+    local f = { events = {}, scripts = {} }
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:SetScript(k, fn) self.scripts[k] = fn end
+    setmetatable(f, { __index = function()
+        return function() return f end
+    end })
+    frames[#frames + 1] = f
+    return f
+end
+_G.CreateFrame = function() return frameStub() end
+_G.UIParent = {}
+_G.UISpecialFrames = {}
+_G.tinsert = table.insert
+_G.GetTime = function() return clock end
+_G.time = function() return wall end
+_G.GetServerTime = function() return wall end
+_G.debugprofilestop = function() return os.clock() * 1000 end
+_G.GetMoney = function() return money end
+_G.GetRealmName = function() return "Test" end
+_G.UnitFactionGroup = function() return "Horde" end
+_G.PlaySound = function() end
+_G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) _G.lastChat = m end }
+_G.SlashCmdList = {}
+_G.hooksecurefunc = function(t, name, fn)
+    local orig = t[name]
+    t[name] = function(...)
+        local r = orig(...)
+        fn(...)
+        return r
+    end
+end
+_G.GetItemInfo = function(id)
+    local it = items[id]
+    if it then
+        return it.name, nil, nil, nil, nil, nil, nil, nil, nil, "icon", it.vendor
+    end
+end
+_G.GetItemInfoInstant = function(id)
+    local it = items[id]
+    return id, nil, nil, nil, nil, it and it.classID
+end
+_G.Enum = { AuctionHouseSortOrder = { Price = 0 } }
+local function protected(name)
+    return function(...)
+        calls[#calls + 1] = { name = name, args = { ... }, inPress = inPress }
+    end
+end
+local pendingAnswers = {}
+browseAll, browseShown = {}, 0 -- the whole-house browse list (rows of { itemKey, minPrice }), 2 per page
+_G.C_AuctionHouse = {
+    IsThrottledMessageSystemReady = function() return true end,
+    ReplicateItems = function() calls[#calls + 1] = { name = "ReplicateItems" } end,
+    GetNumReplicateItems = function() return #replicate end,
+    GetReplicateItemInfo = function(i)
+        local r = replicate[i + 1]
+        if not r then return nil end
+        return "n", nil, r[2], 2, true, 1, 0, 1, 1, r[3], 0, false, nil, r[4], nil, 0, r[1], true
+    end,
+    SendSearchQuery = function(key)
+        calls[#calls + 1] = { name = "SendSearchQuery", args = { key } }
+        pendingAnswers[#pendingAnswers + 1] = key
+    end,
+    HasFullBrowseResults = function()
+        return _G.lastBrowse ~= "" or browseShown >= #browseAll
+    end,
+    RequestMoreBrowseResults = function()
+        calls[#calls + 1] = { name = "RequestMoreBrowseResults" }
+        browseShown = browseShown + 2
+        pendingAnswers[#pendingAnswers + 1] = { browse = "" }
+    end,
+    SendBrowseQuery = function(q)
+        browseShown = 2
+        calls[#calls + 1] = { name = "SendBrowseQuery", args = { q } }
+        pendingAnswers[#pendingAnswers + 1] = { browse = q.searchString }
+    end,
+    GetBrowseResults = function()
+        local out = {}
+        if _G.lastBrowse == "" then
+            for i = 1, math.min(browseShown, #browseAll) do
+                out[i] = browseAll[i]
+            end
+            return out
+        end
+        for id, it in pairs(items) do
+            if it.name == _G.lastBrowse and it.gearLevel then
+                out[#out + 1] = { itemKey = { itemID = id, itemLevel = it.gearLevel, itemSuffix = 0 } }
+            end
+        end
+        return out
+    end,
+    GetNumCommoditySearchResults = function(id) return #(searchResults[id].commodity or {}) end,
+    GetCommoditySearchResultInfo = function(id, i)
+        local r = searchResults[id].commodity[i]
+        return { unitPrice = r[1], quantity = r[2], auctionID = i }
+    end,
+    GetNumItemSearchResults = function(key)
+        local it = items[key.itemID]
+        if it.gearLevel and key.itemLevel ~= it.gearLevel then return 0 end
+        return #(searchResults[key.itemID].item or {})
+    end,
+    GetItemSearchResultInfo = function(key, i)
+        local r = searchResults[key.itemID].item[i]
+        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3] }
+    end,
+    PlaceBid = protected("PlaceBid"),
+    StartCommoditiesPurchase = protected("StartCommoditiesPurchase"),
+    ConfirmCommoditiesPurchase = protected("ConfirmCommoditiesPurchase"),
+    CancelCommoditiesPurchase = protected("CancelCommoditiesPurchase"),
+}
+-- The server answers each sent search on the next tick.
+local function serverTick()
+    local a = table.remove(pendingAnswers, 1)
+    if not a then return end
+    if not a.browse and items[a.itemID] and items[a.itemID].silent and (a.itemLevel or 0) == 0 then
+        return -- this server never answers the plain key of this item
+    end
+    if a.browse then
+        _G.lastBrowse = a.browse
+        fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    elseif searchResults[a.itemID].commodity then
+        fire("COMMODITY_SEARCH_RESULTS_UPDATED", a.itemID)
+    else
+        fire("ITEM_SEARCH_RESULTS_UPDATED", a)
+    end
+end
+local function tick(n, dt)
+    for _ = 1, n or 1 do
+        clock = clock + (dt or 0.1)
+        serverTick()
+        for _, f in ipairs(frames) do
+            if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.1) end
+        end
+    end
+end
+local function press()
+    inPress = true
+    ForeverSniper.BuyNext()
+    inPress = false
+end
+local function callsNamed(name)
+    local out = {}
+    for _, c in ipairs(calls) do
+        if c.name == name then out[#out + 1] = c end
+    end
+    return out
+end
+
+ns = {}
+for _, f in ipairs({ "Pricing.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "UI.lua", "Core.lua" }) do
+    load(f)
+end
+check(ForeverSniper == ns, "global entry for the key binding")
+
+-- Saved data with a corrupt entry and 5 days of history for two items.
+local today = math.floor(wall / 86400)
+local hist = {}
+local COMMODITY, GEAR, JUNK, VENDOR = 2000, 3000, 4000, 5000
+items[COMMODITY] = { name = "Thorium Bar", vendor = 100 }
+items[GEAR] = { name = "Blade of Testing", vendor = 5000, gearLevel = 40, classID = 2 }
+items[JUNK] = { name = "Steady", vendor = 10 }
+items[VENDOR] = { name = "Shiny Trinket", vendor = 200000 }
+for d = today - 5, today - 1 do
+    hist[d] = { p = { 20000 }, s = { 0.1 }, sold = 10, secs = 7200 } -- 120 a day
+end
+local gearHist = {}
+for d = today - 5, today - 1 do
+    gearHist[d] = { p = { 1000000 }, s = { 0.1 }, sold = 2, secs = 7200 } -- 24 a day
+end
+_G.ForeverSniperDB = { version = 1, settings = { minProfit = 50000, maxPct = "bad" }, lastReplicate = 0,
+    realms = { ["Test-Horde"] = { items = { [COMMODITY] = hist, [GEAR] = gearHist, [JUNK] = "corrupt" },
+        firstDay = today - 5 } } }
+fire("ADDON_LOADED", "ForeverSniper")
+check(ns.db.settings.maxPct == 0.70, "invalid setting reset on load")
+check(ns.db.settings.depositRate == 0.6, "measured deposit rate is the default")
+fire("PLAYER_LOGIN")
+check(ns.realm.items[JUNK] == nil and ns.realm.items[COMMODITY] ~= nil, "corrupt item dropped, good kept")
+
+fire("AUCTION_HOUSE_SHOW")
+tick(5)
+check(#callsNamed("ReplicateItems") == 0, "no full scan before Start")
+ns.setRunning(true)
+tick(1)
+check(#callsNamed("ReplicateItems") == 1 and ns.db.lastReplicate == wall, "full scan called, cooldown saved")
+
+-- The answer: a big house; a cheap commodity, a cheap gear piece, a vendor deal, normal items.
+replicate = {}
+for i = 1, 250000 do
+    replicate[i] = { 10000 + (i % 3000), 1 + i % 5, (200 + i % 50) * (1 + i % 5), "s" .. (i % 97) }
+end
+replicate[#replicate + 1] = { COMMODITY, 20, 20 * 8000, "cheap" } -- 40% of 2g market
+replicate[#replicate + 1] = { COMMODITY, 20, 20 * 20000, "a" }
+replicate[#replicate + 1] = { GEAR, 1, 300000, "b" } -- 30g, market 100g
+replicate[#replicate + 1] = { VENDOR, 1, 100000, "c" } -- 10g, vendors for 20g, no market data
+searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
+searchResults[GEAR] = { item = { { 300000, 1, 777 }, { 1100000, 1, 778 } } }
+searchResults[VENDOR] = { item = { { 100000, 1, 900 } } }
+tick(1)
+check(ns.Scan.state == "waiting", "waits for the answer to settle")
+clock = clock + 6
+local t0 = os.clock()
+local n = 0
+repeat
+    tick(1, 0.016)
+    n = n + 1
+until ns.Scan.state == "idle" or n > 5000
+local cpu = os.clock() - t0
+check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250004, "full scan read")
+print(("full scan of %d rows: %.2fs CPU in this test (Lua 5.1), %d frames; read %.0fms, evaluate %.0fms")
+    :format(ns.Scan.last.rows, cpu, n, ns.Scan.last.readMs, ns.Scan.last.evalMs))
+check(ns.realm.items[10001] and ns.realm.items[10001][today], "scan recorded into history")
+
+-- Candidate checks run (gear needs a browse for its key) and become deals.
+tick(40)
+local deals = {}
+for _, d in ipairs(ns.Deals.list) do deals[d.id] = d end
+check(deals[COMMODITY] and deals[COMMODITY].qty == 20 and deals[COMMODITY].total == 160000, "commodity deal checked")
+check(deals[GEAR] and deals[GEAR].auctions[1].auctionID == 777 and #deals[GEAR].auctions == 1, "gear deal via browse")
+check(deals[VENDOR] and deals[VENDOR].reason == "vendor", "vendor deal without market data")
+check(#callsNamed("SendBrowseQuery") >= 1, "gear key learned by name")
+for _, c in ipairs(calls) do
+    if c.name == "PlaceBid" or c.name:find("Commodities") then
+        check(false, "purchase call outside a key press")
+    end
+end
+-- Best profit first: gear (95g - 30s deposit - 30g = 64.7g) > commodity (20 x (1.9g - 60c) - 16g = 21.88g)
+-- > vendor (20g - 10g).
+check(ns.Deals.list[1].id == GEAR and ns.Deals.list[1].profit == 647000 and ns.Deals.list[2].id == COMMODITY
+    and ns.Deals.list[2].profit == 218800 and ns.Deals.list[3].id == VENDOR, "best profit first, exact profits")
+
+-- Buy next: gear buys with one press, at the checked price.
+press()
+local bids = callsNamed("PlaceBid")
+check(#bids == 1 and bids[1].args[1] == 777 and bids[1].args[2] == 300000 and bids[1].inPress, "press buys gear at checked price")
+press()
+check(#callsNamed("PlaceBid") == 1, "no second purchase while the first is unanswered")
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 777)
+check(ns.Buy.stats.bought == 1, "purchase recorded")
+searchResults[GEAR] = { item = { { 1100000, 1, 778 } } } -- the cheap one is gone
+tick(10)
+check(ns.Deals.list[1].id == COMMODITY and #ns.Deals.list == 2, "bought gear re-checked and dropped")
+
+-- Commodity: quote, then confirm; a quote that rose too much is cancelled.
+press()
+check(#callsNamed("StartCommoditiesPurchase") == 1, "quote asked")
+press()
+check(#callsNamed("ConfirmCommoditiesPurchase") == 0, "no confirm before the quote")
+fire("COMMODITY_PRICE_UPDATED", 9000, 180000) -- 12.5% above what was seen
+press()
+check(#callsNamed("ConfirmCommoditiesPurchase") == 0 and #callsNamed("CancelCommoditiesPurchase") == 1, "risen quote cancelled")
+tick(10)
+press()
+fire("COMMODITY_PRICE_UPDATED", 8000, 160000)
+press()
+local conf = callsNamed("ConfirmCommoditiesPurchase")
+check(#conf == 1 and conf[1].args[1] == COMMODITY and conf[1].args[2] == 20 and conf[1].inPress, "good quote confirmed in a press")
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+searchResults[COMMODITY] = { commodity = { { 20000, 40 } } } -- the cheap units are gone
+check(ns.Buy.stats.bought == 2, "commodity purchase recorded")
+
+
+-- A stale deal is checked again before buying.
+clock = clock + 30
+press()
+check(#callsNamed("PlaceBid") == 1, "stale deal not bought")
+tick(3)
+press()
+check(#callsNamed("PlaceBid") == 2 and callsNamed("PlaceBid")[2].args[1] == 900, "fresh deal bought after re-check")
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 900)
+check(ns.Buy.stats.bought == 3, "vendor deal bought")
+tick(10)
+
+-- Cooldown: no second full scan before 15:20.
+wall = wall + 900
+tick(2)
+check(#callsNamed("ReplicateItems") == 1, "no full scan before the cooldown")
+wall = wall + 21
+tick(2)
+check(#callsNamed("ReplicateItems") == 2, "next full scan after the cooldown")
+
+-- While that scan's answer is awaited, no search is sent (it could stop the answer coming).
+local sent = #callsNamed("SendSearchQuery")
+ns.Deals.check(VENDOR, true)
+tick(5)
+check(#callsNamed("SendSearchQuery") == sent, "no searches while the full scan answer is awaited")
+replicate[#replicate + 1] = { 6000, 1, 100, "z" } -- the answer arrives
+for i, r in ipairs(replicate) do -- the cheap gear sold since the first scan
+    if r[1] == GEAR then replicate[i] = { 6002, 1, 100, "q" } end
+end
+clock = clock + 6
+n = 0
+repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
+check(ns.Scan.state == "idle", "second scan read")
+do -- sale speed from the two scans 921 s apart
+    local d = ns.realm.items[GEAR][today]
+    check(d and d.sold == 1 and d.secs == 921, "gone gear counted as sold: " .. tostring(d and d.sold))
+    local c = ns.realm.items[10001][today]
+    check(c.sold == 0 and c.secs == 921, "unchanged item: nothing sold")
+    check(ns.realm.snap[GEAR] == nil and ns.realm.snap[10001] ~= nil, "snapshots follow the house")
+end
+
+-- Test buy: buys one, capped.
+fire("AUCTION_HOUSE_CLOSED")
+fire("AUCTION_HOUSE_SHOW")
+ns.setRunning(false)
+searchResults[COMMODITY] = { commodity = { { 4000, 3 } } }
+SlashCmdList.FOREVERSNIPER("test |cffffffff|Hitem:" .. COMMODITY .. "::::::::40:::::|h[Thorium Bar]|h|r")
+tick(5)
+check(ns.Deals.list[1] and ns.Deals.list[1].test and ns.Deals.list[1].qty == 1, "test deal: one unit, on top")
+press()
+local st = callsNamed("StartCommoditiesPurchase")
+check(st[#st].args[2] == 1, "test asks for one unit")
+-- A test quote above what was seen (4000 + 5%) is not confirmed, and the message says so.
+local confirms = #callsNamed("ConfirmCommoditiesPurchase")
+fire("COMMODITY_PRICE_UPDATED", 4500, 4500)
+press()
+check(#callsNamed("ConfirmCommoditiesPurchase") == confirms, "risen test quote not confirmed")
+-- Seen price followed: a re-check that saw 4500 lets a 4500 quote through.
+searchResults[COMMODITY] = { commodity = { { 4500, 3 } } }
+SlashCmdList.FOREVERSNIPER("test " .. COMMODITY)
+tick(5)
+press()
+fire("COMMODITY_PRICE_UPDATED", 4500, 4500)
+press()
+check(#callsNamed("ConfirmCommoditiesPurchase") == confirms + 1, "test quote at the seen price confirmed")
+fire("COMMODITY_PURCHASE_SUCCEEDED")
+
+-- Test by name (an item the game has loaded): finds the id.
+_G.GetItemInfo = (function(orig)
+    return function(x)
+        if type(x) == "string" then
+            for id, it in pairs(items) do
+                if it.name == x then
+                    return it.name, "|Hitem:" .. id .. "|h[" .. it.name .. "]|h"
+                end
+            end
+            return nil
+        end
+        return orig(x)
+    end
+end)(_G.GetItemInfo)
+ns.Buy.cancelQuote()
+ns.Deals.clear()
+SlashCmdList.FOREVERSNIPER("test [Thorium Bar]")
+tick(5)
+check(ns.Deals.list[1] and ns.Deals.list[1].id == COMMODITY and ns.Deals.list[1].test, "test by item name")
+SlashCmdList.FOREVERSNIPER("test nonsense")
+check(_G.lastChat:find("usage"), "unknown item shows usage")
+
+-- Gear is looked up by name first (no plain-key search), and a test buy of gear uses PlaceBid.
+local WAND, SILENT = 7000, 7100
+items[WAND] = { name = "Lesser Magic Wand", vendor = 500, gearLevel = 15, classID = 2 }
+items[SILENT] = { name = "Odd Trinket", vendor = 100, gearLevel = 20, silent = true } -- not marked gear
+searchResults[WAND] = { item = { { 30000, 1, 4242 } } }
+searchResults[SILENT] = { item = { { 20000, 1, 4343 } } }
+ns.Buy.cancelQuote()
+ns.Deals.clear()
+local plainBefore = 0
+for _, c in ipairs(callsNamed("SendSearchQuery")) do
+    if c.args[1].itemID == WAND and c.args[1].itemLevel == 0 then plainBefore = plainBefore + 1 end
+end
+SlashCmdList.FOREVERSNIPER("test " .. WAND)
+tick(10)
+local plainAfter = 0
+for _, c in ipairs(callsNamed("SendSearchQuery")) do
+    if c.args[1].itemID == WAND and c.args[1].itemLevel == 0 then plainAfter = plainAfter + 1 end
+end
+check(plainAfter == plainBefore, "gear: no plain-key search")
+check(ns.Deals.list[1] and ns.Deals.list[1].id == WAND and ns.Deals.list[1].test, "gear test deal found by name")
+local bidsBefore = #callsNamed("PlaceBid")
+press()
+local b = callsNamed("PlaceBid")
+check(#b == bidsBefore + 1 and b[#b].args[1] == 4242 and b[#b].args[2] == 30000, "gear test buys with PlaceBid")
+fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 4242)
+-- An item whose plain search is never answered falls back to the name lookup after the timeout.
+ns.Deals.clear()
+SlashCmdList.FOREVERSNIPER("test " .. SILENT)
+tick(170) -- 17 s
+check(ns.Deals.list[1] and ns.Deals.list[1].id == SILENT, "unanswered search falls back to the name lookup")
+
+-- The test refuses anything above its cap (5g): the cheapest gear is 110g.
+local why
+ns.Buy.cancelQuote()
+ns.Deals.check(GEAR, true, true, function(_, w) why = w end)
+tick(5)
+check(why == "cheapest is above the test cap", "test cap: " .. tostring(why))
+
+-- Stopped: no background searches.
+sent = #callsNamed("SendSearchQuery")
+ns.Deals.clear()
+ns.Deals.candidate(VENDOR)
+tick(20)
+check(#callsNamed("SendSearchQuery") == sent, "no background searches while stopped")
+
+-- Another addon's full scan: cooldown set, its answer read into our history.
+wall = wall + 2000
+local scansBefore = ns.realm.scans
+C_AuctionHouse.ReplicateItems() -- not ours: the hook sees it
+check(ns.db.lastReplicate == wall and ns.Scan.state == "waiting", "foreign scan: cooldown and wait")
+local ours = #callsNamed("ReplicateItems")
+replicate[#replicate + 1] = { 6001, 2, 300, "y" }
+clock = clock + 6
+n = 0
+repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
+check(ns.realm.scans == scansBefore + 1 and ns.Scan.last.source == "another addon's", "foreign scan read")
+check(ns.realm.items[6001] and ns.realm.items[6001][math.floor(wall / 86400)], "foreign scan recorded")
+check(#callsNamed("ReplicateItems") == ours, "no own call during the cooldown")
+
+-- Saved data from 0.1.5 with the old deposit default and a last scan summary.
+do
+    local db = ns.Data.load({ version = 1, settings = { depositRate = 0.15 }, lastScan = { at = 5, rows = 1, items = 1,
+        candidates = 0, waitS = 3 } }, 100)
+    check(db.settings.depositRate == 0.6 and db.settingsRev == 2, "old deposit default moved to 0.6")
+    check(db.lastScan and db.lastScan.rows == 1, "last scan summary kept")
+    local db2 = ns.Data.load({ version = 1, settings = { depositRate = 0.2 }, settingsRev = 2, lastScan = { at = "x" } }, 100)
+    check(db2.settings.depositRate == 0.2 and db2.lastScan == nil, "chosen rate kept, bad summary dropped")
+end
+check(ns.db.lastScan == ns.Scan.last and ns.db.lastScan.rows, "last scan saved for /reload")
+
+-- Disenchant deals through SkillRouteAPI: no market for the item, materials priced by our history.
+local DEGEAR, DUST, ESSENCE = 8000, 8100, 8200
+items[DEGEAR] = { name = "Bracers of Dust", vendor = 50, gearLevel = 25, classID = 4 }
+searchResults[DEGEAR] = { item = { { 10000, 1, 5555 } } } -- 1g
+for _, mat in ipairs({ { DUST, 20000 }, { ESSENCE, 40000 } }) do
+    local h = {}
+    for d = today - 4, today do h[d] = { p = { mat[2] }, s = { 0.1 } } end
+    ns.realm.items[mat[1]] = h
+end
+ns.Data.clearCache()
+_G.SkillRouteAPI = { version = 1,
+    DisenchantOf = function(id) return id == DEGEAR and 7 or nil end,
+    NeverDisenchant = function() return false end,
+    DisenchantLoot = function(key) return key == 7 and { { DUST, 0.75, 2, 5 }, { ESSENCE, 0.25, 1, 2 } } or nil end,
+    AHPrice = function() return nil end }
+ns.Value.clear()
+-- worth: 0.75 x 3.5 x 1.9g + 0.25 x 1.5 x 3.8g = 4.9875g + 1.425g = 6.4125g
+check(ns.Value.de(DEGEAR, today) == 64125, "disenchant value from SkillRoute loot: " .. tostring(ns.Value.de(DEGEAR, today)))
+ns.Deals.clear()
+ns.Deals.check(DEGEAR, true)
+tick(10)
+local dd = ns.Deals.list[1]
+check(dd and dd.id == DEGEAR and dd.reason == "disenchant" and dd.profit == 64125 - 10000, "disenchant deal")
+ns.db.settings.disenchant = 0
+ns.Value.clear()
+check(ns.Value.de(DEGEAR, today) == nil, "disenchant setting off")
+ns.db.settings.disenchant = 1
+_G.SkillRouteAPI = nil
+ns.Value.clear()
+check(ns.Value.de(DEGEAR, today) == nil, "no SkillRoute, no disenchant value")
+
+-- Browse rounds: paged, a cheap row makes a candidate, gear keys are learned.
+ns.Deals.clear()
+local CHEAPV = 9000
+items[CHEAPV] = { name = "Golden Idol", vendor = 300000 }
+searchResults[CHEAPV] = { item = { { 100000, 1, 6666 } } }
+browseAll = {
+    { itemKey = { itemID = 10001, itemLevel = 0 }, minPrice = 999999 },
+    { itemKey = { itemID = 10002, itemLevel = 0 }, minPrice = 999999 },
+    { itemKey = { itemID = DEGEAR, itemLevel = 25 }, minPrice = 999999 },
+    { itemKey = { itemID = CHEAPV, itemLevel = 0 }, minPrice = 100000 }, -- 10g, vendors for 30g
+    { itemKey = { itemID = 10003, itemLevel = 0 }, minPrice = 999999 },
+}
+local pages = #callsNamed("RequestMoreBrowseResults")
+ns.setRunning(true)
+wall = wall + 10 -- keep the full scan on cooldown
+ns.db.lastReplicate = wall
+for _ = 1, 60 do tick(1) end
+check(#callsNamed("RequestMoreBrowseResults") - pages >= 2, "browse round pages through the house")
+check(ns.Browse.last and ns.Browse.last.items == 5 and ns.Browse.last.found == 0,
+    "browse rounds repeat; the same item at the same price is not queued again")
+check(ns.Deals.list[1] and ns.Deals.list[1].id == CHEAPV and ns.Deals.list[1].reason == "vendor", "browse candidate checked into a deal")
+-- the learned gear key is searched directly (no name lookup) next time
+local browsesBefore = 0
+for _, c in ipairs(callsNamed("SendBrowseQuery")) do if c.args[1].searchString ~= "" then browsesBefore = browsesBefore + 1 end end
+ns.setRunning(false)
+ns.Deals.check(DEGEAR, true)
+tick(10)
+local browsesAfter = 0
+for _, c in ipairs(callsNamed("SendBrowseQuery")) do if c.args[1].searchString ~= "" then browsesAfter = browsesAfter + 1 end end
+check(browsesAfter == browsesBefore, "gear key from the browse round reused")
+-- the player's own browse interrupts a round
+ns.setRunning(true)
+for _ = 1, 30 do tick(1) end
+C_AuctionHouse.SendBrowseQuery({ searchString = "Linen" }) -- the player's own search
+for _ = 1, 5 do tick(1) end
+check(not ns.Browse.running() or ns.AH.pauseUntil > clock, "player search pauses the sniper")
+ns.setRunning(false)
+
+print(("%d passed, %d failed"):format(passed, failures))
+os.exit(failures == 0 and 0 or 1)

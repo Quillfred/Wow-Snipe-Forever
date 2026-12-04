@@ -1,0 +1,306 @@
+-- Events, the per-frame driver, slash commands and the key binding entry.
+local addonName, ns = ...
+ForeverSniper = ns -- Bindings.xml calls ForeverSniper.BuyNext()
+BINDING_HEADER_FOREVERSNIPER = "Forever Sniper"
+BINDING_NAME_FOREVERSNIPER_BUYNEXT = "Buy next deal"
+
+ns.running = false
+
+function ns.print(text)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffSniper:|r " .. tostring(text))
+end
+
+function ns.money(c)
+    c = math.floor(c or 0)
+    local neg = c < 0 and "-" or ""
+    c = math.abs(c)
+    local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+    if g > 0 then
+        return ("%s%dg %02ds"):format(neg, g, s)
+    elseif s > 0 then
+        return ("%s%ds %02dc"):format(neg, s, k)
+    end
+    return neg .. k .. "c"
+end
+
+-- Vendor price from the saved cache, else the game's item data (which may still be loading).
+function ns.vendorPrice(id)
+    local v = ns.db.vendor[id]
+    if v then
+        return v
+    end
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local name, _, _, _, _, _, _, _, _, _, sell = get(id)
+    if name then
+        ns.db.vendor[id] = sell or 0
+        return sell or 0
+    end
+end
+
+function ns.marketReady()
+    local r = ns.realm
+    return r and r.firstDay and ns.Data.today() - r.firstDay + 1 >= ns.db.settings.minDays
+end
+
+function ns.setRunning(on)
+    ns.running = on
+    if not on then
+        ns.Buy.cancelQuote()
+    end
+    ns.UI.status(on and "running: scans start when the cooldown allows" or "stopped")
+    ns.UI.refresh()
+end
+
+function ns.BuyNext()
+    ns.Buy.press()
+end
+
+-- Events -----------------------------------------------------------------------------------
+local f = CreateFrame("Frame")
+local handlers = {}
+
+handlers.ADDON_LOADED = function(name)
+    if name ~= addonName then
+        return
+    end
+    local db, notes = ns.Data.load(ForeverSniperDB, ns.Data.today())
+    ForeverSniperDB = db
+    ns.db = db
+    if type(db.vendor) ~= "table" then
+        db.vendor = {}
+    end
+    for id, v in pairs(db.vendor) do
+        if type(id) ~= "number" or not ns.Pricing.finite(v) or v < 0 then
+            db.vendor[id] = nil
+        end
+    end
+    for _, n in ipairs(notes) do
+        ns.print(n)
+    end
+end
+
+handlers.PLAYER_LOGIN = function()
+    local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName()
+    local key = realm .. "-" .. (UnitFactionGroup("player") or "?")
+    ns.realm = ns.Data.realm(ns.db, key)
+    if not (ns.Pricing.finite(ns.realm.firstDay)) then
+        ns.realm.firstDay = nil
+    end
+    ns.AH.init()
+    ns.Scan.init()
+    ns.Buy.init()
+    if not ns.marketReady() then
+        ns.print("building market data: market deals start after " .. ns.db.settings.minDays
+            .. " days of scans; vendor deals work from the first scan")
+    end
+end
+
+handlers.AUCTION_HOUSE_SHOW = function()
+    ns.AH.open = true
+    ns.UI.show(true)
+end
+
+handlers.AUCTION_HOUSE_CLOSED = function()
+    ns.AH.close()
+    ns.Buy.onClose()
+    ns.Scan.onClose()
+    ns.Browse.onClose()
+    ns.UI.refresh()
+end
+
+handlers.REPLICATE_ITEM_LIST_UPDATE = function()
+    ns.Scan.onReplicateEvent()
+end
+handlers.COMMODITY_SEARCH_RESULTS_UPDATED = function(id)
+    ns.AH.onCommodityResults(id)
+end
+handlers.ITEM_SEARCH_RESULTS_UPDATED = function(key)
+    ns.AH.onItemResults(key)
+end
+-- Some answers may come as "added" only; the first one answers the search either way.
+handlers.ITEM_SEARCH_RESULTS_ADDED = handlers.ITEM_SEARCH_RESULTS_UPDATED
+handlers.COMMODITY_SEARCH_RESULTS_ADDED = handlers.COMMODITY_SEARCH_RESULTS_UPDATED
+handlers.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function()
+    ns.AH.onBrowseResults()
+end
+handlers.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = handlers.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED
+handlers.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
+    ns.AH.onDropped()
+end
+handlers.GET_ITEM_INFO_RECEIVED = function(id, ok)
+    if ok then
+        ns.Deals.onItemInfo(id)
+    end
+end
+handlers.COMMODITY_PRICE_UPDATED = function(unit, total)
+    ns.Buy.onQuote(unit, total)
+end
+handlers.COMMODITY_PRICE_UNAVAILABLE = function()
+    ns.Buy.onQuoteFailed()
+end
+handlers.COMMODITY_PURCHASE_SUCCEEDED = function()
+    ns.Buy.onCommodityBought()
+end
+handlers.COMMODITY_PURCHASE_FAILED = function()
+    ns.Buy.onCommodityFailed()
+end
+handlers.AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID)
+    ns.Buy.onItemBought(auctionID)
+end
+handlers.AUCTION_HOUSE_SHOW_ERROR = function(err)
+    ns.Buy.onError(err)
+end
+local function blocked(addon, fn)
+    if addon == addonName then
+        ns.print("|cffff4040the game blocked " .. tostring(fn) .. " from this addon.|r Buying by key press does not work on this client: tell the developer.")
+    end
+end
+handlers.ADDON_ACTION_BLOCKED = blocked
+handlers.ADDON_ACTION_FORBIDDEN = blocked
+
+for event in pairs(handlers) do
+    pcall(f.RegisterEvent, f, event) -- an event this client lacks is skipped
+end
+f:SetScript("OnEvent", function(_, event, ...)
+    local ok, err = pcall(handlers[event], ...)
+    if not ok then
+        ns.print("error in " .. event .. ": " .. tostring(err))
+    end
+end)
+
+local uiTick = 0
+f:SetScript("OnUpdate", function(_, elapsed)
+    if not ns.realm then
+        return
+    end
+    local ok, err = pcall(function()
+        ns.Scan.step()
+        ns.Deals.step()
+        ns.Browse.step()
+        ns.AH.step()
+    end)
+    if not ok then
+        ns.print("error: " .. tostring(err))
+    end
+    uiTick = uiTick + elapsed
+    if uiTick > 1 then
+        uiTick = 0
+        ns.UI.refresh()
+    end
+end)
+
+-- Slash commands ------------------------------------------------------------------------------
+-- An item id from an id, a chat link (any link holding "item:<id>"), or an item name, with or
+-- without [brackets] (names only work for items the game has loaded, e.g. seen this session).
+local function itemIdFrom(arg)
+    arg = arg or ""
+    local id = tonumber(arg) or tonumber(arg:match("item:(%d+)"))
+    if id then
+        return id
+    end
+    local name = arg:match("%[(.-)%]") or arg
+    if name ~= "" then
+        local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+        local _, link = get(name)
+        return link and tonumber(link:match("item:(%d+)"))
+    end
+end
+
+local function status()
+    local S, A, B = ns.Scan, ns.AH, ns.Buy
+    ns.print(ns.UI.scanLine())
+    local l = S.last
+    if l and l.failed then
+        ns.print("last full scan failed: " .. l.failed)
+    elseif l then
+        ns.print(("last full scan (" .. (l.source or "our") .. ") %s ago: %d auctions, %d items; answer %.0fs, read %.0fms, evaluate %.0fms, total %.0fs")
+            :format(SecondsToTime and SecondsToTime(time() - l.at) or (time() - l.at) .. "s", l.rows, l.items, l.waitS,
+                l.readMs, l.evalMs, l.totalS))
+    end
+    local b = ns.Browse.last
+    if b then
+        ns.print(("last browse round: %d items in %.1fs, %d to check"):format(b.items, b.secs, b.found))
+    end
+    ns.print("disenchant values: " .. (ns.db.settings.disenchant ~= 1 and "off"
+        or (ns.Value.api() and "on (SkillRoute)" or "off: SkillRoute 0.38.11 or later is not loaded")))
+    local st = A.stats
+    ns.print(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
+        :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts,
+            ns.Deals.lastCheckMs and ("%.0f ms"):format(ns.Deals.lastCheckMs) or "-"))
+    ns.print(("bought %d for %s; last purchase answered in %s"):format(B.stats.bought, ns.money(B.stats.spent),
+        B.stats.lastMs and ("%.0f ms"):format(B.stats.lastMs) or "-"))
+end
+
+local function settings(name, value)
+    local s, spec = ns.db.settings, ns.Data.SETTINGS
+    if not name then
+        local keys = {}
+        for k in pairs(spec) do
+            keys[#keys + 1] = k
+        end
+        table.sort(keys)
+        for _, k in ipairs(keys) do
+            ns.print(k .. " = " .. tostring(s[k]))
+        end
+        return
+    end
+    local v = tonumber(value)
+    local sp = spec[name]
+    if not sp then
+        return ns.print("unknown setting " .. name)
+    end
+    if not v or v < sp[2] or v > sp[3] then
+        return ns.print(("%s must be a number from %s to %s"):format(name, sp[2], sp[3]))
+    end
+    s[name] = v
+    ns.print(name .. " = " .. v)
+end
+
+SLASH_FOREVERSNIPER1 = "/snipe"
+SlashCmdList.FOREVERSNIPER = function(msg)
+    local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    cmd = cmd:lower()
+    if cmd == "" then
+        ns.UI.toggle()
+    elseif cmd == "start" then
+        ns.setRunning(true)
+    elseif cmd == "stop" then
+        ns.setRunning(false)
+    elseif cmd == "status" then
+        status()
+    elseif cmd == "set" then
+        local name, value = rest:match("^(%S*)%s*(%S*)$")
+        settings(name ~= "" and name or nil, value)
+    elseif cmd == "test" then
+        local id = itemIdFrom(rest)
+        if not id then
+            if rest ~= "" then
+                -- Show exactly what arrived (escape codes visible) so a new link format can be read.
+                ns.print("test: no item found in: " .. rest:gsub("|", "||"))
+            end
+            return ns.print("usage: /snipe test <shift-clicked item, item name or id> (buys one, at most "
+                .. ns.money(ns.db.settings.testCap) .. ")")
+        end
+        if not ns.AH.open then
+            return ns.print("open the auction house first")
+        end
+        ns.UI.show(true)
+        ns.Deals.check(id, true, true, function(deal, why)
+            if deal then
+                ns.UI.status("test ready: press Buy next to buy one " .. deal.name .. " for " .. ns.money(deal.unit))
+            else
+                ns.UI.status("test: " .. tostring(why))
+            end
+        end)
+    elseif cmd == "reset" then
+        if rest ~= "yes" then
+            return ns.print("/snipe reset yes  wipes this realm's price history")
+        end
+        ns.realm.items, ns.realm.firstDay, ns.realm.scans, ns.realm.peak = {}, nil, 0, nil
+        ns.Data.clearCache()
+        ns.Deals.clear()
+        ns.print("price history wiped")
+    else
+        ns.print("/snipe [start | stop | status | test <item> | set [name value] | reset yes]")
+    end
+end

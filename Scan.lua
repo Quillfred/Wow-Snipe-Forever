@@ -1,0 +1,279 @@
+-- Full scan (C_AuctionHouse.ReplicateItems): the whole auction house once per 15 minutes.
+-- Seen in game on Forever (ForeverFlip's notes): a call sooner than 15 minutes after the last is
+-- not answered and restarts the wait; the answer can take minutes, arrives in parts, and does not
+-- always fire REPLICATE_ITEM_LIST_UPDATE; searches sent while it is awaited can stop it coming.
+local _, ns = ...
+local P, D, V = ns.Pricing, ns.Data, ns.Value
+local S = {}
+ns.Scan = S
+
+S.COOLDOWN = 920 -- 15 min 20 s, counted from every call, answered or not
+S.ANSWER_WAIT = 600 -- give up on an answer after 10 minutes
+S.SETTLE = 5 -- the list must stop growing for this long
+S.SHORT = 60 -- ...or this long when it looks like a part (a whole number of 1024-row blocks)
+S.BUDGET_MS = 8 -- per frame, for reading and evaluating
+S.MAX_CANDIDATES = 60
+
+S.state = "idle" -- idle | waiting | reading | evaluating
+S.last = nil -- timings of the last scan, for /snipe status
+
+local AH
+local job -- the scan in progress
+
+local function gt()
+    return GetTime()
+end
+
+local function mark()
+    local n = AH.GetNumReplicateItems() or 0
+    if n <= 0 then
+        return "0", 0
+    end
+    local parts = { n }
+    for _, i in ipairs({ 0, math.floor(n / 2), n - 1 }) do
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = AH.GetReplicateItemInfo(i)
+        parts[#parts + 1] = tostring(id) .. "x" .. tostring(count) .. "@" .. tostring(buyout)
+    end
+    return table.concat(parts, ":"), n
+end
+
+function S.init()
+    AH = C_AuctionHouse
+    S.last = ns.db.lastScan
+    S.available = AH and AH.ReplicateItems and AH.GetNumReplicateItems and AH.GetReplicateItemInfo and true
+end
+
+-- Searches wait while the answer is awaited or read.
+function S.blocking()
+    return S.state == "waiting"
+end
+
+function S.cooldownLeft()
+    return math.max(0, ns.db.lastReplicate + S.COOLDOWN - time())
+end
+
+-- Another addon (SkillRoute, ForeverFlip...) called ReplicateItems: the cooldown starts, and its
+-- answer fills the same list we read, so it is waited for and read like our own.
+function S.onForeignReplicate()
+    ns.db.lastReplicate = time()
+    if S.state == "idle" and ns.realm and S.available then
+        job = { baseMark = mark(), calledAt = gt(), lastN = -1, changedAt = gt(), source = "another addon's" }
+        S.state = "waiting"
+    elseif job then
+        job.calledAt = gt() -- a new call while we wait: its answer is the one to read
+    end
+end
+
+-- For the window while waiting: whose call, seconds since it, rows of the new answer so far.
+function S.waitInfo()
+    if not job then
+        return { source = "?", secs = 0, rows = 0 }
+    end
+    return { source = job.source or "our", secs = math.floor(gt() - job.calledAt), rows = math.max(0, job.lastN or 0) }
+end
+
+function S.onReplicateEvent()
+    if job and S.state == "waiting" then
+        job.event = true
+    end
+end
+
+local function start()
+    local m = mark()
+    ns.db.lastReplicate = time()
+    job = { baseMark = m, calledAt = gt(), lastN = -1, changedAt = gt(), source = "our" }
+    local ok, err = ns.AH.call("ReplicateItems")
+    if not ok then
+        job = nil
+        ns.print("full scan refused: " .. tostring(err))
+        return
+    end
+    S.state = "waiting"
+    ns.print("full scan called; waiting for the server's answer (can take minutes)")
+end
+
+local function giveUp(why)
+    job = nil
+    S.state = "idle"
+    S.last = { failed = why, at = time() }
+    ns.db.lastScan = S.last
+    ns.print("full scan: " .. why .. "; next try in " .. math.ceil(S.cooldownLeft() / 60) .. " min")
+end
+
+local function waitStep()
+    local t = gt()
+    if t - job.calledAt > S.ANSWER_WAIT then
+        return giveUp("no answer in 10 minutes")
+    end
+    if t - (job.polled or 0) < 0.5 then
+        return
+    end
+    job.polled = t
+    local m, n = mark()
+    if m == job.baseMark or n == 0 then
+        return
+    end
+    if n ~= job.lastN then
+        job.lastN, job.changedAt = n, t
+        return
+    end
+    local quiet = t - job.changedAt
+    local block = n % 1024 == 0
+    local peak = ns.realm.peak
+    local partial = block and peak and n < peak.total * 0.5
+    local need = (job.event and not block) and 1 or (partial and S.SHORT or S.SETTLE)
+    if quiet >= need then
+        job.n, job.answeredAt, job.i = n, t, 0
+        job.items, job.readMs, job.frames = {}, 0, 0
+        S.state = "reading"
+    end
+end
+
+local function readStep()
+    local t0 = debugprofilestop()
+    local items, n, i = job.items, job.n, job.i
+    local get = AH.GetReplicateItemInfo
+    while i < n do
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
+        i = i + 1
+        if id and (buyout or 0) > 0 and (count or 0) > 0 then
+            local it = items[id]
+            if not it then
+                it = { u = {}, c = {}, o = {} }
+                items[id] = it
+            end
+            local k = #it.u + 1
+            it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
+        end
+        if i % 256 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
+            break
+        end
+    end
+    job.i = i
+    job.readMs = job.readMs + (debugprofilestop() - t0)
+    job.frames = job.frames + 1
+    if i >= n then
+        job.ids, job.k, job.seen, job.at = {}, 0, {}, time()
+        for id in pairs(items) do
+            job.ids[#job.ids + 1] = id
+            job.seen[id] = true
+        end
+        job.cands, job.evalMs, job.day = {}, 0, D.today()
+        S.state = "evaluating"
+    end
+end
+
+-- Rows of one item, cheapest first, in the shape Pricing.scanPrice takes.
+local function sortedRows(it)
+    local rows = {}
+    for k = 1, #it.u do
+        rows[k] = { u = it.u[k], c = it.c[k], o = it.o[k] or nil }
+    end
+    table.sort(rows, function(a, b)
+        return a.u < b.u
+    end)
+    return rows
+end
+S.sortedRows = sortedRows
+
+local function evalStep()
+    local t0 = debugprofilestop()
+    local s, realm, day = ns.db.settings, ns.realm, job.day
+    local ids = job.ids
+    while job.k < #ids do
+        job.k = job.k + 1
+        local id = ids[job.k]
+        local rows = sortedRows(job.items[id])
+        job.items[id] = nil
+        local price, _, share = P.scanPrice(rows)
+        -- Judge against history only, never this scan's own listings.
+        local limit, _, worth = V.limit(V.of(id, day))
+        local cheapest = rows[1].u
+        -- Sale speed: the cheap units of the last look that are gone now.
+        local snap = realm.snap[id]
+        if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
+            D.recordSales(realm, id, P.soldBetween(snap.units, P.unitsAtOrBelow(rows, snap.level)), job.at - snap.at, day)
+        end
+        if price then
+            local level = math.floor(price * P.CHEAP_LEVEL)
+            realm.snap[id] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
+        end
+        if limit and cheapest <= limit and worth - cheapest >= s.minProfit / math.max(1, s.maxUnits) then
+            job.cands[#job.cands + 1] = { id = id, est = worth - cheapest }
+        end
+        if price then
+            D.record(realm, id, price, share, day)
+        end
+        if job.k % 32 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
+            break
+        end
+    end
+    job.evalMs = job.evalMs + (debugprofilestop() - t0)
+    if job.k >= #ids then
+        -- Items gone from the house since the last look sold out (unless this list looks partial).
+        local peak = realm.peak
+        local whole = not peak or job.n >= peak.total * 0.8
+        for id, snap in pairs(realm.snap) do
+            if not job.seen[id] then
+                if whole and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
+                    D.recordSales(realm, id, snap.units, job.at - snap.at, day)
+                end
+                realm.snap[id] = nil
+            end
+        end
+        D.prune(realm, day)
+        V.clear()
+        realm.scans = (realm.scans or 0) + 1
+        realm.firstDay = realm.firstDay or day
+        if not peak or job.n > peak.total or time() - peak.at > 86400 then
+            realm.peak = { total = job.n, at = time() }
+        end
+        table.sort(job.cands, function(a, b)
+            return a.est > b.est
+        end)
+        local n = math.min(#job.cands, S.MAX_CANDIDATES)
+        for c = 1, n do
+            ns.Deals.candidate(job.cands[c].id)
+        end
+        S.last = {
+            at = time(),
+            rows = job.n,
+            items = #ids,
+            candidates = #job.cands,
+            waitS = job.answeredAt - job.calledAt,
+            readMs = job.readMs,
+            evalMs = job.evalMs,
+            totalS = gt() - job.calledAt,
+            source = job.source,
+        }
+        ns.db.lastScan = S.last
+        ns.print(string.format("full scan (" .. job.source .. "): %d auctions, %d items, %d to check (answer %.0fs, read %.0fms, evaluate %.0fms)",
+            job.n, #ids, n, S.last.waitS, job.readMs, job.evalMs))
+        job = nil
+        S.state = "idle"
+        ns.UI.refresh()
+    end
+end
+
+function S.step()
+    if S.state == "waiting" then
+        waitStep()
+    elseif S.state == "reading" then
+        readStep()
+    elseif S.state == "evaluating" then
+        evalStep()
+    elseif ns.running and ns.AH.open and S.available and S.cooldownLeft() == 0
+        and ns.AH.pending() == 0 and not ns.Buy.busy() then
+        start()
+    end
+end
+
+-- Whether the list stays readable after the window closes is not known: a scan being read is
+-- dropped rather than recorded half-read.
+function S.onClose()
+    if S.state == "reading" then
+        giveUp("auction house closed while reading")
+    end
+end
+
+return S

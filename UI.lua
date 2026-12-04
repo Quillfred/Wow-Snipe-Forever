@@ -1,0 +1,159 @@
+-- A small movable window: status, the deal queue, Start/Stop and Buy next.
+-- It never touches Blizzard's auction house frames (their buy buttons stay untainted).
+local _, ns = ...
+local U = {}
+ns.UI = U
+
+local ROWS = 8
+local frame, statusText, scanText, rows, startBtn
+local lastStatus = ""
+
+local function make()
+    frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent, "BasicFrameTemplateWithInset")
+    frame:SetSize(460, 78 + ROWS * 18 + 40)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 300, 100)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetClampedToScreen(true)
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    title:SetPoint("TOP", 0, -5)
+    title:SetText("Forever Sniper")
+    tinsert(UISpecialFrames, "ForeverSniperFrame")
+
+    scanText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    scanText:SetPoint("TOPLEFT", 12, -30)
+    scanText:SetWidth(436)
+    scanText:SetJustifyH("LEFT")
+
+    rows = {}
+    for i = 1, ROWS do
+        local r = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r:SetPoint("TOPLEFT", 12, -64 - (i - 1) * 18)
+        r:SetWidth(436)
+        r:SetJustifyH("LEFT")
+        rows[i] = r
+    end
+
+    statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    statusText:SetPoint("BOTTOMLEFT", 12, 38)
+    statusText:SetWidth(436)
+    statusText:SetJustifyH("LEFT")
+
+    startBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    startBtn:SetSize(90, 22)
+    startBtn:SetPoint("BOTTOMLEFT", 10, 10)
+    startBtn:SetScript("OnClick", function()
+        ns.setRunning(not ns.running)
+    end)
+
+    local buy = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    buy:SetSize(110, 22)
+    buy:SetPoint("BOTTOMRIGHT", -10, 10)
+    buy:SetText("Buy next")
+    buy:SetScript("OnClick", function()
+        ns.Buy.press() -- a click is a hardware event, like the key binding
+    end)
+end
+
+function U.show(on)
+    if not frame then
+        make()
+    end
+    frame:SetShown(on)
+    U.refresh()
+end
+
+function U.toggle()
+    U.show(not (frame and frame:IsShown()))
+end
+
+function U.status(text)
+    lastStatus = text or ""
+    if statusText then
+        statusText:SetText(lastStatus)
+    end
+    if not (frame and frame:IsShown()) and text then
+        ns.print(text)
+    end
+end
+
+local function line(d)
+    local market = d.market and ns.money(d.market) or "-"
+    local what = d.kind == "commodity" and (d.qty .. " x ") or ""
+    local fresh = ns.Deals.age(d) <= ns.db.settings.recheckAge and "" or " |cff888888(old)|r"
+    local speed = d.rate and ("  %.1f/day"):format(d.rate) or ""
+    return ("%s|cffffffff%s|r  %s  mkt %s  |cff40ff40+%s|r  %s%s%s"):format(what, d.name or ("item " .. d.id),
+        ns.money(d.unit), market, ns.money(d.profit), d.reason, speed, fresh)
+end
+
+function U.scanLine()
+    local S = ns.Scan
+    local parts = {}
+    if not S.available then
+        parts[1] = "|cffff4040no full scan API on this client|r"
+    elseif S.state == "waiting" then
+        local w = S.waitInfo()
+        parts[1] = ("full scan: waiting for the server (%s call, %ds, %d rows arrived)"):format(w.source, w.secs, w.rows)
+    elseif S.state == "reading" or S.state == "evaluating" then
+        parts[1] = "full scan: " .. S.state
+    else
+        local left = S.cooldownLeft()
+        parts[1] = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60) or "full scan ready"
+    end
+    if ns.Browse.running() then
+        parts[#parts + 1] = "browsing"
+    elseif ns.Browse.last then
+        parts[#parts + 1] = ("browse %.0fs"):format(ns.Browse.last.secs)
+    end
+    parts[#parts + 1] = ns.Deals.waiting() .. " to check"
+    if not ns.marketReady() then
+        parts[#parts + 1] = "|cffffcc00building market data (vendor deals only)|r"
+    end
+    return table.concat(parts, " | ")
+end
+
+-- What the last full scan did, so its result shows without reading chat.
+function U.lastScanLine()
+    local l = ns.Scan.last
+    if not l then
+        return "|cff888888no full scan read yet this session|r"
+    end
+    local ago = math.floor((time() - l.at) / 60)
+    if l.failed then
+        return ("|cffff8040last full scan failed %d min ago: %s|r"):format(ago, l.failed)
+    end
+    return ("|cff40ff40last full scan (%s) %d min ago: %d auctions, %d items, %d to check|r  answer %.0fs"):format(
+        l.source or "our", ago, l.rows, l.items, l.candidates, l.waitS)
+end
+
+function U.refresh()
+    if not (frame and frame:IsShown()) then
+        return
+    end
+    startBtn:SetText(ns.running and "Stop" or "Start")
+    scanText:SetText(U.scanLine() .. "\n" .. U.lastScanLine())
+    local list = ns.Deals.list
+    for i = 1, ROWS do
+        rows[i]:SetText(list[i] and line(list[i]) or "")
+    end
+    if #list == 0 then
+        rows[1]:SetText("|cff888888no deals right now|r")
+    end
+    statusText:SetText(lastStatus)
+end
+
+function U.alert(d)
+    if ns.db.settings.sound == 1 then
+        PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
+    end
+    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit)
+    if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
+        RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo["RAID_WARNING"])
+    end
+    ns.print(text)
+end
+
+return U

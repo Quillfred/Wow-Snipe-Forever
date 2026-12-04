@@ -1,0 +1,328 @@
+-- Deals: candidates from the full scan are checked with a real search (one request; gear may
+-- need a browse by name first to learn its item keys). Only checked deals enter the queue.
+-- The deal at the top is kept fresh so a Buy next press can buy at once.
+local _, ns = ...
+local P, D, A = ns.Pricing, ns.Data, ns.AH
+local L = {}
+ns.Deals = L
+
+L.list = {} -- checked deals, best first
+local byId = {}
+local waiting, queued = {}, {} -- candidate ids to check, and a set of them
+local checking = {} -- ids with a check in flight
+local keys = {} -- learned item keys per gear item id (this session)
+local copiesBought = {} -- gear copies bought per item id this session
+
+local function gt()
+    return GetTime()
+end
+
+function L.candidate(id)
+    if not queued[id] and not checking[id] then
+        queued[id] = true
+        waiting[#waiting + 1] = id
+    end
+end
+
+function L.waiting()
+    return #waiting
+end
+
+local function sortList()
+    table.sort(L.list, function(a, b)
+        if a.test ~= b.test then
+            return a.test == true
+        end
+        return a.profit > b.profit
+    end)
+end
+
+local function remove(id)
+    local d = byId[id]
+    if not d then
+        return
+    end
+    byId[id] = nil
+    for i, x in ipairs(L.list) do
+        if x == d then
+            table.remove(L.list, i)
+            break
+        end
+    end
+end
+L.remove = remove
+
+-- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
+function L.evaluate(id, kind, rows, val, s, money, test)
+    if test then
+        local r
+        for _, x in ipairs(rows) do
+            if not x.own then
+                r = x
+                break
+            end
+        end
+        if not r or r.u > s.testCap or r.u > money then
+            return nil, r and "cheapest is above the test cap" or "nothing to buy"
+        end
+        if kind == "commodity" then
+            return { id = id, kind = kind, qty = 1, total = r.u, unit = r.u, worth = 0, profit = 0, reason = "test", test = true }
+        end
+        return { id = id, kind = kind, auctions = { { auctionID = r.auctionID, u = r.u } }, unit = r.u, worth = 0,
+            profit = 0, reason = "test", test = true }
+    end
+    local limit, reason, worth = P.buyLimit(val.market, val.vendor, s, val.de)
+    -- A resale buys at most what sells in sellDays; vendor and disenchant deals have no cap.
+    local cap = math.huge
+    if reason == "market" then
+        cap = P.speedCap(val.rate, s.sellDays)
+        if cap < 1 then
+            limit, reason, worth = P.buyLimit(nil, val.vendor, s, val.de)
+            cap = math.huge
+        end
+    end
+    if not limit then
+        return nil, "no value"
+    end
+    local market, rate = val.market, val.rate
+    if kind == "commodity" then
+        local qty, total = P.pickCommodity(rows, limit, math.min(s.maxUnits, cap), s.maxSpend, money)
+        if qty == 0 then
+            return nil, "no listing under the limit"
+        end
+        local profit = P.profit(worth, qty, total)
+        if profit < s.minProfit then
+            return nil, "profit below minimum"
+        end
+        return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
+            profit = profit, reason = reason, market = market, rate = rate }
+    end
+    -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
+    local auctions = {}
+    local room = math.min(s.maxCopies, cap) - (copiesBought[id] or 0)
+    for _, r in ipairs(rows) do
+        if #auctions >= room or r.u > limit then
+            break
+        end
+        if not r.own and r.u <= s.maxSpend and r.u <= money and worth - r.u >= s.minProfit then
+            auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c }
+        end
+    end
+    if #auctions == 0 then
+        return nil, "no listing under the limit"
+    end
+    -- Profit shown is for the next press (one auction).
+    return { id = id, kind = kind, auctions = auctions, unit = auctions[1].u, worth = worth,
+        profit = worth - auctions[1].u, reason = reason, market = market, rate = rate }
+end
+
+local function itemInfo(id)
+    local name, _, _, _, _, _, _, _, _, icon, vendor = (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)
+    if not name then
+        return nil
+    end
+    ns.db.vendor[id] = vendor or 0
+    return { name = name, icon = icon, vendor = vendor or 0 }
+end
+
+-- Weapons (class 2) and armour (class 4).
+function L.isGear(id)
+    local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not get then
+        return false
+    end
+    local _, _, _, _, _, classID = get(id)
+    return classID == 2 or classID == 4
+end
+
+-- Search every key of the item (gear can have several), merging the rows.
+local function searchAll(id, keyList, cb, front)
+    local merged, kind, left = {}, nil, #keyList
+    local failed
+    for _, key in ipairs(keyList) do
+        A.request({ key = key, cb = function(res, why)
+            if res then
+                kind = res.kind
+                for _, r in ipairs(res.rows) do
+                    merged[#merged + 1] = r
+                end
+            else
+                failed = why
+            end
+            left = left - 1
+            if left == 0 then
+                table.sort(merged, function(a, b)
+                    return a.u < b.u
+                end)
+                cb(kind and { kind = kind, rows = merged } or nil, failed)
+            end
+        end }, front)
+    end
+end
+
+-- Check one item now. front: ahead of other searches (a Buy next press asked for it).
+function L.check(id, front, test, done)
+    if checking[id] then
+        return
+    end
+    local info = itemInfo(id)
+    if not info then
+        -- The game is loading the item; it comes back through GET_ITEM_INFO_RECEIVED.
+        L.retry = L.retry or {}
+        L.retry[id] = { front = front, test = test, done = done }
+        return
+    end
+    checking[id] = true
+    local started = gt()
+    local function finishWith(res, why)
+        checking[id] = nil
+        L.lastCheckMs = (gt() - started) * 1000
+        local old = byId[id]
+        local deal
+        if res then
+            local val = ns.Value.of(id, D.today())
+            val.vendor = info.vendor
+            deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test))
+        end
+        if deal then
+            deal.name, deal.icon, deal.checkedAt = info.name, info.icon, gt()
+            if old then
+                for i, x in ipairs(L.list) do
+                    if x == old then
+                        L.list[i] = deal
+                    end
+                end
+            else
+                L.list[#L.list + 1] = deal
+            end
+            byId[id] = deal
+            sortList()
+            if not old then
+                ns.UI.alert(deal)
+            end
+        elseif old and not res then
+            -- The search failed (timeout, closed): keep the deal, unchecked, for 3 tries.
+            old.failures = (old.failures or 0) + 1
+            if old.failures >= 3 then
+                remove(id)
+            end
+        elseif old then
+            remove(id) -- the search answered and it is no longer a deal
+        end
+        if done then
+            done(deal, why)
+        end
+        ns.UI.refresh()
+    end
+    local function viaBrowse()
+        A.request({ browse = info.name, id = id, cb = function(res, why)
+            if not res or #res.keys == 0 then
+                return finishWith(nil, why or "not listed")
+            end
+            keys[id] = res.keys
+            searchAll(id, res.keys, finishWith, true)
+        end }, front)
+    end
+    if keys[id] then
+        searchAll(id, keys[id], finishWith, front)
+    elseif L.isGear(id) then
+        viaBrowse() -- gear is listed under keys with its item level: learn them by name first
+    else
+        searchAll(id, { A.plainKey(id) }, function(res, why)
+            if res and #res.rows > 0 then
+                finishWith(res, why)
+            elseif not res or res.kind == "item" then
+                viaBrowse() -- unanswered or empty: the plain key may be wrong; learn the keys by name
+            else
+                finishWith(res, why)
+            end
+        end, front)
+    end
+end
+
+-- A browse round saw this gear item key: later checks search it directly.
+function L.learnKey(id, key)
+    local list = keys[id]
+    if not list then
+        keys[id] = { key }
+        return
+    end
+    for _, k in ipairs(list) do
+        if (k.itemLevel or 0) == (key.itemLevel or 0) and (k.itemSuffix or 0) == (key.itemSuffix or 0) then
+            return
+        end
+    end
+    list[#list + 1] = key
+end
+
+function L.onItemInfo(id)
+    local r = L.retry and L.retry[id]
+    if r then
+        L.retry[id] = nil
+        L.check(id, r.front, r.test, r.done)
+    end
+end
+
+function L.top()
+    return L.list[1]
+end
+
+function L.age(d)
+    return gt() - d.checkedAt
+end
+
+-- After a gear purchase: the deal is searched again before the next press (the bucket's
+-- auction id may have changed), which the background refresh does at once.
+function L.boughtAuction(id)
+    copiesBought[id] = (copiesBought[id] or 0) + 1
+    local d = byId[id]
+    if d then
+        if d.test then
+            remove(id)
+        else
+            d.checkedAt = -1e9
+        end
+    end
+    ns.UI.refresh()
+end
+
+function L.done(id)
+    local d = byId[id]
+    remove(id)
+    if d and not d.test then
+        L.candidate(id) -- more may be left under the limit
+    end
+    ns.UI.refresh()
+end
+
+function L.clear()
+    L.list, byId, waiting, queued = {}, {}, {}, {}
+end
+
+-- Called every frame: keep the top deal fresh first, then check new candidates.
+function L.step()
+    if not A.open or A.pending() > 0 or ns.Buy.busy() then
+        return
+    end
+    local top = L.list[1]
+    if not ns.running and not (top and top.test) then
+        return -- stopped: no background searches (a Buy next press still re-checks)
+    end
+    if top and L.age(top) > ns.db.settings.recheckAge * 0.6 then
+        L.check(top.id)
+        return
+    end
+    -- Drop deals no one re-checked for 10 minutes.
+    for i = #L.list, 1, -1 do
+        if L.age(L.list[i]) > 600 then
+            remove(L.list[i].id)
+        end
+    end
+    local id = table.remove(waiting, 1)
+    if id then
+        queued[id] = nil
+        L.check(id)
+    end
+end
+
+return L

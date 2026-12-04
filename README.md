@@ -1,0 +1,109 @@
+# Forever Sniper (Phases 1 and 2)
+
+Finds auctions priced well below their market value on WoW Forever and queues them.
+**You press a key (or click) for every purchase. It never buys by itself.**
+
+## Install
+
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.0.zip`) into
+your Forever client's `Interface/AddOns/` folder, then restart the game.
+
+Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
+
+## Use
+
+- Open the auction house: the window opens. Press **Start**.
+- About every 15 minutes it does a full scan, checks the cheap listings it found with a real
+  search, and plays a sound for each new deal.
+- Press **Buy next** (key or button):
+  - Gear: one press buys one auction at the price shown.
+  - Commodities: the first press asks for a price quote, the second confirms it. It cancels when the
+    quote is more than 5% above what was seen, or when the profit at the quoted price is under the minimum.
+  - A deal last checked more than 8 seconds ago is checked again first: press once more.
+- For the first 3 days it only offers **vendor deals** (cheaper than what a merchant pays),
+  while it builds market data. Market deals start after that.
+
+Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | set [name value] | reset yes`.
+
+`/snipe status` shows the last scan's timings (server answer, reading, evaluating), the search round trip
+and how long the last purchase took to be answered.
+
+## Settings (`/snipe set name value`)
+
+| name | default | meaning |
+|---|---|---|
+| maxPct | 0.70 | buy at most at this share of market value |
+| minProfit | 50000 | copper per purchase (5g) after the 5% cut and the expected lost deposit |
+| maxSpend | 5000000 | copper per purchase (500g) |
+| maxUnits | 20 | commodity units per deal |
+| maxCopies | 3 | copies of one gear item per session |
+| minDays / staleDays | 3 / 2 | days of data needed; the newest data must be at most this old |
+| maxSellerShare | 0.8 | skip items where one seller holds more of the cheap listings |
+| depositRate / relists | 0.6 / 1 | lost deposit = vendor price × rate × expected failed relists (0.6 = 24 h, measured; 8 h is 0.2, 2 h is 0.05) |
+| recheckAge | 8 | seconds a deal's auctions are trusted |
+| quoteTolerance | 0.05 | how far a commodity quote may rise above what was seen |
+| testCap | 50000 | the buy test never spends more (5g) |
+| sound | 1 | 0 turns the alert sound off |
+| minSales / sellDays | 1 / 3 | market deals only for items selling this many a day; buy at most what sells in this many days |
+| disenchant / dePct | 1 / 0.85 | value gear by disenchanting (needs SkillRoute); buy at most at this share of that value |
+
+## How it values items
+
+- For each scan, a price from the cheapest 15–30% of units, with outliers dropped.
+- The median of each day's scans, then a recency-weighted median over 14 days (half weight every 4 days).
+- Deals are judged only against saved history, never against the listings of the same scan, so a
+  wall of 9,999g listings left after a sell-out cannot make a normal price look cheap.
+- Skipped when data covers too few days, is stale, or one seller makes up the market.
+
+## In-game checklist (do these in order)
+
+1. **Buy test first.** At the AH, find a cheap commodity (e.g. a cloth or herb under 5g) and an item
+   that isn't a commodity (a cheap green). For each: `/snipe test` + shift-click the item, then press your Buy next key
+   (twice for the commodity). Expect: chat says "bought for …", and the item is in your mail or bags.
+   - If you see **"the game blocked PlaceBid / StartCommoditiesPurchase…"**, Forever refuses addon
+     purchases: tell me. The fallback is a guided flow that fills the default AH tabs.
+2. Press **Start**. Within about 15 minutes `/snipe status` should show a full scan with a few hundred
+   thousand auctions. Write down the answer, read and evaluate times.
+3. `/snipe status` after a few deal checks: searches answered, none (or few) timed out.
+4. While a scan's answer is awaited, search for something yourself in the AH: the sniper pauses for
+   10 s and your search works normally.
+5. Deposit: measured as 60% of vendor price for 24 h (Silken Thread: 125c vendor, 75c per unit).
+   If you relist for 8 h, set `/snipe set depositRate 0.2`.
+6. Sound: turn on *Sound in Background* (System → Sound) if you alt-tab while waiting.
+7. After `/reload`, `/snipe status` keeps the full-scan cooldown (no early scan).
+
+## Tests
+
+`lua5.1 tests/run.lua` runs the pricing maths checks and a simulated client: full scan,
+checking deals (gear needs a browse by name first), Buy next for gear and commodities, the quote
+check, the cooldown, the test cap, and "no purchase outside a key press".
+
+## Phase 2
+
+- **Browse rounds** between full scans: the whole item list (each item's lowest price), page by
+  page, every few seconds while you're at the AH and it's running. A cheap row is only a candidate:
+  its real auctions are checked before it's offered. Rounds wait while a full scan's answer is awaited,
+  while a purchase is in progress, and for 10 s after your own search. While a round runs, its pages
+  can show up in the default Browse list.
+- **Sale speed:** units sold per day, from the cheap units that disappeared between two full scans
+  at most 2 hours apart (needs at least an hour of such pairs in the last 7 days). Market deals are
+  only offered for items selling at least `minSales` a day (1), and buy at most what sells in
+  `sellDays` days (3). The queue shows it as "x/day".
+- **Disenchant value** (needs SkillRoute 0.38.11 or later, with `SkillRouteAPI`): weapons and
+  armour are also valued at the chance-weighted value of their disenchant results, materials priced
+  by our market data (else SkillRoute's fresh AH price), after the 5% cut. Items the game won't
+  disenchant are skipped (SkillRoute's item-flag list and its tooltip check). Bought at most at
+  `dePct` (85%) of that value. `/snipe set disenchant 0` turns it off.
+
+## Phase 2 in-game checklist
+
+1. Install SkillRoute with the `SkillRouteAPI` patch. `/snipe status` should say
+   "disenchant values: on (SkillRoute)".
+2. Press Start. Between full scans the window shows "browsing", then "browse Ns". Expect a round
+   of about 7,000 items in roughly 10 s (`/snipe status`: "last browse round: … items in …s").
+3. Search for something yourself while it runs: your results must be yours (the sniper pauses).
+4. After two full scans within 2 hours, deals show "x/day" once an item has an hour of sales data.
+
+## Not yet
+
+Post / cancel / disenchant helpers and the ledger (Phase 3).
