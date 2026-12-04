@@ -189,11 +189,7 @@ end
 -- For a browse row whose suffix has no name yet: the item's version with the lowest trusted
 -- market value. A row cheap enough against it is cheap for any suffix; the deal check then
 -- judges the real auction by its own suffix. nil when no version has a trusted value.
-function V.cheapestVersion(id, day)
-    local c = cheapest[id]
-    if c ~= nil then
-        return c or nil
-    end
+local function buildIndex()
     if not versionIndex then
         versionIndex = {}
         for key in pairs(ns.realm.items) do
@@ -210,6 +206,20 @@ function V.cheapestVersion(id, day)
             end
         end
     end
+end
+
+-- Was this item ever priced per random suffix (saved history)?
+function V.hasVersions(id)
+    buildIndex()
+    return versionIndex[id] ~= nil
+end
+
+function V.cheapestVersion(id, day)
+    local c = cheapest[id]
+    if c ~= nil then
+        return c or nil
+    end
+    buildIndex()
     local best
     for _, key in ipairs(versionIndex[id] or {}) do
         local v = V.of(id, day, key)

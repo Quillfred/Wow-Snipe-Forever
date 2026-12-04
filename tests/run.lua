@@ -240,7 +240,7 @@ _G.hooksecurefunc = function(t, name, fn)
 end
 _G.GetItemInfo = function(id)
     local it = items[id]
-    if it then
+    if it and not it.unloaded then
         return it.name, nil, it.quality or 1, nil, it.reqLevel or 0, nil, nil, nil, nil, "icon", it.vendor
     end
 end
@@ -370,7 +370,10 @@ end
 local timers = {}
 _G.C_Timer = { After = function(secs, fn) timers[#timers + 1] = { at = clock + secs, fn = fn } end }
 _G.C_Item = _G.C_Item or {}
-C_Item.RequestLoadItemDataByID = function(id) if items[id] then items[id].hiddenQ, items[id].loaded = nil, true end end
+C_Item.RequestLoadItemDataByID = function(id)
+    if items[id] then items[id].hiddenQ, items[id].loaded = nil, true end
+    fire("ITEM_DATA_LOAD_RESULT", id, items[id] ~= nil) -- the game answers every load
+end
 local function tick(n, dt)
     for _ = 1, n or 1 do
         clock = clock + (dt or 0.1)
@@ -781,6 +784,17 @@ do
     local cv = ns.Value.cheapestVersion(SFX, today)
     check(cv and cv.market == 100000 and ns.Value.cheapestVersion(COMMODITY, today) == nil,
         "an unnamed browse suffix is judged against the item's cheapest priced version")
+    check(ns.Value.hasVersions(SFX) and not ns.Value.hasVersions(COMMODITY), "items priced per suffix before are known")
+    local L = ns.loads
+    local a0, n0, f0 = L.asked, L.answered, L.failed
+    local realLoad = C_Item.RequestLoadItemDataByID
+    C_Item.RequestLoadItemDataByID = function() end -- answers come by the events below
+    ns.requestLoad(424242); ns.requestLoad(424242); ns.requestLoad(424243)
+    C_Item.RequestLoadItemDataByID = realLoad
+    fire("ITEM_DATA_LOAD_RESULT", 424242, true)
+    fire("GET_ITEM_INFO_RECEIVED", 424243, false)
+    fire("GET_ITEM_INFO_RECEIVED", 515151, true) -- not ours: not counted
+    check(L.asked == a0 + 2 and L.answered == n0 + 1 and L.failed == f0 + 1, "item loads counted once per item")
     check(ns.Value.browseKey({ itemID = SFX, itemSuffix = 0 }) == SFX and ns.Value.browseKey({ itemID = COMMODITY, itemSuffix = 3 }) == COMMODITY,
         "no suffix, or not gear: per item")
     -- no suffix number in the link: the name in the link, else the scan's own name
@@ -957,6 +971,13 @@ do
     local ctext = table.concat(cen, "\n")
     check(ctext:find("rounds: 2 rows, 2 items") and ctext:find("Uncommon: 1 rows")
         and ctext:find("Rare: 1 rows") and ctext:find("41%-45: 1 rows.*greenHigh starts here"), "census counts: " .. ctext)
+    -- a green round's item that never loaded still counts, under the round's level range
+    items[G1].unloaded = true
+    cen = {}
+    ns.Browse.censusReport(function(m) cen[#cen + 1] = m end)
+    items[G1].unloaded = nil
+    ctext = table.concat(cen, "\n")
+    check(ctext:find("41%-60 %(items not loaded yet") and ctext:find("Uncommon: 1 rows"), "census: unloaded greens by round range: " .. ctext)
     -- greenHigh's level follows its round time, 5 levels at a time, never above 41
     local B = ns.Browse
     B.level = 41

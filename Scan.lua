@@ -195,9 +195,9 @@ local function readRow(i, last)
         local d = job.links
         if not link and not last then
             job.retry[#job.retry + 1] = i
-            if not job.asked[id] and C_Item and C_Item.RequestLoadItemDataByID then
+            if not job.asked[id] then
                 job.asked[id] = true
-                C_Item.RequestLoadItemDataByID(id)
+                ns.requestLoad(id)
             end
             return
         end
@@ -269,12 +269,13 @@ local function readStep()
         job.retryAt, job.ri = gt() + S.RETRY_WAIT, 0
         return
     end
-    -- Rows still without a link: an item listed in several versions can't be priced from them
-    -- (they would mix suffixes); an item with no versions is priced per item as usual.
+    -- Rows still without a link: an item listed in several versions (this scan, or ever priced
+    -- per suffix before) can't be priced from them (they would mix suffixes); an item with no
+    -- versions is priced per item as usual.
     local get = AH.GetReplicateItemInfo
     for _, i in ipairs(job.unread) do
         local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
-        if job.hasVersions[id] then
+        if job.hasVersions[id] or V.hasVersions(id) then
             job.links.dropped = job.links.dropped + 1
         else
             addRow(id, id, buyout, count, owner)

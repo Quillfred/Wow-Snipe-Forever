@@ -240,7 +240,10 @@ local function onPage(res, why, req)
             -- The gear census (/snipe census): rows per item and the versions it is listed under.
             local c = round.census[id]
             if not c then
-                c = { rows = 0, levels = {}, suffixes = {}, key = key }
+                -- a green round's rows are Uncommon and within its level range, loaded or not
+                c = { rows = 0, levels = {}, suffixes = {}, key = key,
+                    green = round.kind == "greenHigh" or round.kind == "greenLow" or round.kind == "greens",
+                    range = round.minLv and (round.minLv .. "-60") or round.maxLv and ("1-" .. round.maxLv) or nil }
                 round.census[id] = c
             end
             c.rows = c.rows + 1
@@ -385,9 +388,7 @@ function B.filterTest(report)
                         end
                         if not v then
                             unknown = unknown + 1
-                            if C_Item and C_Item.RequestLoadItemDataByID then
-                                C_Item.RequestLoadItemDataByID(key.itemID)
-                            end
+                            ns.requestLoad(key.itemID)
                         end
                     end
                     local known = n - unknown
@@ -424,7 +425,7 @@ function B.mergedCensus()
             for id, e in pairs(k.rows) do
                 local m = c.rows[id]
                 if not m then
-                    m = { rows = 0, levels = {}, suffixes = {}, key = e.key }
+                    m = { rows = 0, levels = {}, suffixes = {}, key = e.key, green = e.green, range = e.range }
                     c.rows[id] = m
                 end
                 m.rows = m.rows + e.rows
@@ -466,6 +467,7 @@ function B.censusReport(report)
     local byQ = { 0, 0, 0 } -- uncommon, rare, epic and above
     local greens = {} -- level range start -> { rows, items, de = { values } }
     local unknownRows, unknownItems, items, multiLevel, multiSuffix = 0, 0, 0, 0, 0
+    local byRange, notLoaded = {}, 0 -- greens not loaded yet, by their round's level range
     local examples = {}
     for id, e in pairs(c.rows) do
         items = items + 1
@@ -493,11 +495,27 @@ function B.censusReport(report)
                 examples[#examples + 1] = (name or ("item " .. id)) .. ": " .. table.concat(lv, "/")
             end
         end
-        if not q or (q == 2 and not req) then
-            unknownRows, unknownItems = unknownRows + e.rows, unknownItems + 1
-            if C_Item and C_Item.RequestLoadItemDataByID then
-                C_Item.RequestLoadItemDataByID(id)
+        if e.green then
+            q = 2 -- the round's quality filter says so
+        end
+        if q == 2 and not req and e.range then
+            -- not loaded: counted under its round's level range
+            local g = byRange[e.range]
+            if not g then
+                g = { rows = 0, items = 0, de = {} }
+                byRange[e.range] = g
             end
+            g.rows, g.items = g.rows + e.rows, g.items + 1
+            byQ[1] = byQ[1] + e.rows
+            local v = V.de(id, day)
+            if v then
+                g.de[#g.de + 1] = v
+            end
+            notLoaded = notLoaded + 1
+            ns.requestLoad(id)
+        elseif not q or (q == 2 and not req) then
+            unknownRows, unknownItems = unknownRows + e.rows, unknownItems + 1
+            ns.requestLoad(id)
         elseif q >= 2 then
             local qi = math.min(q, 4) - 1
             byQ[qi] = byQ[qi] + e.rows
@@ -538,9 +556,14 @@ function B.censusReport(report)
         report(("    %d-%d: %s; %d items, DE %s (%d priced)%s"):format(st, st == 1 and 10 or st + 4, cost(g.rows),
             g.items, med and ns.money(med) or "-", #g.de, st == B.level and "  <- greenHigh starts here" or ""))
     end
+    for range, g in pairs(byRange) do
+        local med = ns.Pricing.median(g.de)
+        report(("    %s (items not loaded yet, level from the round's filter): %s; %d items, DE %s (%d priced)")
+            :format(range, cost(g.rows), g.items, med and ns.money(med) or "-", #g.de))
+    end
     report(("  versions: %d of %d items listed with several random suffixes, %d with several item levels%s"):format(
         multiSuffix, items, multiLevel, #examples > 0 and (" (e.g. " .. table.concat(examples, "; ") .. ")") or ""))
-    return unknownItems
+    return unknownItems + notLoaded
 end
 
 function B.onClose()

@@ -138,10 +138,44 @@ handlers.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = handlers.AUCTION_HOUSE_BROWSE_RESU
 handlers.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
     ns.AH.onDropped()
 end
+-- Item loads we asked for (census, scans, browse): how many the game answers, and how fast.
+ns.loads = { asked = 0, answered = 0, failed = 0, pending = {}, waitSum = 0 }
+function ns.requestLoad(id)
+    local L = ns.loads
+    local at = L.pending[id]
+    if at and GetTime() - at < 60 then
+        return -- asked within the last minute
+    end
+    L.pending[id] = GetTime()
+    L.asked = L.asked + 1
+    if C_Item and C_Item.RequestLoadItemDataByID then
+        C_Item.RequestLoadItemDataByID(id)
+    else
+        local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+        get(id) -- asking for an unloaded item's info loads it
+    end
+end
+local function loaded(id, ok)
+    local L = ns.loads
+    local at = L.pending[id]
+    if at then
+        L.pending[id] = nil
+        if ok then
+            L.answered = L.answered + 1
+            L.waitSum = L.waitSum + (GetTime() - at)
+        else
+            L.failed = L.failed + 1
+        end
+    end
+end
 handlers.GET_ITEM_INFO_RECEIVED = function(id, ok)
+    loaded(id, ok)
     if ok then
         ns.Deals.onItemInfo(id)
     end
+end
+handlers.ITEM_DATA_LOAD_RESULT = function(id, ok)
+    loaded(id, ok)
 end
 handlers.COMMODITY_PRICE_UPDATED = function(unit, total)
     ns.Buy.onQuote(unit, total)
@@ -288,6 +322,14 @@ local function status(out)
     end
     out(("browse suffixes: %d known by name (%d learned this session); browse rows: %d versions priced, %d not known yet")
         :format(named, A.suffixes.learned, ns.Browse.suffixKnown or 0, ns.Browse.suffixUnknown or 0))
+    local L = ns.loads
+    local pend = 0
+    for _ in pairs(L.pending) do
+        pend = pend + 1
+    end
+    out(("item loads: %d asked (%s), %d answered (avg %.1fs), %d failed, %d still waiting"):format(L.asked,
+        C_Item and C_Item.RequestLoadItemDataByID and "RequestLoadItemDataByID" or "via GetItemInfo",
+        L.answered, L.answered > 0 and L.waitSum / L.answered or 0, L.failed, pend))
     local st = A.stats
     out(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
         :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts,
