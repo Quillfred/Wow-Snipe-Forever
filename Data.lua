@@ -93,7 +93,7 @@ function D.load(raw, day)
         else
             for id, days in pairs(r.items) do
                 local clean, bad = nil, 1
-                if type(id) == "number" and id > 0 and id == math.floor(id) then
+                if P.validKey(id) then -- an item id, or "id:suffix" for a random-suffix version of gear
                     clean, bad = P.cleanDays(days, day)
                 end
                 dropped = dropped + bad
@@ -107,7 +107,7 @@ function D.load(raw, day)
                 r.snap = {}
             end
             for id, sn in pairs(r.snap) do
-                if type(id) ~= "number" or type(sn) ~= "table" or not P.finite(sn.at) or not P.finite(sn.level)
+                if not P.validKey(id) or type(sn) ~= "table" or not P.finite(sn.at) or not P.finite(sn.level)
                     or not P.finite(sn.units) or sn.units < 0 then
                     r.snap[id] = nil
                 end

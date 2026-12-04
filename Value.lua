@@ -96,10 +96,34 @@ function V.de(id, day)
     return v
 end
 
+local gearCache = {}
+-- Weapons and armour (instant: no item load).
+function V.isGear(id)
+    local g = gearCache[id]
+    if g == nil then
+        local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+        local c = get and select(6, get(id))
+        g = c == 2 or c == 4
+        gearCache[id] = g
+    end
+    return g
+end
+
+-- Where an item's price history is kept: gear with a random suffix per item and suffix (an
+-- "of the Eagle" sells for more than an "of the Monkey"), everything else per item id.
+function V.priceKey(id, suffix)
+    if suffix and suffix ~= 0 and V.isGear(id) then
+        return id .. ":" .. suffix
+    end
+    return id
+end
+
 -- { market = trusted fast-selling market value or nil, m = raw market data, rate, vendor, de }
-function V.of(id, day)
+-- pk: the price key of one version (V.priceKey); the item id when omitted. Disenchant value is
+-- per item id: an item's versions share one item level (census: no item listed under several).
+function V.of(id, day, pk)
     local s = ns.db.settings
-    local m = D.market(ns.realm, id, day)
+    local m = D.market(ns.realm, pk or id, day)
     local market
     if P.marketProblem(m, day, s) == nil and m.rate and m.rate >= s.minSales then
         market = m.value

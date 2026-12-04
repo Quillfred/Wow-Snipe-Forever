@@ -140,6 +140,23 @@ end
 -- Market value from saved history: days = { [dayNumber] = { p = {scan prices}, s = {shares} } }.
 -- Returns a table { value, days, scans, lastDay, share } or nil without data in the last 14 days.
 -- value: recency-weighted median of each day's median scan price.
+-- The random suffix in an item link (the item string's 7th field after the item id: id,
+-- enchant, 4 gems, suffix), 0 when there is none.
+function P.suffixOf(link)
+    if type(link) ~= "string" then
+        return 0
+    end
+    return tonumber(link:match("item:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:(%-?%d+)")) or 0
+end
+
+-- A saved price key: an item id, or "id:suffix" for one random-suffix version of gear.
+function P.validKey(k)
+    if type(k) == "number" then
+        return k > 0 and k == math.floor(k)
+    end
+    return type(k) == "string" and k:match("^%d+:%-?%d+$") ~= nil
+end
+
 -- The q-quantile (0-1) of a list, nearest rank; nil for an empty list.
 function P.quantile(list, q)
     if #list == 0 then

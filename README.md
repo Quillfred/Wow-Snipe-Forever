@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.8.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.9.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -63,6 +63,12 @@ and how long the last purchase took to be answered.
 - Deals are judged only against saved history, never against the listings of the same scan, so a
   wall of 9,999g listings left after a sell-out cannot make a normal price look cheap.
 - Skipped when data covers too few days, is stale, or one seller makes up the market.
+
+- **Random suffixes** (0.2.9): weapons and armour with a random suffix are priced per item and
+  suffix ("of the Eagle" and "of the Monkey" separately), read from each auction's link. Disenchant
+  value stays per item: an item's versions share one item level. `/snipe status` shows how many
+  versions the last full scan priced separately, and whether browse keys and links agree on the suffix.
+- Disenchant deals need SkillRoute; the window says so when it isn't loaded.
 
 ## In-game checklist (do these in order)
 

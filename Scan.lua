@@ -146,27 +146,44 @@ local function waitStep()
     local need = (job.event and not block) and 1 or (partial and S.SHORT or S.SETTLE)
     if quiet >= need then
         job.n, job.answeredAt, job.i = n, t, 0
-        job.items, job.readMs, job.frames = {}, 0, 0
+        job.items, job.readMs, job.frames, job.idSeen, job.nItems = {}, 0, 0, {}, 0
         S.state = "reading"
     end
+end
+
+local function getLinkOk()
+    return AH.GetReplicateItemLink ~= nil
 end
 
 local function readStep()
     local t0 = debugprofilestop()
     local items, n, i = job.items, job.n, job.i
-    local get = AH.GetReplicateItemInfo
+    local get, getLink = AH.GetReplicateItemInfo, AH.GetReplicateItemLink
+    local isGear, priceKey, suffixOf = V.isGear, V.priceKey, P.suffixOf
     while i < n do
         local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
-        i = i + 1
         if id and (buyout or 0) > 0 and (count or 0) > 0 then
-            local it = items[id]
+            -- Gear is priced per random suffix: its link says which (only gear links are read).
+            local key = id
+            if getLink and isGear(id) then
+                key = priceKey(id, suffixOf(getLink(i)))
+            end
+            local it = items[key]
             if not it then
-                it = { u = {}, c = {}, o = {} }
-                items[id] = it
+                it = { u = {}, c = {}, o = {}, id = id }
+                items[key] = it
+                if key ~= id then
+                    job.versions = (job.versions or 0) + 1
+                end
+                if not job.idSeen[id] then -- distinct items, for the summary
+                    job.idSeen[id] = true
+                    job.nItems = job.nItems + 1
+                end
             end
             local k = #it.u + 1
             it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
         end
+        i = i + 1
         if i % 256 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
             break
         end
@@ -176,9 +193,9 @@ local function readStep()
     job.frames = job.frames + 1
     if i >= n then
         job.ids, job.k, job.seen, job.at = {}, 0, {}, time()
-        for id in pairs(items) do
-            job.ids[#job.ids + 1] = id
-            job.seen[id] = true
+        for key in pairs(items) do -- price keys: item ids, or "id:suffix" for gear versions
+            job.ids[#job.ids + 1] = key
+            job.seen[key] = true
         end
         job.cands, job.evalMs, job.day = {}, 0, D.today()
         S.state = "evaluating"
@@ -204,27 +221,28 @@ local function evalStep()
     local ids = job.ids
     while job.k < #ids do
         job.k = job.k + 1
-        local id = ids[job.k]
-        local rows = sortedRows(job.items[id])
-        job.items[id] = nil
+        local key = ids[job.k] -- the price key: snapshots and history are kept per key
+        local id = job.items[key].id
+        local rows = sortedRows(job.items[key])
+        job.items[key] = nil
         local price, _, share = P.scanPrice(rows)
         -- Judge against history only, never this scan's own listings.
-        local limit, _, worth = V.limit(V.of(id, day))
+        local limit, _, worth = V.limit(V.of(id, day, key))
         local cheapest = rows[1].u
         -- Sale speed: the cheap units of the last look that are gone now.
-        local snap = realm.snap[id]
+        local snap = realm.snap[key]
         if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
-            D.recordSales(realm, id, P.soldBetween(snap.units, P.unitsAtOrBelow(rows, snap.level)), job.at - snap.at, day)
+            D.recordSales(realm, key, P.soldBetween(snap.units, P.unitsAtOrBelow(rows, snap.level)), job.at - snap.at, day)
         end
         if price then
             local level = math.floor(price * P.CHEAP_LEVEL)
-            realm.snap[id] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
+            realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
         end
         if limit and cheapest <= limit and worth - cheapest >= s.minProfit / math.max(1, s.maxUnits) then
             job.cands[#job.cands + 1] = { id = id, est = worth - cheapest }
         end
         if price then
-            D.record(realm, id, price, share, day)
+            D.record(realm, key, price, share, day)
         end
         if job.k % 32 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
             break
@@ -260,17 +278,19 @@ local function evalStep()
         S.last = {
             at = time(),
             rows = job.n,
-            items = #ids,
+            items = job.nItems,
             candidates = #job.cands,
             waitS = job.answeredAt - job.calledAt,
             readMs = job.readMs,
             evalMs = job.evalMs,
             totalS = gt() - job.calledAt,
             source = job.source,
+            versions = job.versions or 0, -- gear priced per random suffix
+            suffixes = getLinkOk(),
         }
         ns.db.lastScan = S.last
         ns.print(string.format("full scan (" .. job.source .. "): %d auctions, %d items, %d to check (answer %.0fs, read %.0fms, evaluate %.0fms)",
-            job.n, #ids, n, S.last.waitS, job.readMs, job.evalMs))
+            job.n, job.nItems, n, S.last.waitS, job.readMs, job.evalMs))
         job = nil
         S.state = "idle"
         ns.UI.refresh()

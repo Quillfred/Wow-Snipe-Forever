@@ -218,6 +218,10 @@ local function status()
             :format(SecondsToTime and SecondsToTime(time() - l.at) or (time() - l.at) .. "s", l.rows, l.items, l.waitS,
                 l.readMs, l.evalMs, l.totalS))
     end
+    if l and not l.failed then
+        ns.print(l.suffixes and ("  gear with random suffixes: %d versions priced separately"):format(l.versions or 0)
+            or "  |cffff8040this client has no GetReplicateItemLink: gear is priced per item, all suffixes pooled|r")
+    end
     for _, kind in ipairs({ "gear", "goods", "vendor", "all" }) do
         local b = ns.Browse.lastBy[kind]
         if b then
@@ -253,7 +257,12 @@ local function status()
             x.items, x.secs, x.why))
     end
     ns.print("disenchant values: " .. (ns.db.settings.disenchant ~= 1 and "off"
-        or (ns.Value.api() and "on (SkillRoute)" or "off: SkillRoute 0.38.11 or later is not loaded")))
+        or (ns.Value.api() and "on (SkillRoute)" or "off: disenchant deals need SkillRoute 0.38.11 or later")))
+    local sc = A.suffixCheck
+    if sc.match + sc.differ > 0 then
+        ns.print(("random suffix: %d gear rows' links match their item key, %d differ%s"):format(sc.match, sc.differ,
+            sc.example and (" (e.g. item " .. sc.example .. ")") or ""))
+    end
     local st = A.stats
     ns.print(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
         :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts,

@@ -197,7 +197,7 @@ local function onPage(res, why, req)
                     end
                 end
             end
-            local limit, reason, worth = V.limit(V.of(id, day))
+            local limit, reason, worth = V.limit(V.of(id, day, V.priceKey(id, key.itemSuffix)))
             if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit and worth - price >= s.minProfit / math.max(1, s.maxUnits) then
                 local last = recent[id]
                 if not last or last.price ~= price or time() - last.at > B.RECHECK then

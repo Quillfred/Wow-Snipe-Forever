@@ -114,6 +114,13 @@ do -- profit: 5% cut and lost deposit
     check(P.buyLimit(nil, 0, S) == nil, "no value, no deal")
     check(P.profit(948500, 2, 1000000) == 897000, "profit")
 end
+do -- random suffix from links, and price keys
+    check(P.suffixOf("|cnIQ2:|Hitem:7919::::::-24:12345:60:::::|h[x]|h|r") == -24, "suffix from a Forever link")
+    check(P.suffixOf("|cff1eff00|Hitem:7919:0:0:0:0:0:1017:0:60|h[x]|h|r") == 1017, "suffix with zero fields")
+    check(P.suffixOf("item:7919::::::::") == 0 and P.suffixOf(nil) == 0, "no suffix")
+    check(P.validKey(5) and P.validKey("5:-24") and not P.validKey("5:x") and not P.validKey(0) and not P.validKey(1.5),
+        "valid price keys")
+end
 do -- quantile and the early price rules
     check(P.quantile({ 5, 1, 4, 2, 3, 6, 7, 8 }, 0.25) == 2 and P.quantile({}, 0.5) == nil, "quantile")
     local s2 = setmetatable({ deMinScans = 8 }, { __index = S })
@@ -265,6 +272,7 @@ _G.C_AuctionHouse = {
     IsThrottledMessageSystemReady = function() return true end,
     ReplicateItems = function() calls[#calls + 1] = { name = "ReplicateItems" } end,
     GetNumReplicateItems = function() return #replicate end,
+    GetReplicateItemLink = function(i) local r = replicate[i + 1]; return r and r[5] end,
     GetReplicateItemInfo = function(i)
         local r = replicate[i + 1]
         if not r then return nil end
@@ -321,7 +329,7 @@ _G.C_AuctionHouse = {
     end,
     GetItemSearchResultInfo = function(key, i)
         local r = searchResults[key.itemID].item[i]
-        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3] }
+        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3], itemLink = r[4] }
     end,
     PlaceBid = protected("PlaceBid"),
     StartCommoditiesPurchase = protected("StartCommoditiesPurchase"),
@@ -338,6 +346,8 @@ local function serverTick()
     if a.browse then
         _G.lastBrowse = a.browse
         fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    elseif not searchResults[a.itemID] then
+        print("unexpected search for " .. tostring(a.itemID))
     elseif searchResults[a.itemID].commodity then
         fire("COMMODITY_SEARCH_RESULTS_UPDATED", a.itemID)
     else
@@ -419,6 +429,11 @@ replicate[#replicate + 1] = { COMMODITY, 20, 20 * 8000, "cheap" } -- 40% of 2g m
 replicate[#replicate + 1] = { COMMODITY, 20, 20 * 20000, "a" }
 replicate[#replicate + 1] = { GEAR, 1, 300000, "b" } -- 30g, market 100g
 replicate[#replicate + 1] = { VENDOR, 1, 100000, "c" } -- 10g, vendors for 20g, no market data
+local SFX = 6500 -- random-suffix gear: priced per suffix, from each auction's link
+items[SFX] = { name = "Bandit Cloak", vendor = 5000, gearLevel = 40, classID = 4 }
+local function sfxLink(sfx) return "|cnIQ2:|Hitem:" .. SFX .. "::::::" .. sfx .. ":12345:40|h[Bandit Cloak]|h|r" end
+replicate[#replicate + 1] = { SFX, 1, 900000, "d", sfxLink(5) }
+replicate[#replicate + 1] = { SFX, 1, 90000, "e", sfxLink(6) }
 searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
 searchResults[GEAR] = { item = { { 300000, 1, 777 }, { 1100000, 1, 778 } } }
 searchResults[VENDOR] = { item = { { 100000, 1, 900 } } }
@@ -432,10 +447,12 @@ repeat
     n = n + 1
 until ns.Scan.state == "idle" or n > 5000
 local cpu = os.clock() - t0
-check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250004, "full scan read")
+check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250006, "full scan read")
 print(("full scan of %d rows: %.2fs CPU in this test (Lua 5.1), %d frames; read %.0fms, evaluate %.0fms")
     :format(ns.Scan.last.rows, cpu, n, ns.Scan.last.readMs, ns.Scan.last.evalMs))
 check(ns.realm.items[10001] and ns.realm.items[10001][today], "scan recorded into history")
+check(ns.realm.items[SFX .. ":5"][today].p[1] == 900000 and ns.realm.items[SFX .. ":6"][today].p[1] == 90000
+    and ns.realm.items[SFX] == nil, "gear priced per random suffix")
 
 -- Candidate checks run (gear needs a browse for its key) and become deals.
 tick(40)
@@ -715,6 +732,28 @@ ns.db.settings.disenchant = 1
 _G.SkillRouteAPI = nil
 ns.Value.clear()
 check(ns.Value.de(DEGEAR, today) == nil, "no SkillRoute, no disenchant value")
+check(ns.UI.scanLine():find("disenchant deals need SkillRoute"), "window says disenchant deals need SkillRoute")
+
+-- Gear deals judge each auction by its own suffix: a cheap "of the Monkey" isn't a deal
+-- just because "of the Eagle" sells for 100g.
+do
+    local function hist(price)
+        local h = {}
+        for d = today - 5, today - 1 do h[d] = { p = { price }, s = { 0.1 }, sold = 2, secs = 7200 } end
+        return h
+    end
+    ns.realm.items[SFX .. ":5"], ns.realm.items[SFX .. ":6"], ns.realm.items[SFX] = hist(1000000), hist(100000), nil
+    ns.Data.clearCache(); ns.Value.clear(); ns.Deals.clear()
+    searchResults[SFX] = { item = { { 200000, 1, 61, sfxLink(6) }, { 500000, 1, 62, sfxLink(5) } } }
+    local sc0 = ns.AH.suffixCheck.differ
+    ns.Deals.check(SFX, true)
+    tick(10)
+    local d = ns.Deals.list[1]
+    check(d and d.id == SFX and #d.auctions == 1 and d.auctions[1].auctionID == 62 and d.reason == "market"
+        and d.profit == 947000 - 500000, "gear deal judged per suffix")
+    check(ns.AH.suffixCheck.differ == sc0 + 2, "suffix check counts link vs key")
+    ns.Deals.clear()
+end
 
 -- Browse rounds: paged, a cheap row makes a candidate, gear keys are learned.
 ns.Deals.clear()
@@ -764,6 +803,7 @@ SlashCmdList.FOREVERSNIPER("status")
 DEFAULT_CHAT_FRAME.AddMessage = realAdd
 local all = table.concat(printed, "\n")
 check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found no deal")
+check(all:find("2 versions priced separately"), "status: gear versions priced per suffix")
 check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")
 -- A page that never answers: the round stops early, and says why.
 local realMore = C_AuctionHouse.RequestMoreBrowseResults

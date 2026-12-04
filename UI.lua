@@ -115,6 +115,9 @@ function U.scanLine()
         parts[#parts + 1] = ("browse %s %.0fs"):format(ns.Browse.last.kind, ns.Browse.last.secs)
     end
     parts[#parts + 1] = ns.Deals.waiting() .. " to check"
+    if ns.db.settings.disenchant == 1 and not ns.Value.api() then
+        parts[#parts + 1] = "|cffff8040disenchant deals need SkillRoute|r"
+    end
     if not ns.marketReady() then
         parts[#parts + 1] = "|cffffcc00building market data (vendor and disenchant deals only)|r"
     end

@@ -53,8 +53,24 @@ local function remove(id)
 end
 L.remove = remove
 
+-- The buy limit for one valuation: limit, reason, worth, and the most to buy (a resale buys at
+-- most what sells in sellDays; vendor and disenchant deals have no cap).
+local function judge(v, s)
+    local limit, reason, worth = P.buyLimit(v.market, v.vendor, s, v.de)
+    local cap = math.huge
+    if reason == "market" then
+        cap = P.speedCap(v.rate, s.sellDays)
+        if cap < 1 then
+            limit, reason, worth = P.buyLimit(nil, v.vendor, s, v.de)
+            cap = math.huge
+        end
+    end
+    return limit, reason, worth, cap
+end
+
 -- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
-function L.evaluate(id, kind, rows, val, s, money, test)
+-- valOf(row) -> val, price key: a gear row's own valuation (its random suffix), when given.
+function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     if test then
         local r
         for _, x in ipairs(rows) do
@@ -72,21 +88,11 @@ function L.evaluate(id, kind, rows, val, s, money, test)
         return { id = id, kind = kind, auctions = { { auctionID = r.auctionID, u = r.u } }, unit = r.u, worth = 0,
             profit = 0, reason = "test", test = true }
     end
-    local limit, reason, worth = P.buyLimit(val.market, val.vendor, s, val.de)
-    -- A resale buys at most what sells in sellDays; vendor and disenchant deals have no cap.
-    local cap = math.huge
-    if reason == "market" then
-        cap = P.speedCap(val.rate, s.sellDays)
-        if cap < 1 then
-            limit, reason, worth = P.buyLimit(nil, val.vendor, s, val.de)
-            cap = math.huge
-        end
-    end
-    if not limit then
-        return nil, "no value"
-    end
-    local market, rate = val.market, val.rate
     if kind == "commodity" then
+        local limit, reason, worth, cap = judge(val, s)
+        if not limit then
+            return nil, "no value"
+        end
         local qty, total = P.pickCommodity(rows, limit, math.min(s.maxUnits, cap), s.maxSpend, money)
         if qty == 0 then
             return nil, "no listing under the limit"
@@ -96,25 +102,39 @@ function L.evaluate(id, kind, rows, val, s, money, test)
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
-            profit = profit, reason = reason, market = market, rate = rate }
+            profit = profit, reason = reason, market = val.market, rate = val.rate }
     end
     -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
-    local auctions = {}
-    local room = math.min(s.maxCopies, cap) - (copiesBought[id] or 0)
+    -- Each row is judged by its own version (valOf: its random suffix), else by val.
+    local auctions, perKey, valued = {}, {}, false
+    local room = s.maxCopies - (copiesBought[id] or 0)
     for _, r in ipairs(rows) do
-        if #auctions >= room or r.u > limit then
+        if #auctions >= room then
             break
         end
-        if not r.own and r.u <= s.maxSpend and r.u <= money and worth - r.u >= s.minProfit then
-            auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c }
+        local v, key = val, id
+        if valOf then
+            v, key = valOf(r)
         end
+        local limit, reason, worth, cap = judge(v, s)
+        valued = valued or limit ~= nil
+        if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money and worth - r.u >= s.minProfit
+            and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
+            perKey[key] = (perKey[key] or 0) + 1
+            auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
+                market = v.market, rate = v.rate }
+        end
+    end
+    if not valued then
+        return nil, "no value"
     end
     if #auctions == 0 then
         return nil, "no listing under the limit"
     end
-    -- Profit shown is for the next press (one auction).
-    return { id = id, kind = kind, auctions = auctions, unit = auctions[1].u, worth = worth,
-        profit = worth - auctions[1].u, reason = reason, market = market, rate = rate }
+    -- Shown for the next press (one auction).
+    local a = auctions[1]
+    return { id = id, kind = kind, auctions = auctions, unit = a.u, worth = a.worth, profit = a.worth - a.u,
+        reason = a.reason, market = a.market, rate = a.rate }
 end
 
 local function itemInfo(id)
@@ -181,9 +201,28 @@ function L.check(id, front, test, done)
         local old = byId[id]
         local deal
         if res then
-            local val = ns.Value.of(id, D.today())
+            local day = D.today()
+            local val = ns.Value.of(id, day)
             val.vendor = info.vendor
-            deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test))
+            local valOf
+            if res.kind == "item" and L.isGear(id) then
+                local byKey = {}
+                valOf = function(r) -- each gear auction by its own random suffix (from its link)
+                    local key = ns.Value.priceKey(id, P.suffixOf(r.link))
+                    if key == id then
+                        return val, id
+                    end
+                    local v = byKey[key]
+                    if not v then
+                        v = ns.Value.of(id, day, key)
+                        v.vendor = info.vendor
+                        byKey[key] = v
+                    end
+                    return v, key
+                end
+            end
+            deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test),
+                valOf)
         end
         if deal then
             deal.name, deal.icon, deal.checkedAt = info.name, info.icon, gt()
