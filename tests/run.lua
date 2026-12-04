@@ -294,6 +294,7 @@ _G.C_AuctionHouse = {
     end,
     GetItemKeyInfo = function(key)
         local it = items[key.itemID]
+        if it and it.hiddenQ then return nil end -- not loaded yet
         return it and it.quality and { quality = it.quality } or nil
     end,
     GetNumCommoditySearchResults = function(id) return #(searchResults[id].commodity or {}) end,
@@ -331,9 +332,16 @@ local function serverTick()
         fire("ITEM_SEARCH_RESULTS_UPDATED", a)
     end
 end
+local timers = {}
+_G.C_Timer = { After = function(secs, fn) timers[#timers + 1] = { at = clock + secs, fn = fn } end }
+_G.C_Item = _G.C_Item or {}
+C_Item.RequestLoadItemDataByID = function(id) if items[id] then items[id].hiddenQ = nil end end
 local function tick(n, dt)
     for _ = 1, n or 1 do
         clock = clock + (dt or 0.1)
+        for i = #timers, 1, -1 do
+            if clock >= timers[i].at then table.remove(timers, i).fn() end
+        end
         serverTick()
         for _, f in ipairs(frames) do
             if f.scripts.OnUpdate then f.scripts.OnUpdate(f, dt or 0.1) end
@@ -794,6 +802,15 @@ do
     tick(10)
     local out = table.concat(printed, "\n")
     check(select(2, out:gsub("honoured", "")) == 2, "filter test: both filters honoured")
+    -- qualities not loaded yet: it asks for them and judges after they arrive
+    items[G1].hiddenQ, items[G2].hiddenQ = true, true
+    printed = {}
+    SlashCmdList.FOREVERSNIPER("filtertest")
+    tick(5)
+    check(#printed == 2, "filter test waits for item qualities before judging")
+    tick(30)
+    out = table.concat(printed, "\n")
+    check(select(2, out:gsub("honoured", "")) == 2 and out:find("0 not known"), "filter test judges once loaded: " .. out)
     -- ...and says IGNORED when the server sends everything back
     honourFilters = false
     printed = {}

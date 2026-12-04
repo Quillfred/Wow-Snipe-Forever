@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.6.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.7.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -115,7 +115,8 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
 4. After two full scans within 2 hours, deals show "x/day" once an item has an hour of sales data.
 5. **Filter test** (0.2.6): at the AH, `/snipe filtertest`. It sends two browse queries and reads the
    first page of each (cheapest first, so greys and whites would show at once):
-   - Uncommon and above only: expect "0 outside the filter … honoured".
+   - Uncommon and above only: expect "0 outside the filter … honoured". It waits up to 10 s for item
+     qualities to load before judging.
    - Weapons and armour only: expect the same.
    Then press Start and compare `/snipe status`: "last gear round" and "last goods round" should
    each take far fewer pages than the old 58-page round.

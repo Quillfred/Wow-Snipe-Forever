@@ -246,15 +246,22 @@ function B.filterTest(report)
                     report(("filter test, %s: %s"):format(t.name, tostring(why)))
                     return nextTest()
                 end
-                local n, bad, unknown, worst = 0, 0, 0, nil
-                local inClass = {}
-                for _, c in ipairs(t.classes or {}) do
-                    inClass[c] = true
-                end
+                local ids = {}
                 for _, r in ipairs(res.new) do
-                    local key = r.itemKey
-                    if key and key.itemID then
-                        n = n + 1
+                    if r.itemKey and r.itemKey.itemID then
+                        ids[#ids + 1] = r.itemKey
+                    end
+                end
+                -- Item qualities may not be loaded yet: ask for them and count again (5 tries, 2 s apart).
+                local tries = 0
+                local function tally()
+                    tries = tries + 1
+                    local n, bad, unknown, worst = #ids, 0, 0, nil
+                    local inClass = {}
+                    for _, c in ipairs(t.classes or {}) do
+                        inClass[c] = true
+                    end
+                    for _, key in ipairs(ids) do
                         local v
                         if t.minQ then
                             v = qualityOf(key)
@@ -271,14 +278,23 @@ function B.filterTest(report)
                         end
                         if not v then
                             unknown = unknown + 1
+                            if C_Item and C_Item.RequestLoadItemDataByID then
+                                C_Item.RequestLoadItemDataByID(key.itemID)
+                            end
                         end
                     end
+                    local known = n - unknown
+                    if bad == 0 and n > 0 and known < n * 0.9 and tries < 5 and C_Timer and C_Timer.After then
+                        return C_Timer.After(2, tally) -- too few known to judge yet
+                    end
+                    local verdict = n == 0 and "|cffffcc00no rows: can't tell|r"
+                        or bad > 0 and ("|cffff4040IGNORED|r (first offender: item %d)"):format(worst)
+                        or known >= n * 0.5 and "|cff40ff40honoured|r"
+                        or "|cffffcc00too few items known to tell: run it again in a minute|r"
+                    report(("filter test, %s: %d rows on the first page, %d outside the filter, %d not known: %s")
+                        :format(t.name, n, bad, unknown, verdict))
                 end
-                local verdict = n == 0 and "|cffffcc00no rows: can't tell|r"
-                    or bad == 0 and "|cff40ff40honoured|r"
-                    or ("|cffff4040IGNORED|r (first offender: item %d)"):format(worst)
-                report(("filter test, %s: %d rows on the first page, %d outside the filter, %d not known yet: %s")
-                    :format(t.name, n, bad, unknown, verdict))
+                tally()
                 nextTest()
             end }, true)
     end
