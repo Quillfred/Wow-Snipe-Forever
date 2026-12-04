@@ -148,6 +148,7 @@ local function waitStep()
         job.n, job.answeredAt, job.i = n, t, 0
         job.items, job.readMs, job.frames, job.idSeen, job.nItems = {}, 0, 0, {}, 0
         job.links = { gear = 0, none = 0, number = 0, name = 0, dropped = 0, samples = {} }
+        job.bonusOf = {} -- version key -> { bonus IDs -> rows }: does one suffix name hide several bonus IDs?
         job.retry, job.unread, job.asked, job.hasVersions, job.pass, job.ri = {}, {}, {}, {}, 0, 0
         S.state = "reading"
     end
@@ -178,6 +179,20 @@ local function addRow(key, id, buyout, count, owner)
     end
     local k = #it.u + 1
     it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
+end
+
+-- The bonus IDs a version's link carries, counted per price key (/snipe status).
+local function noteBonus(key, link)
+    local bonus = link and P.bonusOf(link)
+    if bonus then
+        job.links.bonus = (job.links.bonus or 0) + 1
+        local b = job.bonusOf[key]
+        if not b then
+            b = {}
+            job.bonusOf[key] = b
+        end
+        b[bonus] = (b[bonus] or 0) + 1
+    end
 end
 
 -- Read row i. Gear is priced per random suffix, named in its link ("... of the Eagle": Forever
@@ -211,11 +226,17 @@ local function readRow(i, last)
             if key == id then
                 return true -- unknown version: decided once every row is read
             end
+        elseif key == id and not V.baseName(id) then
+            -- a link, but the item's own name isn't loaded to split its suffix off: decided
+            -- once every row is read, like a row without a link
+            d.noBase = (d.noBase or 0) + 1
+            return true
         elseif sfx ~= 0 then
             d.number = d.number + 1
         elseif key ~= id then
             d.name = d.name + 1
         end
+        noteBonus(key, link)
         if link and #d.samples < 3 and (key ~= id or d.gear % 5000 == 1) then
             d.samples[#d.samples + 1] = link
         end
@@ -249,7 +270,9 @@ local function readStep()
     else
         local n, i = job.n, job.i
         while i < n do
-            readRow(i, false)
+            if readRow(i, false) then
+                job.unread[#job.unread + 1] = i
+            end
             i = i + 1
             if i % 256 == 0 and debugprofilestop() - t0 > S.BUDGET_MS then
                 break
@@ -272,11 +295,22 @@ local function readStep()
     -- Rows still without a link: an item listed in several versions (this scan, or ever priced
     -- per suffix before) can't be priced from them (they would mix suffixes); an item with no
     -- versions is priced per item as usual.
-    local get = AH.GetReplicateItemInfo
+    -- An item whose own name isn't loaded: its scan name's last "of ..." part names the version,
+    -- used only when that version is already known (this scan's links, or saved history).
+    local get, getLink = AH.GetReplicateItemInfo, AH.GetReplicateItemLink
+    local saved = ns.realm.items
     for _, i in ipairs(job.unread) do
-        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
+        local rname, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
         if job.hasVersions[id] or V.hasVersions(id) then
-            job.links.dropped = job.links.dropped + 1
+            local link = getLink and getLink(i)
+            local key = V.priceKey(id, 0, link, rname, true)
+            if key and key ~= id and (job.items[key] or saved[key]) then
+                job.links.byName = (job.links.byName or 0) + 1
+                noteBonus(key, link)
+                addRow(key, id, buyout, count, owner)
+            else
+                job.links.dropped = job.links.dropped + 1
+            end
         else
             addRow(id, id, buyout, count, owner)
         end
@@ -364,6 +398,25 @@ local function evalStep()
         for c = 1, n do
             ns.Deals.candidate(job.cands[c].id)
         end
+        -- Versions whose suffix name came with more than one set of bonus IDs (/snipe status).
+        local multi, keys, ex = 0, 0, {}
+        for key, b in pairs(job.bonusOf) do
+            local n, list = 0, {}
+            for bonus, rows in pairs(b) do
+                n = n + 1
+                list[#list + 1] = bonus .. " x" .. rows
+            end
+            keys = keys + 1
+            if n > 1 then
+                multi = multi + 1
+                if #ex < 3 then
+                    table.sort(list)
+                    ex[#ex + 1] = tostring(key) .. ": " .. table.concat(list, ", ")
+                end
+            end
+        end
+        job.links.bonusKeys, job.links.bonusMulti, job.links.bonusEx = keys, multi, ex
+        job.bonusOf = nil
         S.last = {
             at = time(),
             rows = job.n,

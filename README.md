@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.17.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.18.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -36,6 +36,13 @@ screenshot (the census counts again by itself while the game loads items); its t
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
 round time each starting level would give. The results print when done and show in `/snipe report`.
+
+Random suffixes (0.2.18): a gear row's version is the suffix in its name ("of the Eagle"). When the
+item's own name isn't loaded, the name's last "of ..." part is used, but only for a version already
+known (this scan or saved history); other such rows are left out rather than pooled. `/snipe status`
+also counts the bonus IDs in links per version, to show whether one suffix name ever covers several.
+A browse row's unnamed suffix is asked of the AH once per 10 minutes; its answer, which comes later,
+is now read when it arrives.
 
 `/snipe census` (after a gear round) counts that round's rows by quality and, for greens, by required
 level, with each group's pages, time and median disenchant value, and how one item's versions differ.

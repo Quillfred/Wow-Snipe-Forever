@@ -124,12 +124,16 @@ local function baseName(id)
     end
     return n
 end
+V.baseName = baseName
 
 -- Where an item's price history is kept: gear with a random suffix per item and suffix (an
 -- "of the Eagle" sells for more than an "of the Monkey"), everything else per item id.
 -- The suffix is its number when known (browse keys, links that carry it), else the end of the
 -- link's name after the item's own name ("of the Eagle").
-function V.priceKey(id, suffix, link, name)
+-- versioned: the name is known to be one random-suffix version's (a browse key with a suffix,
+-- or an item listed in several versions). Then, when the item's own name isn't loaded, the
+-- suffix is taken as the name's last "of ..." part (every random suffix starts "of").
+function V.priceKey(id, suffix, link, name, versioned)
     if not V.isGear(id) then
         return id
     end
@@ -144,6 +148,11 @@ function V.priceKey(id, suffix, link, name)
             if tail:match("^%a") then
                 return id .. ":" .. tail
             end
+        elseif full and not base and versioned then
+            local tail = full:match("^.*%s(of%s.-)%s*$")
+            if tail then
+                return id .. ":" .. tail
+            end
         end
     end
     return id
@@ -156,7 +165,7 @@ function V.learnSuffix(key, link)
     if not sfx or sfx == 0 or not link then
         return false
     end
-    local name = V.priceKey(key.itemID, 0, link)
+    local name = V.priceKey(key.itemID, 0, link, nil, true)
     if name == key.itemID then
         return false
     end
@@ -168,8 +177,9 @@ end
 -- scans price by (learned from deal checks, else the AH's name for the key). nil: a version
 -- not known yet (only its vendor and disenchant value count then).
 V.KEY_RETRY = 600
-V.lookups = { key = 0, keyMiss = 0, info = 0 } -- server-bound lookups made by browse rounds
+V.lookups = { key = 0, keyMiss = 0, info = 0, keyLate = 0 } -- server-bound lookups made by browse rounds
 local keyAsked = {} -- "id:number" -> when the AH was last asked for that key's name
+local keyPending = {} -- item id -> { "id:number" -> item key } asked and not answered yet
 
 function V.browseKey(key)
     local id, sfx = key.itemID, key.itemSuffix
@@ -191,12 +201,38 @@ function V.browseKey(key)
     V.lookups.key = V.lookups.key + 1
     local AH = C_AuctionHouse
     local info = AH and AH.GetItemKeyInfo and AH.GetItemKeyInfo(key)
-    name = info and info.itemName and V.priceKey(id, 0, nil, info.itemName)
+    name = info and info.itemName and V.priceKey(id, 0, nil, info.itemName, true)
     if name and name ~= id then
         ns.db.suffixNames[num] = name
         return name
     end
     V.lookups.keyMiss = V.lookups.keyMiss + 1
+    -- The AH answers later (ITEM_KEY_ITEM_INFO_RECEIVED): the name is read then, from its cache.
+    local p = keyPending[id]
+    if not p then
+        p = {}
+        keyPending[id] = p
+    end
+    p[num] = { itemID = id, itemSuffix = sfx, itemLevel = key.itemLevel, battlePetSpeciesID = key.battlePetSpeciesID }
+end
+
+-- ITEM_KEY_ITEM_INFO_RECEIVED: the AH's answer to a key name asked for above, now in its cache
+-- (reading it there sends no request).
+function V.onKeyInfo(id)
+    local p = keyPending[id]
+    if not p then
+        return
+    end
+    keyPending[id] = nil
+    local AH = C_AuctionHouse
+    for num, key in pairs(p) do
+        local info = AH and AH.GetItemKeyInfo and AH.GetItemKeyInfo(key)
+        local name = info and info.itemName and V.priceKey(id, 0, nil, info.itemName, true)
+        if name and name ~= id then
+            ns.db.suffixNames[num] = name
+            V.lookups.keyLate = V.lookups.keyLate + 1
+        end
+    end
 end
 
 -- For a browse row whose suffix has no name yet: the item's version with the lowest trusted

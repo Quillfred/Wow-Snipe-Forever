@@ -289,7 +289,7 @@ _G.C_AuctionHouse = {
     GetReplicateItemInfo = function(i)
         local r = replicate[i + 1]
         if not r then return nil end
-        return "n", nil, r[2], 2, true, 1, 0, 1, 1, r[3], 0, false, nil, r[4], nil, 0, r[1], true
+        return r.name or "n", nil, r[2], 2, true, 1, 0, 1, 1, r[3], 0, false, nil, r[4], nil, 0, r[1], true
     end,
     SendSearchQuery = function(key)
         calls[#calls + 1] = { name = "SendSearchQuery", args = { key } }
@@ -452,6 +452,15 @@ replicate[#replicate + 1] = { SFX, 1, 900000, "d", sfxLink(5) }
 replicate[#replicate + 1] = { SFX, 1, 90000, "e", sfxLink(6) }
 replicate[#replicate + 1] = { SFX, 1, 800000, "f", sfxLink(7), lazy = true } -- link once the item loads
 replicate[#replicate + 1] = { SFX, 1, 50, "g", sfxLink(8), lazy = "never" } -- never a link
+-- An item whose own name isn't loaded: rows go by the suffix in their name, only into versions
+-- already known; its plain row (no suffix) and an unknown suffix are left out.
+local SFX2 = 6501
+items[SFX2] = { name = "Raider Belt", vendor = 3000, gearLevel = 30, classID = 4, unloaded = true }
+local function belt(n, bonus) return "|cnIQ2:|Hitem:" .. SFX2 .. "::::::::30:1490:::1:" .. bonus .. "::::::|h[Raider Belt" .. n .. "]|h|r" end
+ns.realm.items[SFX2 .. ":of the Bear"] = { [today - 1] = { p = { 400000 }, s = { 1 } } } -- a version priced before
+replicate[#replicate + 1] = { SFX2, 1, 400000, "i", belt(" of the Bear", 12736) } -- link, base unknown
+replicate[#replicate + 1] = { SFX2, 1, 410000, "j", belt(" of the Bear", 12736), lazy = "never", name = "Raider Belt of the Bear" }
+replicate[#replicate + 1] = { SFX2, 1, 420000, "k", belt(" of the Owl", 12740), lazy = "never", name = "Raider Belt of the Owl" }
 searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
 searchResults[GEAR] = { item = { { 300000, 1, 777 }, { 1100000, 1, 778 } } }
 searchResults[VENDOR] = { item = { { 100000, 1, 900 } } }
@@ -465,15 +474,22 @@ repeat
     n = n + 1
 until ns.Scan.state == "idle" or n > 5000
 local cpu = os.clock() - t0
-check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250008, "full scan read")
+
+check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250011, "full scan read")
 print(("full scan of %d rows: %.2fs CPU in this test (Lua 5.1), %d frames; read %.0fms, evaluate %.0fms")
     :format(ns.Scan.last.rows, cpu, n, ns.Scan.last.readMs, ns.Scan.last.evalMs))
 check(ns.realm.items[10001] and ns.realm.items[10001][today], "scan recorded into history")
 check(ns.realm.items[SFX .. ":5"][today].p[1] == 900000 and ns.realm.items[SFX .. ":6"][today].p[1] == 90000
     and ns.realm.items[SFX] == nil, "gear priced per random suffix")
 check(ns.realm.items[SFX .. ":7"] and ns.realm.items[SFX .. ":7"][today].p[1] == 800000, "a row without a link is read again once its item loads")
-check(ns.Scan.last.links.dropped == 1 and ns.realm.items[SFX .. ":8"] == nil,
+check(ns.Scan.last.links.dropped == 2 and ns.realm.items[SFX .. ":8"] == nil,
     "a row that never gets a link is left out when its item has versions")
+local bear = ns.realm.items[SFX2 .. ":of the Bear"]
+check(bear and bear[today] and #bear[today].p == 1 and ns.realm.items[SFX2 .. ":of the Owl"] == nil
+    and ns.realm.items[SFX2] == nil and ns.Scan.last.links.byName == 2 and ns.Scan.last.links.noBase == 1,
+    "item name not loaded: rows go by their name's suffix into known versions only")
+check(ns.Scan.last.links.bonus and ns.Scan.last.links.bonus >= 1 and ns.Scan.last.links.bonusMulti == 0,
+    "bonus IDs counted per version")
 
 -- Candidate checks run (gear needs a browse for its key) and become deals.
 tick(40)
@@ -813,6 +829,29 @@ do
         == SFX .. ":of the Owl", "suffix from the scan's name")
     check(V.priceKey(SFX, 0, nil, "Bandit Cloak") == SFX and V.priceKey(COMMODITY, 7) == COMMODITY,
         "no suffix, or not gear: per item")
+    -- the item's own name not loaded: a known version takes its name's last "of ..." part
+    check(V.priceKey(SFX2, 0, nil, "Raider Belt of the Bear", true) == SFX2 .. ":of the Bear"
+        and V.priceKey(SFX2, 0, nil, "Raider Belt of the Bear") == SFX2
+        and V.priceKey(SFX2, 0, nil, "Raider Belt", true) == SFX2, "unloaded base: suffix from the name's last 'of'")
+    check(P.bonusOf("|cnIQ2:|Hitem:863::::::::38:1490:::1:12726::::::|h[Gloom Reaper of the Wolf]|h|r") == "12726"
+        and P.bonusOf("|Hitem:12031::::::::38:1490::11:1:12728:::::|h[x]|h") == "12728"
+        and P.bonusOf("|Hitem:5::::::::38:1490:::2:7:-9|h[x]|h") == "7.-9"
+        and P.bonusOf("|Hitem:5::::::::40|h[x]|h") == nil and P.bonusOf(nil) == nil, "bonus IDs read from links")
+    -- a key name the AH answers later (ITEM_KEY_ITEM_INFO_RECEIVED) is read from its cache then
+    local realKI = C_AuctionHouse.GetItemKeyInfo
+    local answered = false
+    C_AuctionHouse.GetItemKeyInfo = function(key)
+        if key.itemID == SFX2 then return answered and { itemName = "Raider Belt of the Boar", quality = 2 } or nil end
+        return realKI(key)
+    end
+    local lateKey = { itemID = SFX2, itemSuffix = 4242, itemLevel = 30 }
+    local late0 = V.lookups.keyLate
+    check(V.browseKey(lateKey) == nil, "key name not cached: asked, no name yet")
+    answered = true
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", SFX2)
+    C_AuctionHouse.GetItemKeyInfo = realKI
+    check(ns.db.suffixNames[SFX2 .. ":4242"] == SFX2 .. ":of the Boar" and V.lookups.keyLate == late0 + 1
+        and V.browseKey(lateKey) == SFX2 .. ":of the Boar", "late key name answer learned")
     -- vendor flips need 10s, not the 5g of a resale
     local vd = ns.Deals.evaluate(VENDOR, "item", { { u = 5000, c = 1, auctionID = 1 } }, { vendor = 10000 },
         ns.db.settings, 1e9)
@@ -870,7 +909,7 @@ SlashCmdList.FOREVERSNIPER("status")
 DEFAULT_CHAT_FRAME.AddMessage = realAdd
 local all = table.concat(printed, "\n")
 check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found no deal")
-check(all:find("3 versions priced separately") and all:find("1 of them left out"), "status: gear versions priced per suffix")
+check(all:find("4 versions priced separately") and all:find("2 left out"), "status: gear versions priced per suffix")
 SlashCmdList.FOREVERSNIPER("report")
 local rep = ns.UI.reportText or ""
 check(not rep:find("|4") and rep:find("%dm %d%ds ago"), "report: plain time format")
@@ -980,6 +1019,15 @@ do
     local ctext = table.concat(cen, "\n")
     check(ctext:find("rounds: 2 rows, 2 items") and ctext:find("Uncommon: 1 rows")
         and ctext:find("Rare: 1 rows") and ctext:find("41%-45: 1 rows.*greenHigh starts here"), "census counts: " .. ctext)
+    -- a rare round's item whose quality isn't loaded counts as Rare and above (the round's filter)
+    items[G2].unloaded, items[G2].hiddenQ = true, true
+    cen = {}
+    local loads0 = ns.loads.asked
+    ns.Browse.censusReport(function(m) cen[#cen + 1] = m end)
+    items[G2].unloaded, items[G2].hiddenQ = nil, nil
+    ctext = table.concat(cen, "\n")
+    check(ctext:find("Rare and above: 1 rows.*own filter") and not ctext:find("not loaded yet %(asked")
+        and ns.loads.asked == loads0, "census: unloaded rare-round items count as Rare and above: " .. ctext)
     -- a green round's item that never loaded still counts, under the round's level range
     items[G1].unloaded = true
     cen = {}

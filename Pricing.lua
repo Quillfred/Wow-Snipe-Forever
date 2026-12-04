@@ -149,6 +149,34 @@ function P.suffixOf(link)
     return tonumber(link:match("item:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:(%-?%d+)")) or 0
 end
 
+-- The bonus IDs in an item link, joined with ".", or nil. After the item id: enchant, 4 gems,
+-- suffix, unique id, link level, spec, upgrade type, difficulty, then the count of bonus IDs
+-- and the IDs (Forever puts a random suffix there: "...:1:12736").
+function P.bonusOf(link)
+    local s = type(link) == "string" and link:match("item:([%-%d:]*)")
+    if not s then
+        return nil
+    end
+    local f, i = {}, 0
+    for v in (s .. ":"):gmatch("([^:]*):") do
+        i = i + 1
+        f[i] = v
+    end
+    local n = tonumber(f[13])
+    if not n or n < 1 or n > 16 then
+        return nil
+    end
+    local out = {}
+    for j = 1, n do
+        local b = tonumber(f[13 + j])
+        if not b then
+            return nil
+        end
+        out[j] = b
+    end
+    return table.concat(out, ".")
+end
+
 -- The name shown in an item link ("Bandit Cloak of the Eagle"), or nil.
 function P.linkName(link)
     return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil

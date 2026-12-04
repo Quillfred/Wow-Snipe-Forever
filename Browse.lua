@@ -310,6 +310,7 @@ local function onPage(res, why, req)
                 c = { rows = 0, levels = {}, suffixes = {}, key = key,
                     green = round.kind == "greenHigh" or round.kind == "greenMid" or round.kind == "greenLow"
                         or round.kind == "greens",
+                    rareUp = round.kind == "rare", -- the rare round's filter: Rare and above
                     range = (round.minLv or round.maxLv) and ((round.minLv or 1) .. "-" .. (round.maxLv or 60)) or nil }
                 round.census[id] = c
             end
@@ -498,7 +499,8 @@ function B.mergedCensus()
             for id, e in pairs(k.rows) do
                 local m = c.rows[id]
                 if not m then
-                    m = { rows = 0, levels = {}, suffixes = {}, key = e.key, green = e.green, range = e.range }
+                    m = { rows = 0, levels = {}, suffixes = {}, key = e.key, green = e.green, range = e.range,
+                        rareUp = e.rareUp }
                     c.rows[id] = m
                 end
                 m.rows = m.rows + e.rows
@@ -541,6 +543,7 @@ function B.censusReport(report)
     local greens = {} -- level range start -> { rows, items, de = { values } }
     local unknownRows, unknownItems, items, multiLevel, multiSuffix = 0, 0, 0, 0, 0
     local byRange, notLoaded = {}, 0 -- greens not loaded yet, by their round's level range
+    local rareUpRows, rareUpItems = 0, 0 -- Rare and above (the rare round's filter), quality not loaded
     local examples = {}
     for id, e in pairs(c.rows) do
         items = items + 1
@@ -586,6 +589,10 @@ function B.censusReport(report)
             end
             notLoaded = notLoaded + 1
             ns.requestLoad(id)
+        elseif not q and e.rareUp then
+            -- the round's filter says Rare or above; which one needs the item (not asked: a load
+            -- is a server request, and the split adds nothing the round's own count doesn't give)
+            rareUpRows, rareUpItems = rareUpRows + e.rows, rareUpItems + 1
         elseif not q or (q == 2 and not req) then
             unknownRows, unknownItems = unknownRows + e.rows, unknownItems + 1
             ns.requestLoad(id)
@@ -614,9 +621,12 @@ function B.censusReport(report)
         report(("  %d items (%d rows) not loaded yet (asked the game for them)"):format(unknownItems, unknownRows))
     end
     report("  Uncommon: " .. cost(byQ[1]))
-    report("  Rare: " .. cost(byQ[2]))
-    report("  Epic and above: " .. cost(byQ[3]))
-    report("  Rare and above: " .. cost(byQ[2] + byQ[3]))
+    local split = rareUpRows > 0 and (" (+%d rows of %d items Rare or above, quality not loaded)"):format(rareUpRows,
+        rareUpItems) or ""
+    report("  Rare: " .. cost(byQ[2]) .. split)
+    report("  Epic and above: " .. cost(byQ[3]) .. split)
+    report("  Rare and above: " .. cost(byQ[2] + byQ[3] + rareUpRows) .. (rareUpRows > 0
+        and " (from the rare round's own filter)" or ""))
     local starts = {}
     for st in pairs(greens) do
         starts[#starts + 1] = st

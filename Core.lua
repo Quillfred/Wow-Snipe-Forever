@@ -179,6 +179,9 @@ end
 handlers.ITEM_DATA_LOAD_RESULT = function(id, ok)
     loaded(id, ok)
 end
+handlers.ITEM_KEY_ITEM_INFO_RECEIVED = function(id)
+    ns.Value.onKeyInfo(id)
+end
 handlers.COMMODITY_PRICE_UPDATED = function(unit, total)
     ns.Buy.onQuote(unit, total)
 end
@@ -271,8 +274,13 @@ local function status(out)
             or "  |cffff8040this client has no GetReplicateItemLink: gear is priced per item, all suffixes pooled|r")
         local k = l.links
         if k then
-            out(("  gear links: %d rows, %d with a suffix number, %d with a suffix name, %d still without a link (%d of them left out: their item has several versions)")
-                :format(k.gear, k.number, k.name, k.none, k.dropped or 0))
+            out(("  gear links: %d rows, %d with a suffix number, %d with a suffix name, %d still without a link, %d with a link but the item's own name not loaded; of these, %d priced by the suffix in their name, %d left out (their item has several versions)")
+                :format(k.gear, k.number, k.name, k.none, k.noBase or 0, k.byName or 0, k.dropped or 0))
+            if k.bonusKeys then
+                out(("  bonus IDs: %d rows with them; %d price keys, %d of them with several bonus ID sets under one key%s")
+                    :format(k.bonus or 0, k.bonusKeys, k.bonusMulti or 0,
+                        type(k.bonusEx) == "table" and #k.bonusEx > 0 and (" (e.g. " .. table.concat(k.bonusEx, "; ") .. ")") or ""))
+            end
             for _, x in ipairs(k.samples) do
                 out("    " .. x:gsub("|", "||"))
             end
@@ -332,8 +340,11 @@ local function status(out)
     for _ in pairs(ns.db.suffixNames) do
         named = named + 1
     end
-    out(("browse suffixes: %d known by name (%d learned this session); browse rows: %d versions priced, %d not known yet")
+    out(("browse suffixes: %d known by name (%d learned from deal checks this session); browse rows: %d versions priced, %d not known yet")
         :format(named, A.suffixes.learned, ns.Browse.suffixKnown or 0, ns.Browse.suffixUnknown or 0))
+    local lk = ns.Value.lookups
+    out(("  key names asked this session: %d; named at once %d, named later (answer event) %d, still unnamed %d")
+        :format(lk.key, lk.key - lk.keyMiss, lk.keyLate, lk.keyMiss - lk.keyLate))
     local L = ns.loads
     local pend = 0
     for _ in pairs(L.pending) do
