@@ -228,6 +228,8 @@ _G.UnitFactionGroup = function() return "Horde" end
 _G.PlaySound = function() end
 _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) _G.lastChat = m end }
 _G.SlashCmdList = {}
+_G.date = os.date
+_G.GetAddOnMetadata = function(_, field) return field == "Version" and "test" or nil end
 _G.hooksecurefunc = function(t, name, fn)
     local orig = t[name]
     t[name] = function(...)
@@ -843,6 +845,10 @@ DEFAULT_CHAT_FRAME.AddMessage = realAdd
 local all = table.concat(printed, "\n")
 check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found no deal")
 check(all:find("3 versions priced separately") and all:find("1 of them left out"), "status: gear versions priced per suffix")
+SlashCmdList.FOREVERSNIPER("report")
+local rep = ns.UI.reportText or ""
+check(rep:find("^Forever Sniper test report") and rep:find("where the time went") and rep:find("census")
+    and not rep:find("|c%x%x%x%x%x%x%x%x"), "report window holds status and census, without colour codes")
 check(all:find("where the time went") and all:find("paused by other callers: SendBrowseQuery 1"), "status shows round timing")
 -- A page that never answers: the round stops early, and says why.
 local realMore = C_AuctionHouse.RequestMoreBrowseResults

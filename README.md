@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.11.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.12.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -26,7 +26,10 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
   yesterday; until 3 days exist the material is priced cautiously at the lower quartile of those
   scans (or SkillRoute's AH price, if lower).
 
-Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | census | set [name value] | reset yes`.
+Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | census | report | set [name value] | reset yes`.
+
+`/snipe report` opens a window with everything `/snipe status` and `/snipe census` print, for one
+screenshot; its text can also be copied (click in it, Ctrl+A, Ctrl+C) and pasted as text.
 
 `/snipe census` (after a gear round) counts that round's rows by quality and, for greens, by required
 level, with each group's pages, time and median disenchant value, and how one item's versions differ.

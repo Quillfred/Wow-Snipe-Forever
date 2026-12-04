@@ -208,44 +208,46 @@ local function itemIdFrom(arg)
     end
 end
 
-local function status()
+-- out(line): where each line goes (chat by default; /snipe report collects them for its window).
+local function status(out)
+    out = out or ns.print
     local S, A, B = ns.Scan, ns.AH, ns.Buy
-    ns.print(ns.UI.scanLine())
+    out(ns.UI.scanLine())
     local l = S.last
     if l and l.failed then
-        ns.print("last full scan failed: " .. l.failed)
+        out("last full scan failed: " .. l.failed)
     elseif l then
-        ns.print(("last full scan (" .. (l.source or "our") .. ") %s ago: %d auctions, %d items; answer %.0fs, read %.0fms, evaluate %.0fms, total %.0fs")
+        out(("last full scan (" .. (l.source or "our") .. ") %s ago: %d auctions, %d items; answer %.0fs, read %.0fms, evaluate %.0fms, total %.0fs")
             :format(SecondsToTime and SecondsToTime(time() - l.at) or (time() - l.at) .. "s", l.rows, l.items, l.waitS,
                 l.readMs, l.evalMs, l.totalS))
     end
     if l and not l.failed then
-        ns.print(l.suffixes and ("  gear with random suffixes: %d versions priced separately"):format(l.versions or 0)
+        out(l.suffixes and ("  gear with random suffixes: %d versions priced separately"):format(l.versions or 0)
             or "  |cffff8040this client has no GetReplicateItemLink: gear is priced per item, all suffixes pooled|r")
         local k = l.links
         if k then
-            ns.print(("  gear links: %d rows, %d with a suffix number, %d with a suffix name, %d still without a link (%d of them left out: their item has several versions)")
+            out(("  gear links: %d rows, %d with a suffix number, %d with a suffix name, %d still without a link (%d of them left out: their item has several versions)")
                 :format(k.gear, k.number, k.name, k.none, k.dropped or 0))
             for _, x in ipairs(k.samples) do
-                ns.print("    " .. x:gsub("|", "||"))
+                out("    " .. x:gsub("|", "||"))
             end
         end
     end
     local B_ = ns.Browse
-    ns.print(("gear rounds: greens from level %d up in the fast rounds%s%s"):format(B_.level,
+    out(("gear rounds: greens from level %d up in the fast rounds%s%s"):format(B_.level,
         ns.db.settings.greenLevel > 0 and " (fixed by greenLevel)" or " (tuned to ~10 s, never above 41)",
         B_.levelsIgnored and (", |cffff8040level filter ignored: " .. B_.levelsIgnored .. "|r") or ""))
     for _, kind in ipairs({ "rare", "greenHigh", "greenLow", "greens", "goods", "vendor", "all" }) do
         local b = ns.Browse.lastBy[kind]
         if b then
-            ns.print(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(
+            out(("last %s round: %d rows (%d items) in %.1fs, %d pages, %d to check"):format(
                 kind, b.items, b.ids, b.secs, b.pages, b.found))
-            ns.print(("  where the time went: %.1fs waiting to send pages (%.1fs of it the game's throttle), %.1fs waiting for answers, %.1fs reading")
+            out(("  where the time went: %.1fs waiting to send pages (%.1fs of it the game's throttle), %.1fs waiting for answers, %.1fs reading")
                 :format(b.queueWait, b.throttleWait or 0, b.answerWait, math.max(0, b.secs - b.queueWait - b.answerWait)))
         end
     end
     if ns.Browse.rounds then
-        ns.print(("browse rounds done: %d%s"):format(ns.Browse.rounds, ns.db.settings.browseFilters ~= 1
+        out(("browse rounds done: %d%s"):format(ns.Browse.rounds, ns.db.settings.browseFilters ~= 1
             and " (filters off)" or ns.Browse.ignored and (" (filters ignored by the server: " .. ns.Browse.ignored .. ")")
             or ""))
     end
@@ -255,33 +257,33 @@ local function status()
     end
     if #nd > 0 then
         table.sort(nd)
-        ns.print("checked, not a deal: " .. table.concat(nd, ", "))
+        out("checked, not a deal: " .. table.concat(nd, ", "))
     end
     local pb = {}
     for fn, n in pairs(A.pausedBy or {}) do
         pb[#pb + 1] = fn .. " " .. n
     end
     if #pb > 0 then
-        ns.print("paused by other callers: " .. table.concat(pb, ", "))
+        out("paused by other callers: " .. table.concat(pb, ", "))
     end
     local x = ns.Browse.lastStop
     if x then
-        ns.print(("browse rounds stopped early: %d; last after %d items, %.0fs: %s"):format(ns.Browse.stopped or 0,
+        out(("browse rounds stopped early: %d; last after %d items, %.0fs: %s"):format(ns.Browse.stopped or 0,
             x.items, x.secs, x.why))
     end
-    ns.print("disenchant values: " .. (ns.db.settings.disenchant ~= 1 and "off"
+    out("disenchant values: " .. (ns.db.settings.disenchant ~= 1 and "off"
         or (ns.Value.api() and "on (SkillRoute)" or "off: disenchant deals need SkillRoute 0.38.11 or later")))
     local named = 0
     for _ in pairs(ns.db.suffixNames) do
         named = named + 1
     end
-    ns.print(("browse suffixes: %d known by name (%d learned this session); browse rows: %d versions priced, %d not known yet")
+    out(("browse suffixes: %d known by name (%d learned this session); browse rows: %d versions priced, %d not known yet")
         :format(named, A.suffixes.learned, ns.Browse.suffixKnown or 0, ns.Browse.suffixUnknown or 0))
     local st = A.stats
-    ns.print(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
+    out(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
         :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts,
             ns.Deals.lastCheckMs and ("%.0f ms"):format(ns.Deals.lastCheckMs) or "-"))
-    ns.print(("bought %d for %s; last purchase answered in %s"):format(B.stats.bought, ns.money(B.stats.spent),
+    out(("bought %d for %s; last purchase answered in %s"):format(B.stats.bought, ns.money(B.stats.spent),
         B.stats.lastMs and ("%.0f ms"):format(B.stats.lastMs) or "-"))
 end
 
@@ -352,6 +354,20 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         end
         ns.print("filter test: sending two browse queries (Uncommon and above; weapons and armour)...")
         ns.Browse.filterTest(ns.print)
+    elseif cmd == "report" then
+        -- Everything /snipe status and /snipe census print, in one window (one screenshot, or
+        -- Ctrl+A, Ctrl+C to copy it as text).
+        local lines = {}
+        local function add(m)
+            lines[#lines + 1] = tostring(m)
+        end
+        local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+        local ok, ver = pcall(meta, "ForeverSniper", "Version")
+        add("Forever Sniper " .. (ok and ver or "?") .. " report, " .. date("%Y-%m-%d %H:%M"))
+        status(add)
+        add("")
+        ns.Browse.censusReport(add)
+        ns.UI.report(lines)
     elseif cmd == "census" then
         ns.Browse.censusReport(ns.print)
     elseif cmd == "reset" then
@@ -363,6 +379,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | filtertest | census | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | filtertest | census | report | set [name value] | reset yes]")
     end
 end

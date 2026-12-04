@@ -154,6 +154,45 @@ function U.refresh()
     statusText:SetText(lastStatus)
 end
 
+-- The report window: all status lines in small, selectable text.
+local reportFrame, reportBox
+function U.report(lines)
+    -- Colour codes are dropped so copied text reads cleanly; "||" (an escaped bar) stays one bar.
+    local text = table.concat(lines, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    U.reportText = text
+    if not reportFrame then
+        reportFrame = CreateFrame("Frame", "ForeverSniperReport", UIParent, "BasicFrameTemplateWithInset")
+        reportFrame:SetSize(760, 600)
+        reportFrame:SetPoint("CENTER")
+        reportFrame:SetFrameStrata("DIALOG")
+        reportFrame:SetMovable(true)
+        reportFrame:EnableMouse(true)
+        reportFrame:RegisterForDrag("LeftButton")
+        reportFrame:SetScript("OnDragStart", reportFrame.StartMoving)
+        reportFrame:SetScript("OnDragStop", reportFrame.StopMovingOrSizing)
+        reportFrame:SetClampedToScreen(true)
+        tinsert(UISpecialFrames, "ForeverSniperReport")
+        local title = reportFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        title:SetPoint("TOP", 0, -5)
+        title:SetText("Forever Sniper report  (Ctrl+A, Ctrl+C to copy)")
+        local scroll = CreateFrame("ScrollFrame", nil, reportFrame, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", 10, -28)
+        scroll:SetPoint("BOTTOMRIGHT", -30, 10)
+        reportBox = CreateFrame("EditBox", nil, scroll)
+        reportBox:SetMultiLine(true)
+        reportBox:SetAutoFocus(false)
+        reportBox:SetFontObject(GameFontHighlightSmall)
+        reportBox:SetWidth(715)
+        reportBox:SetScript("OnEscapePressed", function()
+            reportFrame:Hide()
+        end)
+        scroll:SetScrollChild(reportBox)
+    end
+    reportBox:SetText(text)
+    reportBox:SetCursorPosition(0)
+    reportFrame:Show()
+end
+
 function U.alert(d)
     if ns.db.settings.sound == 1 then
         PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
