@@ -116,7 +116,7 @@ handlers.AUCTION_HOUSE_CLOSED = function()
     ns.Buy.onClose()
     ns.Scan.onClose()
     ns.Browse.onClose()
-    ns.UI.refresh()
+    ns.UI.show(false) -- the window goes with the AH; it opens again with it
 end
 
 handlers.REPLICATE_ITEM_LIST_UPDATE = function()

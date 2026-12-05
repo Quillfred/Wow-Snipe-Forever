@@ -208,6 +208,11 @@ local function frameStub()
     local f = { events = {}, scripts = {} }
     function f:RegisterEvent(e) self.events[e] = true end
     function f:SetScript(k, fn) self.scripts[k] = fn end
+    f.shown = true -- WoW frames start shown
+    function f:Show() self.shown = true end
+    function f:Hide() self.shown = false end
+    function f:SetShown(on) self.shown = on and true or false end
+    function f:IsShown() return self.shown end
     setmetatable(f, { __index = function()
         return function() return f end
     end })
@@ -651,8 +656,11 @@ do -- sale speed from the two scans 921 s apart
 end
 
 -- Test buy: buys one, capped.
+check(ns.UI.isShown(), "window open with the AH")
 fire("AUCTION_HOUSE_CLOSED")
+check(not ns.UI.isShown(), "window closes when the AH closes")
 fire("AUCTION_HOUSE_SHOW")
+check(ns.UI.isShown(), "window opens again with the AH")
 ns.setRunning(false)
 searchResults[COMMODITY] = { commodity = { { 4000, 3 } } }
 SlashCmdList.FOREVERSNIPER("test |cffffffff|Hitem:" .. COMMODITY .. "::::::::40:::::|h[Thorium Bar]|h|r")

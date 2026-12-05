@@ -5,14 +5,14 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.20.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.21.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
 
 ## Use
 
-- Open the auction house: the window opens. Press **Start**.
+- Open the auction house: the window opens (and closes with it, 0.2.21). Press **Start**.
 - About every 15 minutes it does a full scan, checks the cheap listings it found with a real
   search, and plays a sound for each new deal.
 - Press **Buy next** (key or button):

@@ -87,6 +87,10 @@ function U.show(on)
     U.refresh()
 end
 
+function U.isShown()
+    return frame and frame:IsShown() or false
+end
+
 function U.toggle()
     U.show(not (frame and frame:IsShown()))
 end
