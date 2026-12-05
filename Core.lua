@@ -201,7 +201,7 @@ handlers.AUCTION_HOUSE_SHOW_ERROR = function(err)
     ns.Buy.onError(err)
 end
 local function blocked(addon, fn)
-    if addon == addonName then
+    if addon == addonName and not ns.Buy.onBlocked(fn) then
         ns.print("|cffff4040the game blocked " .. tostring(fn) .. " from this addon.|r Buying by key press does not work on this client: tell the developer.")
     end
 end

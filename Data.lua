@@ -27,6 +27,8 @@ D.SETTINGS = {
     dePct = { 0.85, 0.05, 0.99 }, -- buy for disenchanting at most at this share of its value
     disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
     deMinProfit = { 2000, 0, P.MAX_PRICE }, -- copper per disenchant deal (20s)
+    deSellDays = { 2, 0.5, 30 }, -- buy for disenchanting at most what the material's sales take in this many days
+    onePress = { 1, 0, 1 }, -- 1: a commodity is confirmed when its quote arrives, if still a deal (0: press again)
     deMinScans = { 8, 1, 64 }, -- scans of a material (today and yesterday) before its early price is used
     minSales = { 1, 0, 1000 }, -- market deals only for items selling at least this many a day
     sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
@@ -140,6 +142,23 @@ function D.load(raw, day)
                     r.snap[id] = nil
                 end
             end
+            -- purchases for disenchanting, per material: { { time, units it will yield }, ... }
+            if type(r.deBuys) ~= "table" then
+                r.deBuys = {}
+            end
+            for mat, list in pairs(r.deBuys) do
+                local ok = type(mat) == "number" and type(list) == "table"
+                if ok then
+                    for _, b in ipairs(list) do
+                        if type(b) ~= "table" or not P.finite(b[1]) or not P.finite(b[2]) or b[2] < 0 then
+                            ok = false
+                        end
+                    end
+                end
+                if not ok then
+                    r.deBuys[mat] = nil
+                end
+            end
             if type(r.peak) ~= "table" or not P.finite(r.peak.total) or not P.finite(r.peak.at) then
                 r.peak = nil
             end
@@ -155,7 +174,7 @@ end
 function D.realm(db, key)
     local r = db.realms[key]
     if not r then
-        r = { items = {}, snap = {} }
+        r = { items = {}, snap = {}, deBuys = {} }
         db.realms[key] = r
     end
     return r

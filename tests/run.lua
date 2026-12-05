@@ -168,6 +168,18 @@ do -- disenchant value: chance x average count x material price; unpriced outcom
     prices[2] = nil
     check(P.deValue(loot, function(i) return prices[i] end) == nil, "disenchant value needs 90% priced")
     check(P.deValue(nil, function() end) == nil, "no loot, no value")
+    -- the main material: most value; units per item over all its outcomes
+    local loot2 = { { 1, 0.75, 1, 2 }, { 2, 0.2, 1, 2 }, { 1, 0.05, 3, 3 } }
+    local mat, per = P.deMain(loot2, function(i) return ({ [1] = 100, [2] = 300 })[i] end)
+    check(mat == 1 and math.abs(per - (0.75 * 1.5 + 0.05 * 3)) < 1e-9, "disenchant main material and units per item")
+    mat = P.deMain(loot2, function(i) return ({ [1] = 100, [2] = 5000 })[i] end)
+    check(mat == 2, "main material follows value, not count")
+    check(P.deMain(loot2, function() end) == nil, "no priced material, no main")
+    -- room: sales in the days, less recent buys, in items
+    local room, full = P.deRoom(10, 2, 6, 2)
+    check(room == 7 and full == 10, "disenchant room: (10/day x 2 days - 6) / 2 per item")
+    check(P.deRoom(nil, 2, 0, 2) == nil, "no sale speed: no cap")
+    check(P.deRoom(1, 2, 6, 2) < 1, "room used up")
     local s3 = setmetatable({ dePct = 0.85 }, { __index = S })
     local l, r, w = P.buyLimit(nil, 100, s3, 10000)
     check(l == 8500 and r == "disenchant" and w == 10000, "disenchant deal limit")
@@ -528,6 +540,8 @@ check(ns.Deals.list[1].id == COMMODITY and #ns.Deals.list == 2, "bought gear re-
 check(ns.Deals.missedCount == 0, "our own purchase is not a missed deal")
 
 -- Commodity: quote, then confirm; a quote that rose too much is cancelled.
+-- (Two presses: onePress 0. One-press is tested after the buy test.)
+ns.db.settings.onePress = 0
 press()
 check(#callsNamed("StartCommoditiesPurchase") == 1, "quote asked")
 press()
@@ -683,6 +697,47 @@ fire("COMMODITY_PRICE_UPDATED", 4500, 4500)
 press()
 check(#callsNamed("ConfirmCommoditiesPurchase") == confirms + 1, "test quote at the seen price confirmed")
 fire("COMMODITY_PURCHASE_SUCCEEDED")
+
+-- One press (the default): the quote is confirmed when it arrives, if it passes the same checks.
+do
+    ns.db.settings.onePress = 1
+    local function newTest()
+        searchResults[COMMODITY] = { commodity = { { 4500, 3 } } }
+        SlashCmdList.FOREVERSNIPER("test " .. COMMODITY)
+        tick(5)
+        press()
+    end
+    local bought0, c0 = ns.Buy.stats.bought, #callsNamed("ConfirmCommoditiesPurchase")
+    newTest()
+    check(#callsNamed("ConfirmCommoditiesPurchase") == c0, "one press: nothing confirmed before the quote")
+    fire("COMMODITY_PRICE_UPDATED", 4500, 4500)
+    local cf = callsNamed("ConfirmCommoditiesPurchase")
+    check(#cf == c0 + 1 and cf[#cf].args[1] == COMMODITY and cf[#cf].args[2] == 1,
+        "one press: good quote confirmed when it arrives")
+    fire("COMMODITY_PURCHASE_SUCCEEDED")
+    check(ns.Buy.stats.bought == bought0 + 1, "one press: purchase recorded")
+    -- a risen quote is cancelled, not confirmed
+    local cancels = #callsNamed("CancelCommoditiesPurchase")
+    newTest()
+    fire("COMMODITY_PRICE_UPDATED", 5000, 5000)
+    check(#callsNamed("ConfirmCommoditiesPurchase") == c0 + 1 and #callsNamed("CancelCommoditiesPurchase") == cancels + 1,
+        "one press: risen quote cancelled")
+    -- the game blocks the confirm outside a key press: the quote waits for the next press, two presses from now on
+    tick(10)
+    newTest()
+    fire("COMMODITY_PRICE_UPDATED", 4500, 4500)
+    check(#callsNamed("ConfirmCommoditiesPurchase") == c0 + 2, "one press: confirm sent")
+    _G.lastChat = nil
+    fire("ADDON_ACTION_BLOCKED", "ForeverSniper", "C_AuctionHouse.ConfirmCommoditiesPurchase()")
+    check(ns.db.settings.onePress == 0 and not tostring(_G.lastChat):find("does not work"),
+        "blocked confirm: one-press off, no 'buying does not work' alarm")
+    press()
+    cf = callsNamed("ConfirmCommoditiesPurchase")
+    check(#cf == c0 + 3 and cf[#cf].inPress, "blocked confirm: the next press confirms the same quote")
+    fire("COMMODITY_PURCHASE_SUCCEEDED")
+    check(ns.Buy.stats.bought == bought0 + 2, "blocked confirm: bought on the second press")
+    ns.db.settings.onePress = 1
+end
 
 -- Test by name (an item the game has loaded): finds the id.
 _G.GetItemInfo = (function(orig)
@@ -936,6 +991,44 @@ do
     check(vd and vd.reason == "vendor" and vd.profit == 5000, "a 50s vendor flip is offered")
     check(ns.Deals.evaluate(VENDOR, "item", { { u = 9500, c = 1, auctionID = 1 } }, { vendor = 10000 },
         ns.db.settings, 1e9) == nil, "a 5s vendor flip is not")
+    -- disenchant cap: the main material's room; used up, the next best value (here none) takes over
+    local realRoom = ns.Value.deRoom
+    local deVal = { vendor = 0, de = 100000, deMat = 1, dePer = 2, day = today }
+    ns.Value.deRoom = function() return 2, 5 end
+    local dd = ns.Deals.evaluate(GEAR, "item", { { u = 50000, c = 1, auctionID = 1 } }, deVal, ns.db.settings, 1e9)
+    check(dd and dd.reason == "disenchant" and dd.room == 2 and dd.full == 5, "disenchant deal shows its room")
+    ns.Value.deRoom = function() return 0, 5 end
+    check(ns.Deals.evaluate(GEAR, "item", { { u = 50000, c = 1, auctionID = 1 } }, deVal, ns.db.settings, 1e9) == nil,
+        "room used up: no disenchant deal")
+    deVal.vendor = 60000
+    dd = ns.Deals.evaluate(GEAR, "item", { { u = 50000, c = 1, auctionID = 1 } }, deVal, ns.db.settings, 1e9)
+    check(dd and dd.reason == "vendor", "room used up: the vendor price still counts")
+    deVal.vendor = 0
+    ns.Value.deRoom = function() return nil end
+    dd = ns.Deals.evaluate(GEAR, "item", { { u = 50000, c = 1, auctionID = 1 } }, deVal, ns.db.settings, 1e9)
+    check(dd and dd.reason == "disenchant" and dd.room == nil, "material sale speed unknown: no cap")
+    ns.Value.deRoom = realRoom
+    -- the real room: material sales from saved data, recent disenchant buys saved per realm
+    local MAT = 55555
+    ns.realm.items[MAT] = { [today] = { p = { 1000 }, s = { 0.1 }, sold = 10, secs = 86400 } }
+    local r1, f1 = ns.Value.deRoom(MAT, 2, today)
+    ns.Value.noteDE(MAT, 2, 3)
+    local r2 = ns.Value.deRoom(MAT, 2, today)
+    check(r1 == 10 and f1 == 10 and r2 == 7, "room from the material's sales, less recent disenchant buys")
+    ns.realm.deBuys[MAT][1][1] = wall - 3 * 86400 -- older than deSellDays: no longer counted
+    check(ns.Value.deRoom(MAT, 2, today) == 10, "old disenchant buys stop counting")
+    local db2 = ns.Data.load({ version = ns.Data.VERSION, realms = { R = { items = {}, deBuys = {
+        [MAT] = { { wall, 2 } }, [7] = { { "x", 1 } }, junk = {} } } } }, today)
+    check(db2.realms.R.deBuys[MAT] and db2.realms.R.deBuys[7] == nil and db2.realms.R.deBuys.junk == nil,
+        "saved disenchant buys checked on load")
+    -- a material's price: the 14-day value, or its newest day when that is lower (a falling market)
+    local MAT2, MAT3 = 55556, 55557
+    local function d(v) return { p = { v }, s = { 0.1 } } end
+    ns.realm.items[MAT2] = { [today - 2] = d(1000), [today - 1] = d(1000), [today] = d(500) }
+    ns.realm.items[MAT3] = { [today - 2] = d(1000), [today - 1] = d(1000), [today] = d(1200) }
+    check(ns.Value.matPrice(MAT2, today) == 475, "falling material priced by its newest day (500 less the cut)")
+    check(ns.Value.matPrice(MAT3, today) == 950, "rising material keeps the 14-day value (1000 less the cut)")
+    ns.realm.items[MAT], ns.realm.deBuys[MAT], ns.realm.items[MAT2], ns.realm.items[MAT3] = nil, nil, nil, nil
     ns.Deals.clear()
 end
 

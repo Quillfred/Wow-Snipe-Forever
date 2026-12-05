@@ -116,19 +116,37 @@ local function remove(id)
 end
 L.remove = remove
 
--- The buy limit for one valuation: limit, reason, worth, and the most to buy (a resale buys at
--- most what sells in sellDays; vendor and disenchant deals have no cap).
+-- The buy limit for one valuation: limit, reason, worth, the most to buy, and for disenchanting
+-- the room left and the full room. A resale buys at most what sells in sellDays; a disenchant buy
+-- at most what its main material's sales take in deSellDays, less recent disenchant buys
+-- (no cap while the material's sale speed is unknown); vendor deals have no cap. A value whose
+-- cap is used up gives way to the next best one.
 local function judge(v, s)
-    local limit, reason, worth = P.buyLimit(v.market, v.vendor, s, v.de)
-    local cap = math.huge
-    if reason == "market" then
-        cap = P.speedCap(v.rate, s.sellDays)
-        if cap < 1 then
-            limit, reason, worth = P.buyLimit(nil, v.vendor, s, v.de)
-            cap = math.huge
+    local market, de = v.market, v.de
+    while true do
+        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de)
+        if reason == "market" then
+            local cap = P.speedCap(v.rate, s.sellDays)
+            if cap >= 1 then
+                return limit, reason, worth, cap
+            end
+            market = nil
+        elseif reason == "disenchant" then
+            local room, full
+            if v.deMat then
+                room, full = ns.Value.deRoom(v.deMat, v.dePer, v.day)
+            end
+            if not room then
+                return limit, reason, worth, math.huge
+            end
+            if room >= 1 then
+                return limit, reason, worth, room, room, full
+            end
+            de = nil
+        else
+            return limit, reason, worth, math.huge
         end
     end
-    return limit, reason, worth, cap
 end
 
 -- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
@@ -152,7 +170,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             profit = 0, reason = "test", test = true }
     end
     if kind == "commodity" then
-        local limit, reason, worth, cap = judge(val, s)
+        local limit, reason, worth, cap, room, full = judge(val, s)
         if not limit then
             return nil, "no value"
         end
@@ -165,7 +183,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
-            profit = profit, reason = reason, market = val.market, rate = val.rate }
+            profit = profit, reason = reason, market = val.market, rate = val.rate,
+            deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full }
     end
     -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
     -- Each row is judged by its own version (valOf: its random suffix), else by val.
@@ -179,14 +198,15 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         if valOf then
             v, key = valOf(r)
         end
-        local limit, reason, worth, cap = judge(v, s)
+        local limit, reason, worth, cap, room, full = judge(v, s)
         valued = valued or limit ~= nil
         if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money
             and worth - r.u >= P.minProfit(reason, s)
             and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
             perKey[key] = (perKey[key] or 0) + 1
             auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
-                market = v.market, rate = v.rate }
+                market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil, dePer = v.dePer,
+                room = room, full = full }
         end
     end
     if not valued then
@@ -198,7 +218,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     -- Shown for the next press (one auction).
     local a = auctions[1]
     return { id = id, kind = kind, auctions = auctions, unit = a.u, worth = a.worth, profit = a.worth - a.u,
-        reason = a.reason, market = a.market, rate = a.rate }
+        reason = a.reason, market = a.market, rate = a.rate, room = a.room, full = a.full }
 end
 
 local function itemInfo(id)

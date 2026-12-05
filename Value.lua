@@ -7,12 +7,13 @@ local V = {}
 ns.Value = V
 
 local deCache = {} -- item id -> disenchant value or false; cleared after each full scan
+local deMainCache = {} -- item id -> { material, units per item } of its most valuable material
 
 local versionIndex -- item id -> its version price keys ("id:of the X"), built once per full scan
 local cheapest = {} -- item id -> the valuation of its cheapest trusted version, or false
 
 function V.clear()
-    deCache, versionIndex, cheapest = {}, nil, {}
+    deCache, deMainCache, versionIndex, cheapest = {}, {}, nil, {}
 end
 
 -- SkillRoute's read-only interface (SkillRouteAPI, version 1), when it is loaded.
@@ -29,6 +30,14 @@ local function matPrice(id, day)
     local s = ns.db.settings
     local m = D.market(ns.realm, id, day)
     local v = (P.marketProblem(m, day, s) == nil) and m.value or nil
+    if v then
+        -- a falling material: its newest day's median, not the 14-day value that lags behind
+        local newest = ns.realm.items[id][m.lastDay]
+        local latest = newest and P.median(newest.p)
+        if latest and latest < v then
+            v = latest
+        end
+    end
     if not v then
         v = P.earlyPrice(m, day, s)
         local A = v and api()
@@ -42,6 +51,8 @@ local function matPrice(id, day)
     end
     return v and math.floor(v * (1 - P.AH_CUT)) or nil
 end
+
+V.matPrice = matPrice
 
 -- SkillRoute's loot list, only if every entry is { item id, chance 0-1, min, max } with
 -- 1 <= min <= max <= 20 and chances summing to at most 1.
@@ -92,11 +103,59 @@ function V.de(id, day)
         deCache[id] = false -- an answer we can't trust: no disenchant value, never a guess
         return nil
     end
-    local v = P.deValue(loot, function(mat)
+    local function price(mat)
         return matPrice(mat, day)
-    end)
+    end
+    local v = P.deValue(loot, price)
     deCache[id] = v or false
+    if v then
+        local mat, per = P.deMain(loot, price)
+        deMainCache[id] = mat and { mat, per } or nil
+    end
     return v
+end
+
+-- The material most of an item's disenchant value comes from, and its units per item.
+function V.deMain(id)
+    local c = deMainCache[id]
+    if c then
+        return c[1], c[2]
+    end
+end
+
+V.DE_KEEP = 30 * 86400 -- disenchant purchases are kept this long at most (deSellDays is at most 30)
+
+-- Units of a material that recent disenchant purchases will yield (within deSellDays).
+local function deRecent(mat)
+    local list = ns.realm.deBuys[mat]
+    local since, n = time() - ns.db.settings.deSellDays * 86400, 0
+    for _, b in ipairs(list or {}) do
+        if b[1] >= since then
+            n = n + b[2]
+        end
+    end
+    return n
+end
+
+-- How many more items to buy for disenchanting into `mat`: the material's sales in deSellDays,
+-- less what recent disenchant purchases yield. Returns room, full room; nil without a sale speed.
+function V.deRoom(mat, per, day)
+    local m = D.market(ns.realm, mat, day)
+    return P.deRoom(m and m.rate, ns.db.settings.deSellDays, deRecent(mat), per)
+end
+
+-- A purchase for disenchanting: n items of `per` units of `mat` each.
+function V.noteDE(mat, per, n)
+    if not (mat and P.finite(per)) then
+        return
+    end
+    local list = ns.realm.deBuys[mat] or {}
+    ns.realm.deBuys[mat] = list
+    local now = time()
+    while list[1] and list[1][1] < now - V.DE_KEEP do
+        table.remove(list, 1)
+    end
+    list[#list + 1] = { now, per * (n or 1) }
 end
 
 local gearCache = {}
@@ -290,7 +349,13 @@ function V.of(id, day, pk)
     if P.marketProblem(m, day, s) == nil and m.rate and m.rate >= s.minSales then
         market = m.value
     end
-    return { market = market, m = m, rate = m and m.rate, vendor = ns.vendorPrice(id) or 0, de = V.de(id, day) }
+    local de = V.de(id, day)
+    local deMat, dePer
+    if de then
+        deMat, dePer = V.deMain(id)
+    end
+    return { market = market, m = m, rate = m and m.rate, vendor = ns.vendorPrice(id) or 0, de = de,
+        deMat = deMat, dePer = dePer, day = day }
 end
 
 -- The buy limit for an item from its valuation: limit, reason, worth.

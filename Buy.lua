@@ -1,6 +1,8 @@
--- Buy next: every purchase step runs inside the player's key press or click.
+-- Buy next: every purchase starts with the player's key press or click.
 -- Gear: one press buys one auction (PlaceBid at the checked buyout).
--- Commodities: one press asks for a quote, the next confirms it if it is still a deal.
+-- Commodities: one press asks for a quote. With onePress (default) the quote is confirmed when it
+-- arrives, if it is still a deal; otherwise (or when the game wants a key press for it) the next
+-- press confirms it.
 local _, ns = ...
 local P = ns.Pricing
 local B = {}
@@ -59,7 +61,7 @@ local function quoteCheck(q, s)
         end
         return true
     end
-    return P.quoteOk(q.seenTotal, q.total, q.worth, q.qty, s)
+    return P.quoteOk(q.seenTotal, q.total, q.worth, q.qty, s, q.reason)
 end
 
 local function send(name, ...)
@@ -68,6 +70,43 @@ local function send(name, ...)
         say("the game refused " .. name .. ": " .. tostring(err))
     end
     return ok
+end
+
+-- Confirm a quote that passed its checks (in a press, or when it arrives with onePress).
+local function confirm(q, name)
+    quote = nil
+    if send("ConfirmCommoditiesPurchase", q.id, q.qty) then
+        pending = { kind = "commodity", id = q.id, qty = q.qty, total = q.total, at = gt(), reason = q.reason,
+            deMat = q.deMat, dePer = q.dePer, quote = q, auto = q.auto }
+        say(("buying %d x %s for %s"):format(q.qty, name, ns.money(q.total)))
+    elseif q.auto then
+        B.needPress(q)
+    end
+end
+
+-- The quote's checks: deal still on top, price, profit, gold. Cancels and drops it when it fails.
+local function settle(q, s)
+    local d = ns.Deals.top()
+    if gt() - q.at > B.QUOTE_LIFE + 5 or not d or d.id ~= q.id then
+        cancelQuote("quote dropped; press again")
+        return nil
+    end
+    local ok, why = quoteCheck(q, s)
+    if not ok or q.total > GetMoney() then
+        cancelQuote("not bought: " .. (ok and "not enough gold" or why))
+        ns.Deals.done(q.id)
+        return nil
+    end
+    return d
+end
+
+-- The game wanted a key press for the confirm: keep the quote for the next press, and press
+-- twice from now on.
+function B.needPress(q)
+    q.auto = false
+    quote, pending = q, nil
+    ns.db.settings.onePress = 0
+    say("the game wants a key press to confirm: press again to buy. One-press is now off (/snipe set onePress 1 to try again)")
 end
 
 function B.press()
@@ -88,16 +127,8 @@ function B.press()
         if not q.total then
             return say("waiting for the price quote")
         end
-        local ok, why = quoteCheck(q, s)
-        if not ok or q.total > GetMoney() then
-            cancelQuote("not bought: " .. (ok and "not enough gold" or why))
-            ns.Deals.done(q.id)
-            return
-        end
-        quote = nil
-        if send("ConfirmCommoditiesPurchase", q.id, q.qty) then
-            pending = { kind = "commodity", id = q.id, qty = q.qty, total = q.total, at = gt() }
-            say(("buying %d x %s for %s"):format(q.qty, d.name, ns.money(q.total)))
+        if settle(q, s) then
+            confirm(q, d.name)
         end
         return
     end
@@ -114,8 +145,10 @@ function B.press()
             return say("not enough gold for " .. d.name)
         end
         if send("StartCommoditiesPurchase", d.id, d.qty) then
-            quote = { id = d.id, qty = d.qty, seenTotal = d.total, worth = d.worth, test = d.test, at = gt() }
-            say(("price quote asked for %d x %s; press again to confirm"):format(d.qty, d.name))
+            quote = { id = d.id, qty = d.qty, seenTotal = d.total, worth = d.worth, test = d.test, at = gt(),
+                reason = d.reason, deMat = d.deMat, dePer = d.dePer, auto = s.onePress == 1 }
+            say(("price quote asked for %d x %s; %s"):format(d.qty, d.name,
+                quote.auto and "buying when it arrives, if still a deal" or "press again to confirm"))
         end
         return
     end
@@ -125,7 +158,8 @@ function B.press()
     end
     if send("PlaceBid", a.auctionID, a.u) then
         ns.Deals.ownBuy(a.auctionID)
-        pending = { kind = "item", id = d.id, auctionID = a.auctionID, total = a.u, at = gt() }
+        pending = { kind = "item", id = d.id, auctionID = a.auctionID, total = a.u, at = gt(), reason = a.reason,
+            deMat = a.deMat, dePer = a.dePer }
         say("buying " .. d.name .. " for " .. ns.money(a.u))
     end
 end
@@ -134,6 +168,14 @@ end
 function B.onQuote(unit, total)
     if quote and not quote.total then
         quote.unit, quote.total, quote.at = unit, total, gt()
+        if quote.auto then
+            local q = quote
+            local d = settle(q, ns.db.settings)
+            if d then
+                confirm(q, d.name)
+            end
+            return
+        end
         local ok, why = quoteCheck(quote, ns.db.settings)
         say(("quote: %s for %d (seen %s); %s"):format(ns.money(total), quote.qty, ns.money(quote.seenTotal),
             ok and "press again to buy" or ("will not buy: " .. why)))
@@ -156,6 +198,9 @@ local function bought()
     B.stats.spent = B.stats.spent + p.total
     B.stats.lastMs = (gt() - p.at) * 1000
     ns.print(("bought for %s (server answered in %.0f ms)"):format(ns.money(p.total), B.stats.lastMs))
+    if p.reason == "disenchant" then
+        ns.Value.noteDE(p.deMat, p.dePer, p.qty or 1)
+    end
     return p
 end
 
@@ -187,6 +232,16 @@ function B.onError(err)
         say("purchase failed (" .. tostring(err) .. ")")
         ns.Deals.done(id)
     end
+end
+
+-- The game blocked one of our calls (ADDON_ACTION_BLOCKED / FORBIDDEN). Returns true when it
+-- was a one-press confirm, now waiting for a key press instead.
+function B.onBlocked(fn)
+    if pending and pending.auto and tostring(fn):find("ConfirmCommoditiesPurchase", 1, true) then
+        B.needPress(pending.quote)
+        return true
+    end
+    return false
 end
 
 function B.onClose()

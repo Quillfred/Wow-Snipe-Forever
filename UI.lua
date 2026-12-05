@@ -110,6 +110,9 @@ local function line(d)
     local what = d.kind == "commodity" and (d.qty .. " x ") or ""
     local fresh = ns.Deals.age(d) <= ns.db.settings.recheckAge and "" or " |cff888888(old)|r"
     local speed = d.rate and ("  %.1f/day"):format(d.rate) or ""
+    if d.reason == "disenchant" and d.room then
+        speed = ("  %d/%d"):format(d.room, d.full) -- items still worth disenchanting / the material's sales allow
+    end
     return ("%s|cffffffff%s|r  %s  mkt %s  |cff40ff40+%s|r  %s%s%s"):format(what, d.name or ("item " .. d.id),
         ns.money(d.unit), market, ns.money(d.profit), d.reason, speed, fresh)
 end

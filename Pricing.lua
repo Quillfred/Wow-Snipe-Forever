@@ -336,6 +336,35 @@ function P.deValue(loot, price)
     return floor(value)
 end
 
+-- The material that carries most of a disenchant's value, and how many of it one item yields on
+-- average (every outcome of it added up). nil when no material is priced.
+function P.deMain(loot, price)
+    local per, order = {}, {}
+    for _, r in ipairs(loot or {}) do
+        if not per[r[1]] then
+            order[#order + 1] = r[1]
+        end
+        per[r[1]] = (per[r[1]] or 0) + r[2] * (r[3] + r[4]) / 2
+    end
+    local best, bestV
+    for _, mat in ipairs(order) do
+        local p = price(mat)
+        if p and per[mat] > 0 and (not bestV or per[mat] * p > bestV) then
+            best, bestV = mat, per[mat] * p
+        end
+    end
+    return best, best and per[best]
+end
+
+-- Items still worth disenchanting: what the AH takes of the material in `days` days, less what
+-- recent disenchant purchases will yield, in items of `per` each. nil (no cap) without a sale speed.
+function P.deRoom(rate, days, recent, per)
+    if not (finite(rate) and finite(per) and per > 0) then
+        return nil
+    end
+    return floor((rate * days - (recent or 0)) / per), floor(rate * days / per)
+end
+
 -- Sale speed: units at or below a price, from rows sorted cheapest first.
 function P.unitsAtOrBelow(rows, level)
     local n = 0
@@ -389,14 +418,14 @@ end
 
 -- A commodity quote may be confirmed only when it is close to the listings we saw and the
 -- purchase still clears the minimum profit at the quoted price.
-function P.quoteOk(seenTotal, quotedTotal, worth, qty, s)
+function P.quoteOk(seenTotal, quotedTotal, worth, qty, s, reason)
     if not (finite(quotedTotal) and quotedTotal > 0) then
         return false, "no quote"
     end
     if quotedTotal > seenTotal * (1 + s.quoteTolerance) then
         return false, "price rose"
     end
-    if P.profit(worth, qty, quotedTotal) < s.minProfit then
+    if P.profit(worth, qty, quotedTotal) < P.minProfit(reason, s) then
         return false, "profit too low at quoted price"
     end
     return true

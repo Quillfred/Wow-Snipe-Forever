@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.21.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.22.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -17,14 +17,20 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
   search, and plays a sound for each new deal.
 - Press **Buy next** (key or button):
   - Gear: one press buys one auction at the price shown.
-  - Commodities: the first press asks for a price quote, the second confirms it. It cancels when the
-    quote is more than 5% above what was seen, or when the profit at the quoted price is under the minimum.
+  - Commodities (0.2.22): one press asks for a price quote and buys when it arrives, if it is still a
+    deal. It cancels when the quote is more than 5% above what was seen, or when the profit at the
+    quoted price is under that deal type's minimum. If the game wants a key press for the confirm,
+    the chat says so, your next press buys, and `onePress` turns itself off (two presses from then on).
   - A deal last checked more than 8 seconds ago is checked again first: press once more.
 - For the first 3 days it offers **vendor deals** (cheaper than what a merchant pays) and
   **disenchant deals** while it builds market data. Market resale deals start after that.
   Disenchant deals need each material to have `deMinScans` (8) full-scan prices from today and
   yesterday; until 3 days exist the material is priced cautiously at the lower quartile of those
   scans (or SkillRoute's AH price, if lower).
+
+Disenchant deals (0.2.22): a material is priced at its newest day's median when that is lower than
+its 14-day value, so a falling material isn't overpaid for. Disenchant buys are capped per main
+material (`deSellDays`); the deal line shows the room left and the full room, e.g. `3/8`.
 
 Missed deals (0.2.20): when a deal in the list is checked again and its listings are gone (bought by
 someone else, cancelled or expired; the AH doesn't say which), chat prints `missed: <item> (+profit):
@@ -79,6 +85,8 @@ and how long the last purchase took to be answered.
 | sound | 1 | 0 turns the alert sound off |
 | minSales / sellDays | 1 / 3 | market deals only for items selling this many a day; buy at most what sells in this many days |
 | disenchant / dePct | 1 / 0.85 | value gear by disenchanting (needs SkillRoute); buy at most at this share of that value |
+| deSellDays | 2 | buy for disenchanting at most what the main material's AH sales take in this many days, less what recent disenchant buys will yield (no cap while the material's sale speed is unknown); a disenchant deal shows "room/full" |
+| onePress | 1 | a commodity is confirmed as soon as its quote arrives, if it passes the same checks; 0: press again to confirm |
 | deMinScans | 8 | full-scan prices a material needs (today and yesterday) before its early price is used |
 | browseFilters | 1 | browse rounds use the AH's quality and category filters (0: browse everything) |
 | vendorEvery | 5 | every 5th goods round browses greys and whites instead, for vendor flips only (0: never; full scans still check them) |
