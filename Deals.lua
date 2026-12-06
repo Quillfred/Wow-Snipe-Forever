@@ -361,11 +361,14 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
 end
 
 local function itemInfo(id)
-    local name, _, _, _, _, _, _, _, _, icon, vendor = (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)
+    local name, _, quality, _, _, _, _, _, _, icon, vendor = (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)
     if not name then
         return nil
     end
     ns.db.vendor[id] = vendor or 0
+    if quality == 0 then
+        ns.db.poor[id] = true
+    end
     return { name = name, icon = icon, vendor = vendor or 0 }
 end
 
@@ -449,7 +452,7 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         v, key = valOf(r)
     end
     local lim, reason, worth = ns.Value.judge(v, s)
-    local lim0 = P.buyLimit(v.market, v.vendor, s, v.de)
+    local lim0 = v.poor and P.buyLimit(nil, v.vendor, s, nil) or P.buyLimit(v.market, v.vendor, s, v.de)
     local d = { cheapest = r.u, qty = r.c, limit = lim, worth = worth, reason = reason, rowKey = key,
         minBid = res.minBid }
     local pk = priceKeyOf(id, hint)

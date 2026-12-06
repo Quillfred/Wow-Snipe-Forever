@@ -1861,6 +1861,66 @@ do
     check(ns.Browse.levelsOf("greenLow") == nil, "greenLowFrom 1: no lowest level")
 end
 
+-- Greys (0.2.34): a vendor flip or nothing, wherever they are judged; a browse row whose item
+-- isn't loaded is held and judged again when it loads.
+do
+    local V, Dl = ns.Value, ns.Deals
+    local l, r = V.limit({ market = 1000000, rate = 10, vendor = 5000, de = 800000, poor = true })
+    check(r == "vendor" and l == 4999, "a grey's limit is its vendor price only")
+    local GRY = 13001
+    items[GRY] = { name = "Ancient Trinket", vendor = 5000, classID = 15, quality = 0 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[GRY] = h
+    ns.Data.clearCache(); V.clear(); Dl.clear()
+    check(ns.isPoor(GRY) and ns.db.poor[GRY] == true, "a grey is known from its item data")
+    searchResults[GRY] = { item = { { 300000, 1, 81 } } } -- 30g: a third of its 100g history, 0.5g vendor
+    Dl.check(GRY, true)
+    tick(5)
+    check(not Dl.get(GRY), "a grey with a market history is no resale deal")
+    searchResults[GRY] = { item = { { 2000, 1, 82 } } }
+    Dl.check(GRY, true)
+    tick(5)
+    local d = Dl.get(GRY)
+    check(d and d.reason == "vendor", "a grey under its vendor price is a vendor flip")
+    Dl.clear()
+    ns.realm.items[GRY] = nil
+    -- held while not loaded, judged once it loads
+    local HLD = 13002
+    items[HLD] = { name = "Gilded Relic", vendor = 200000, classID = 15, quality = 0, unloaded = true }
+    searchResults[HLD] = { item = { { 50000, 1, 83 } } }
+    ns.db.vendor[HLD], ns.db.poor[HLD] = nil, nil
+    local realLoad = C_Item.RequestLoadItemDataByID
+    local asked = 0
+    C_Item.RequestLoadItemDataByID = function() asked = asked + 1 end -- the answer comes below
+    browseAll = { { itemKey = { itemID = HLD, itemLevel = 0 }, minPrice = 50000 } }
+    local bf = ns.db.settings.browseFilters
+    ns.db.settings.browseFilters = 0 -- "all" rounds: greys included
+    local hs = ns.Browse.holdStats
+    local held0, found0 = hs.held, hs.found
+    ns.db.lastReplicate = wall
+    ns.setRunning(true)
+    local k = 0
+    repeat tick(1); k = k + 1 until hs.held > held0 or k > 300
+    check(hs.held == held0 + 1 and asked >= 1 and Dl.waiting() == 0, "an unloaded row is held and its item load asked")
+    items[HLD].unloaded = nil
+    fire("ITEM_DATA_LOAD_RESULT", HLD, true)
+    check(hs.found == found0 + 1 and (Dl.waiting() == 1 or Dl.checkingAny() or Dl.get(HLD)),
+        "the held row is judged again once loaded, and becomes a candidate")
+    ns.setRunning(false)
+    C_Item.RequestLoadItemDataByID = realLoad
+    ns.db.settings.browseFilters = bf
+    browseAll = {}
+    Dl.clear()
+    -- a hold whose load never comes expires
+    local e0 = hs.expired
+    ns.Browse.onItemLoaded(999999) -- not held: nothing
+    check(hs.expired == e0, "a load for an item not held changes nothing")
+    local lines = {}
+    ns.status(function(l) lines[#lines + 1] = l end)
+    check(table.concat(lines, "\n"):find("browse rows held until their item loaded"), "report: held rows")
+end
+
 -- Per cycle: requests by purpose, time idle and waiting, and how often each kind of round starts.
 do
     local B = ns.Browse

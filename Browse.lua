@@ -66,6 +66,7 @@ local nextId = 0
 local turn, goodsTurn, bigTurn = 0, 0, 0 -- rounds started, for the cycle
 local midDue = false -- a greenMid round is owed (its turn fell on a greenLow round)
 local recent = {} -- item id -> { price, at } of the last candidate made from a round
+
 B.last = nil -- the last full round: { kind, secs, items, ids, pages, found, queueWait, answerWait, at }
 B.lastBy = {} -- kind -> the same, per kind
 B.ignored = nil -- why the server was found to ignore the filters (rounds then go unfiltered)
@@ -75,6 +76,60 @@ B.bands = nil -- /snipe census levels: { queue = { band, ... }, results = { [i] 
 
 local function gt()
     return GetTime()
+end
+
+-- A browse row is a candidate when its value (V.limit, as the deal check judges) leaves the
+-- minimum profit at its price; vendor rounds take vendor flips only. Returns true when taken.
+local function judgeRow(id, key, pk, price, kindName, day)
+    local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
+    local limit, reason, worth, cap = V.limit(val)
+    if (reason == "vendor" or not B.KINDS[kindName].vendorOnly) and V.mayPay(id, price, limit, reason, worth, cap) then
+        local last = recent[id]
+        if not last or last.price ~= price or time() - last.at > B.RECHECK then
+            recent[id] = { price = price, at = time() }
+            ns.Deals.candidate(id, key, price, worth - price, kindName) -- just this row's key
+            return true
+        end
+    end
+    return false
+end
+
+-- Rows whose item was not loaded (no vendor price yet): held for HOLD_SECS and judged again when
+-- the game's item data arrives, so a valuable grey is not passed over the first time it is seen.
+-- At most HOLD_MAX at a time (each is an item load).
+B.HOLD_SECS = 30
+B.HOLD_KINDS = { vendor = true, goods = true, all = true } -- rounds with greys and whites (vendor flips)
+B.HOLD_MAX = 500
+B.holdCount = 0
+B.holdStats = { held = 0, judged = 0, found = 0, expired = 0 }
+local held = {} -- [id] = { key, pk, price, kind, at }
+
+function B.onItemLoaded(id)
+    local h = held[id]
+    if not h then
+        return
+    end
+    held[id] = nil
+    B.holdCount = B.holdCount - 1
+    if gt() - h.at > B.HOLD_SECS or ns.vendorPrice(id) == nil then
+        B.holdStats.expired = B.holdStats.expired + 1
+        return
+    end
+    B.holdStats.judged = B.holdStats.judged + 1
+    if judgeRow(id, h.key, h.pk, h.price, h.kind, D.today()) then
+        B.holdStats.found = B.holdStats.found + 1
+    end
+end
+
+-- Drop holds whose load never came.
+local function expireHeld()
+    for id, h in pairs(held) do
+        if gt() - h.at > B.HOLD_SECS then
+            held[id] = nil
+            B.holdCount = B.holdCount - 1
+            B.holdStats.expired = B.holdStats.expired + 1
+        end
+    end
 end
 
 function B.running()
@@ -478,15 +533,15 @@ local function onPage(res, why, req)
             else
                 B.suffixUnknown = (B.suffixUnknown or 0) + 1
             end
-            local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
-            local limit, reason, worth, cap = V.limit(val)
-            if (reason == "vendor" or not kind.vendorOnly) and V.mayPay(id, price, limit, reason, worth, cap) then
-                local last = recent[id]
-                if not last or last.price ~= price or time() - last.at > B.RECHECK then
-                    recent[id] = { price = price, at = time() }
-                    round.found = round.found + 1
-                    ns.Deals.candidate(id, key, price, worth - price, round.kind) -- just this row's key
+            if judgeRow(id, key, pk, price, round.kind, day) then
+                round.found = round.found + 1
+            elseif B.HOLD_KINDS[round.kind] and ns.db.vendor[id] == nil and B.holdCount < B.HOLD_MAX then
+                -- Not loaded yet, so no vendor price (nor quality): judged again when it loads.
+                if not held[id] then
+                    B.holdCount, B.holdStats.held = B.holdCount + 1, B.holdStats.held + 1
                 end
+                held[id] = { key = key, pk = pk, price = price, kind = round.kind, at = gt() }
+                ns.requestLoad(id)
             end
         end
     end
@@ -577,6 +632,9 @@ local function noteRound(kind, startup)
 end
 
 function B.step()
+    if B.holdCount > 0 then
+        expireHeld()
+    end
     if round or not canStart() then
         return
     end

@@ -354,8 +354,9 @@ function V.of(id, day, pk)
     if de then
         deMat, dePer = V.deMain(id)
     end
+    local poor = ns.isPoor(id)
     return { market = market, m = m, rate = m and m.rate, vendor = ns.vendorPrice(id) or 0, de = de,
-        deMat = deMat, dePer = dePer, day = day }
+        deMat = deMat, dePer = dePer, day = day, poor = poor }
 end
 
 -- The buy limit for an item from its valuation: limit, reason, worth.
@@ -366,6 +367,9 @@ end
 -- cap is used up gives way to the next best one.
 function V.judge(v, s)
     local market, de = v.market, v.de
+    if v.poor then
+        market, de = nil, nil -- a grey is a vendor flip or nothing
+    end
     while true do
         local limit, reason, worth = P.buyLimit(market, v.vendor, s, de)
         if reason == "market" then

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.33.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.34.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -111,6 +111,14 @@ Greys (0.2.33): `/snipe report` shows vendor rounds' rows by quality (grey, whit
 yet) with their average pages and seconds, and for each source (round kind or scan, "grey" added for
 Poor items) the candidates found, checked, the deals and the purchases. If grey vendor flips are rare,
 `/snipe set vendorGreys 0` makes vendor rounds browse whites only; the full scan still reads greys.
+
+Greys are vendor flips only (0.2.34), wherever they are judged: browse rounds, the full scan and the
+deal check. Market history or a disenchant value never make a Poor item a deal. An item is known as
+Poor from the full scan's own rows, its item data or the AH's quality cache (saved). In vendor,
+goods and unfiltered rounds, a row whose item isn't loaded yet (no vendor price) is held for 30 s
+(at most 500 at a time) and judged again when the game's item data arrives, so a valuable grey isn't
+passed over the first time it is seen; `/snipe report` counts held, judged, made candidates and
+expired.
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh

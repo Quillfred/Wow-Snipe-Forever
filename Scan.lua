@@ -205,9 +205,12 @@ end
 -- loaded yet) is kept for a later pass, or on the last pass returned unread (true).
 local function readRow(i, last)
     local get, getLink = AH.GetReplicateItemInfo, AH.GetReplicateItemLink
-    local rname, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
+    local rname, _, count, quality, _, _, _, _, _, buyout, _, _, _, owner, _, _, id = get(i)
     if not (id and (buyout or 0) > 0 and (count or 0) > 0) then
         return
+    end
+    if quality == 0 and not ns.db.poor[id] then
+        ns.db.poor[id] = true -- the scan's own quality: greys are vendor flips only (ns.isPoor)
     end
     local key = id
     if getLink and V.isGear(id) then

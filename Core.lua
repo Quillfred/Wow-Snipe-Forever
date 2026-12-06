@@ -33,17 +33,39 @@ function ns.money(c)
 end
 
 -- Vendor price from the saved cache, else the game's item data (which may still be loading).
+-- The same read notes Poor quality (ns.isPoor).
 function ns.vendorPrice(id)
     local v = ns.db.vendor[id]
     if v then
         return v
     end
     local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-    local name, _, _, _, _, _, _, _, _, _, sell = get(id)
+    local name, _, quality, _, _, _, _, _, _, _, sell = get(id)
     if name then
         ns.db.vendor[id] = sell or 0
+        if quality == 0 then
+            ns.db.poor[id] = true
+        end
         return sell or 0
     end
+end
+
+-- Poor (grey) items are worth their vendor price only: no resale, no disenchant. Known from the
+-- full scan's own rows, the item data, or the AH's quality cache; false while not known.
+function ns.isPoor(id)
+    if ns.db.poor[id] then
+        return true
+    end
+    local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+    if q == nil and ns.db.vendor[id] == nil then
+        ns.vendorPrice(id) -- reads (and notes) the quality when the item is loaded
+        return ns.db.poor[id] == true
+    end
+    if q == 0 then
+        ns.db.poor[id] = true
+        return true
+    end
+    return false
 end
 
 function ns.marketReady()
@@ -98,6 +120,14 @@ handlers.ADDON_LOADED = function(name)
     for id, v in pairs(db.vendor) do
         if type(id) ~= "number" or not ns.Pricing.finite(v) or v < 0 then
             db.vendor[id] = nil
+        end
+    end
+    if type(db.poor) ~= "table" then
+        db.poor = {}
+    end
+    for id, v in pairs(db.poor) do
+        if type(id) ~= "number" or v ~= true then
+            db.poor[id] = nil
         end
     end
     for _, n in ipairs(notes) do
@@ -191,10 +221,14 @@ handlers.GET_ITEM_INFO_RECEIVED = function(id, ok)
     loaded(id, ok)
     if ok then
         ns.Deals.onItemInfo(id)
+        ns.Browse.onItemLoaded(id)
     end
 end
 handlers.ITEM_DATA_LOAD_RESULT = function(id, ok)
     loaded(id, ok)
+    if ok then
+        ns.Browse.onItemLoaded(id)
+    end
 end
 handlers.ITEM_KEY_ITEM_INFO_RECEIVED = function(id)
     ns.Value.onKeyInfo(id)
@@ -528,6 +562,11 @@ local function status(out)
                 f.limit and ns.money(f.limit) or "-", f.worth and ns.money(f.worth) or "-",
                 f.minBid and (", lowest bid " .. ns.money(f.minBid)) or "", f.class))
         end
+    end
+    local hs = ns.Browse.holdStats
+    if hs.held > 0 then
+        out(("browse rows held until their item loaded (vendor, goods, all rounds): %d held, %d judged, %d became candidates, %d expired or failed; %d holding now")
+            :format(hs.held, hs.judged, hs.found, hs.expired, ns.Browse.holdCount))
     end
     local vr = ns.Browse.vendorRows
     if vr.rounds > 0 then
