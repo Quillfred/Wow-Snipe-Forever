@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.60.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.61.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -524,6 +524,14 @@ again". Now:
   their own seen sold come before those without, then by profit. The Buy next key buys the first.
 - **More than 8 deals.** The mouse wheel over the list scrolls it; the Item title shows which are
   shown ("1-8 of 13: scroll for more").
+
+### Blocked by the game (0.2.61)
+
+If the game blocks one of its own UI functions and blames this addon (taint), the addon says so
+once per function, with how to find the cause. Earlier versions wrongly said buying by key press
+doesn't work, and repeated it each time. `/snipe report` lists the blocked calls of the session.
+To trace one: `/console taintLog 1`, play until it happens again, `/reload`, and send
+`Logs/taint.log` (then `/console taintLog 0`).
 
 ## Not yet
 

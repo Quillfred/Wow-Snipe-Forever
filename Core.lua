@@ -307,9 +307,28 @@ end
 handlers.UI_ERROR_MESSAGE = function(a, b)
     ns.Buy.onUIError(type(b) == "string" and b or a) -- (errorType, message), or the message alone
 end
+-- The game blocked a protected call and blamed this addon. For an AH call of ours (a purchase,
+-- post or cancel) that means the press didn't count as one. Any other function is the game's own
+-- UI code, blocked because something this addon changed earlier "tainted" it: /reload clears
+-- it, and the game's taint log names the cause. Said once per function a session.
+ns.blockedSeen = {}
+local OUR_CALLS = { PlaceBid = true, StartCommoditiesPurchase = true, ConfirmCommoditiesPurchase = true,
+    PostItem = true, PostCommodity = true, ConfirmPostItem = true, ConfirmPostCommodity = true, CancelAuction = true }
 local function blocked(addon, fn)
-    if addon == addonName and not ns.Buy.onBlocked(fn) then
-        ns.print("|cffff4040the game blocked " .. tostring(fn) .. " from this addon.|r Buying by key press does not work on this client: tell the developer.")
+    if addon ~= addonName or ns.Buy.onBlocked(fn) then
+        return
+    end
+    fn = tostring(fn)
+    ns.blockedSeen[fn] = (ns.blockedSeen[fn] or 0) + 1
+    if ns.blockedSeen[fn] > 1 then
+        return
+    end
+    if OUR_CALLS[fn:match("([%w_]+)%(?%)?$") or fn] then
+        ns.print("|cffff4040the game blocked " .. fn .. " from this addon.|r Buying by key press does not work on this client: tell the developer.")
+    else
+        ns.print("|cffff4040the game blocked its own " .. fn .. " and blamed this addon|r (taint from something the addon"
+            .. " changed earlier). /reload clears it. To find the cause: /console taintLog 1, play until it happens"
+            .. " again, /reload, and send the developer Logs/taint.log (then /console taintLog 0).")
     end
 end
 handlers.ADDON_ACTION_BLOCKED = blocked
@@ -700,6 +719,14 @@ local function status(out)
     if la then
         out(("last press answered at %s: %s%s"):format(date("%H:%M:%S", la.at), la.what,
             la.ms and (" (%.0f ms)"):format(la.ms) or ""))
+    end
+    local bl = {}
+    for fn, n in pairs(ns.blockedSeen) do
+        bl[#bl + 1] = ("%s x%d"):format(fn, n)
+    end
+    if #bl > 0 then
+        table.sort(bl)
+        out("blocked by the game this session (blamed on this addon): " .. table.concat(bl, ", "))
     end
 end
 ns.status = status

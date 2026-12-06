@@ -3711,5 +3711,27 @@ do
     ns.Data.clearCache(); V.clear(); Dl.clear()
 end
 
+-- 0.2.61: a blocked call of the game's own UI is named as taint (with how to find its cause),
+-- once per function; only our own AH calls say buying by key press doesn't work.
+do
+    local said = {}
+    local realPrint = ns.print
+    ns.print = function(t) said[#said + 1] = t end
+    fire("ADDON_ACTION_BLOCKED", "ForeverSniper", "SetPreferredGamepadInteractTarget()")
+    fire("ADDON_ACTION_BLOCKED", "ForeverSniper", "SetPreferredGamepadInteractTarget()")
+    fire("ADDON_ACTION_BLOCKED", "OtherAddon", "PlaceBid()")
+    check(#said == 1 and said[1]:find("blocked its own SetPreferredGamepadInteractTarget()", 1, true)
+        and said[1]:find("taintLog 1", 1, true) and not said[1]:find("Buying by key press", 1, true),
+        "the game's own function: taint, said once, how to find it; another addon's block ignored")
+    check(ns.blockedSeen["SetPreferredGamepadInteractTarget()"] == 2, "each block counted")
+    fire("ADDON_ACTION_BLOCKED", "ForeverSniper", "C_AuctionHouse.PlaceBid()")
+    check(#said == 2 and said[2]:find("Buying by key press does not work", 1, true), "our own purchase call: said as before")
+    local st = {}
+    ns.status(function(x) st[#st + 1] = x end)
+    check(table.concat(st, "\n"):find("blamed on this addon): C_AuctionHouse.PlaceBid() x1, SetPreferredGamepadInteractTarget() x2", 1, true),
+        "the report lists the blocked calls")
+    ns.print = realPrint
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)
