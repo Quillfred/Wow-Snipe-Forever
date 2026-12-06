@@ -2017,7 +2017,8 @@ do
     fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 901)
     d = Dl.get(MG)
     check(d and #d.auctions == 2 and d.unit == 210000 and d.auctions[1].auctionID == 902 and d.bought == 1
-        and d.profit == d.worth - 210000, "a bought copy leaves the deal at once; the next copy shows")
+        and d.profit == (d.auctions[1].worth - 210000) + (d.auctions[2].worth - 220000) and d.cost == 430000,
+        "a bought copy leaves the deal at once; the next copy shows; the profit is the copies left")
     searchResults[MG] = { item = { { 210000, 1, 902 } } } -- one of the two left is gone
     Dl.check(MG, true)
     tick(10)
@@ -2229,31 +2230,26 @@ do
         "/snipe set moves the slider (its range grows past 20g)")
     SlashCmdList.FOREVERSNIPER("set minProfit 20000")
     check(shown.value == 20000 and shown.hi == ns.UI.MIN_TOP, "back under 20g: the usual range")
-    -- Uncommon weapons and armour keep their own minimum (greenMinProfit, 5g); the slider sets the rest
+    -- 0.2.51: green weapons and armour are back on the slider (greenMinProfit is gone)
     local V = ns.Value
     st.minProfit = 10000
     items[MG + 1] = { name = "Green Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
     items[MG + 2] = { name = "Unloaded Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2, unloaded = true }
-    check(V.minProfit("market", st, MG + 1) == 50000 and V.minProfit("market", st, MG) == 10000
-        and V.minProfit("market", st, COMMODITY) == 10000 and V.minProfit("market", st, VENDOR) == 10000,
-        "greens: 5g; blues, goods and whites: the slider's minimum")
-    check(V.minProfit("market", st, MG + 2) == 50000, "gear of unknown quality: the higher minimum")
+    check(V.minProfit("market", st, MG + 1) == 10000 and V.minProfit("market", st, MG) == 10000
+        and V.minProfit("market", st, MG + 2) == 10000 and V.minProfit("market", st, COMMODITY) == 10000,
+        "greens, blues, unknown quality and goods: the slider's minimum")
     check(V.minProfit("vendor", st, MG + 1) == st.vendorMinProfit and V.minProfit("disenchant", st, MG + 1) == st.deMinProfit,
-        "vendor and disenchant minimums unchanged for greens")
+        "vendor and disenchant minimums unchanged")
+    check(st.greenMinProfit == nil, "the old green setting is gone")
     ns.realm.items[MG + 1] = h
     ns.Data.clearCache(); ns.Value.clear()
     searchResults[MG + 1] = { item = { { 60000, 1, 9802 } } }
     Dl.check(MG + 1, true)
     tick(10)
-    check(not Dl.get(MG + 1), "a green at 3g49 profit is no deal under a 1g slider")
-    check(not V.mayPay(MG + 1, 60000, 70000, "market", 94940, 3) and V.mayPay(MG, 60000, 70000, "market", 94940, 3),
-        "the pre-check uses the same minimums")
-    SlashCmdList.FOREVERSNIPER("set greenMinProfit 30000")
-    Dl.check(MG + 1, true)
-    tick(10)
-    check(Dl.get(MG + 1), "greenMinProfit can be set (3g): now a deal")
-    SlashCmdList.FOREVERSNIPER("set greenMinProfit 50000")
-    check(not Dl.get(MG + 1), "raised again: the green deal leaves at once")
+    check(Dl.get(MG + 1), "a green at 3g49 profit is a deal under a 1g slider")
+    check(V.mayPay(MG + 1, 60000, 70000, "market", 94940, 3), "the pre-check uses the same minimum")
+    slider.scripts.OnValueChanged(slider, 50000)
+    check(not Dl.get(MG + 1), "slider raised to 5g: the green deal leaves at once")
     st.minProfit = m0
     ns.UI.syncSettings()
     Dl.clear()
@@ -2899,6 +2895,57 @@ do
     G.items = realItems
     ns.realm.ledger = led
     G.rebuild()
+end
+
+-- 0.2.51: several gear copies at the deal price are one deal: buy all of them.
+do
+    local Dl, U = ns.Deals, ns.UI
+    local st = ns.db.settings
+    local ID = 13401
+    items[ID] = { name = "Stacked Leggings", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[ID] = h
+    local m0, c0 = money, st.maxCopies
+    local function look(rows, gold)
+        money = gold or 10000000
+        ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+        searchResults[ID] = { item = rows }
+        Dl.check(ID, true)
+        tick(10)
+        return Dl.get(ID)
+    end
+    local three = { { 200000, 1, 6001 }, { 200000, 1, 6002 }, { 200000, 1, 6003 }, { 900000, 1, 6004 } }
+    local d = look(three)
+    check(d and #d.auctions == 3 and d.cost == 600000, "3 copies at 20g, the next at 90g: one deal of all 3")
+    local each = d.auctions[1].worth - 200000
+    check(d.profit == 3 * each and d.each == each and d.unit == 200000, "its profit is all 3 copies'")
+    check(U.setText(d):find("buy all 3 (60g 00s in all)", 1, true) and U.cells(d).profit:find(ns.money(d.profit), 1, true),
+        "the row shows the set's profit; hover says buy all 3")
+    check(not look(three, 500000), "gold for only 2 of the 3: the third undercuts the relist, no deal")
+    st.maxCopies = 2
+    check(not look(three), "more copies than the copy limit: no deal")
+    st.maxCopies = c0
+    check(not look({ { 200000, 3, 6005 }, { 900000, 1, 6006 } }), "3 copies in one bucket: no deal for one copy")
+    -- a raised minimum over one copy's profit: the set is checked again (not left half a deal)
+    d = look({ { 200000, 1, 6007 }, { 600000, 1, 6008 }, { 900000, 1, 6009 } })
+    check(d and #d.auctions == 2, "two copies at different prices: one deal")
+    local small = d.auctions[2].worth - 600000
+    local old = st.minProfit
+    st.minProfit = small + 100
+    Dl.minChanged(false)
+    check(not Dl.get(ID), "a copy under the raised minimum: the deal leaves")
+    local queued = false
+    for _, q in ipairs(Dl.queueOrder()) do queued = queued or q == ID end
+    check(queued, "and is queued to be checked again")
+    Dl.check(ID, true)
+    tick(10)
+    d = Dl.get(ID)
+    check(d and #d.auctions == 1 and d.market == 600000, "checked again: one copy, resold under the 60g copy left")
+    check(d and U.setText(d) == nil, "one copy: no buy-all note")
+    st.minProfit, money = old, m0
+    Dl.clear()
+    ns.realm.items[ID] = nil
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

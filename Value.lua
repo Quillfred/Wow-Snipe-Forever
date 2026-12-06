@@ -189,24 +189,11 @@ function V.maxStack(id)
     return maxStack
 end
 
--- The minimum profit for a deal of this item: Uncommon weapons and armour resell under
--- greenMinProfit, everything else under the deal type's minimum (minProfit for resale). Gear whose
--- quality isn't known yet gets the higher of the two.
-function V.minProfit(reason, s, id)
-    local m = P.minProfit(reason, s)
-    if reason ~= "market" or not id or not V.isGear(id) then
-        return m
-    end
-    local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
-    if q == nil then
-        q = select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
-    end
-    if q == 2 then
-        return s.greenMinProfit
-    elseif q == nil then
-        return math.max(m, s.greenMinProfit)
-    end
-    return m
+-- The minimum profit for a deal of this item: the deal type's minimum (minProfit for resale, the
+-- window's slider), for every item and quality. Gear is held to it per copy, and a gear deal of
+-- several copies only counts when all of them are bought (Deals.evaluate).
+function V.minProfit(reason, s)
+    return P.minProfit(reason, s)
 end
 
 function V.isGear(id)

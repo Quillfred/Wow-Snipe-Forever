@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.50.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.51.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -163,8 +163,8 @@ done and stopped early are in `/snipe report`.
 
 Window (0.2.49): the deals are a table (item, type, price, market, profit, sale speed) with a
 Buy button on each row. The item shows as a chat link would (quality colour, brackets, its icon);
-"20× " in front is a commodity's quantity, "×3" after is a gear deal's copies under the limit (Buy
-takes the cheapest). Hover a row for the item's tooltip; a row not checked for 4 s or more is
+"20× " in front is a commodity's quantity, "×3" after is a gear deal's copies under the limit: buy
+all of them (see below; Buy takes the cheapest first). Hover a row for the item's tooltip; a row not checked for 4 s or more is
 checked again as you hover, and a row past the 8 s re-check age is dimmed. Click a row to search
 for the item in the AH window (Blizzard's search box; if another AH UI hides it, the link goes to
 the chat box instead). Shift-click a row to link the item in chat. The Report button opens
@@ -175,9 +175,17 @@ resale minimum) from 0 to 20g in 50s steps (drag it or use the mouse wheel; `/sn
 can go higher, and the slider follows). A new minimum takes effect at once: raised, the listed deals
 under it leave the window; lowered, items held back for the hour ("same price, checked lately")
 are checked again. Vendor and disenchant minimums (`vendorMinProfit`, `deMinProfit`) stay as set.
-Uncommon (green) weapons and armour keep their own resale minimum (0.2.47): `greenMinProfit`, 5g,
-which the slider doesn't move (`/snipe set greenMinProfit` does); gear whose quality isn't loaded
-yet is held to the higher of the two. The slider's tooltip says so.
+Green weapons and armour are back on the slider (0.2.51; `greenMinProfit` is gone).
+
+Several copies at the deal price (0.2.51): when two or more copies of a gear item sit under the
+deal's limit, the resale price already assumes you buy all of them (it is the next listing above
+them), so they are one deal: its profit is all the copies' together, all of them must fit your
+gold and the copy limit (`maxCopies`), and each copy must clear the minimum on its own. Buy takes
+one copy per press, cheapest first; the row stays with the copies left. Hover says "buy all N
+(cost) for +profit": stop partway and the copies left at the deal price undercut your relist. If
+you can't afford them all or there are more than the copy limit, it is no deal (the copy left over
+sets the resale price). Raising the minimum past one copy's profit drops the deal and checks the
+item again.
 
 Buckets (0.2.45): the AH lists identical auctions of a one-per-auction item as one row with a
 quantity ("6" at 5g 20s). A press buys one copy; the other copies stay listed at that price, so the

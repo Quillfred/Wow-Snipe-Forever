@@ -12,7 +12,6 @@ D.SCANS_PER_DAY = 32 -- scan prices kept per item per day
 D.SETTINGS = {
     maxPct = { 0.70, 0.05, 0.95 }, -- buy at most at this share of market value
     minProfit = { 50000, 0, P.MAX_PRICE }, -- copper per market resale (5g; the window's slider)
-    greenMinProfit = { 50000, 0, P.MAX_PRICE }, -- copper per resale of Uncommon weapons and armour (5g)
     vendorMinProfit = { 1000, 0, P.MAX_PRICE }, -- copper per vendor flip (10s)
     maxSpend = { 5000000, 1, P.MAX_PRICE }, -- copper per purchase (500g)
     maxUnits = { 20, 1, 10000 }, -- commodity units per deal

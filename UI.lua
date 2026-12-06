@@ -191,8 +191,7 @@ function U.syncSettings()
     minSlider:SetValue(v)
     syncing = false
     minLabel:SetText("min profit " .. ns.money(v))
-    minSlider.tooltip = ("Minimum resale profit for everything except Uncommon weapons and armour (those: %s, /snipe set greenMinProfit)")
-        :format(ns.money(ns.db.settings.greenMinProfit))
+    minSlider.tooltip = "Minimum resale profit, for every item. Gear: per copy, and when several copies sit at the deal price, the deal is buying all of them"
 end
 
 function U.show(on)
@@ -300,6 +299,17 @@ function U.searchAH(d)
     return ok
 end
 
+-- A gear deal of several copies: buying all of them is the deal (the resale price is the listing
+-- above them; a copy left at the deal price is what a relist must undercut).
+function U.setText(d)
+    local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 0
+    if n < 2 then
+        return nil
+    end
+    return ("%d copies at or under the deal price: buy all %d (%s in all) for +%s. Buying fewer, the copies left undercut your relist.")
+        :format(n, n, ns.money(d.cost or 0), ns.money(d.profit))
+end
+
 -- Hovering a deal: its tooltip, and a re-check if it is getting old, so a click on Buy finds it fresh.
 local function hover(row)
     local d = row.deal
@@ -316,6 +326,10 @@ local function hover(row)
             GameTooltip:SetHyperlink(link:match("|H(.-)|h"))
         else
             GameTooltip:SetText(d.name or "?")
+        end
+        local set = U.setText(d)
+        if set then
+            GameTooltip:AddLine(set, 1, 0.82, 0, true)
         end
         GameTooltip:AddLine(("checked %s ago; click: search the AH; shift-click: link in chat"):format(
             ns.ago(ns.Deals.age(d))), 0.6, 0.6, 0.6)
@@ -584,7 +598,7 @@ function U.alert(d)
         PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
     end
     local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 1
-    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (%d copies)"):format(n) or "")
+    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (buy all %d copies)"):format(n) or "")
     if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
         RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo["RAID_WARNING"])
     end

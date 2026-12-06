@@ -317,6 +317,9 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full }
     end
     -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
+    -- Several copies under the limit are one deal: the resale price assumes all of them are bought
+    -- (the ceiling is the listing above them), so the deal's profit is the set's, all of them must
+    -- fit your gold, and each copy must clear the minimum on its own.
     -- Each row is judged by its own version (valOf: its random suffix), else by val.
     -- A resale is worth at most the cheapest listing of its version left after ours (ceiling):
     -- that is what a relist has to undercut. Tightening one version can free a cheaper row of it,
@@ -336,7 +339,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     local auctions, valued
     for _ = 1, 8 do
         auctions, valued = {}, false
-        local perKey = {}
+        local perKey, spend = {}, 0
         local copiesLeft = s.maxCopies - (copiesBought[id] or 0)
         for _, r in ipairs(rows) do
             if #auctions >= copiesLeft then
@@ -348,10 +351,10 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             end
             local limit, reason, worth, cap, deRoom, deFull = judge(v, s)
             valued = valued or limit ~= nil
-            if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money
+            if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and spend + r.u <= money
                 and worth - r.u >= ns.Value.minProfit(reason, s, id)
                 and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
-                perKey[key] = (perKey[key] or 0) + 1
+                perKey[key], spend = (perKey[key] or 0) + 1, spend + r.u
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
                     market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
@@ -389,10 +392,24 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     if #auctions == 0 then
         return nil, "no listing under the limit"
     end
-    -- Shown for the next press (one auction).
-    local a = auctions[1]
-    return { id = id, kind = kind, auctions = auctions, unit = a.u, worth = a.worth, profit = a.worth - a.u,
-        reason = a.reason, market = a.market, rate = a.rate, room = a.room, full = a.full }
+    -- The next press buys the first (cheapest) auction; the profit is the whole set's.
+    local d = { id = id, kind = kind, auctions = auctions }
+    L.setTotals(d)
+    return d
+end
+
+-- A gear deal's shown values: the next copy's price and resale, and the set's profit and cost
+-- (each = the least profit of one copy, for a minimum raised later).
+function L.setTotals(d)
+    local a = d.auctions[1]
+    d.unit, d.worth, d.reason = a.u, a.worth, a.reason
+    d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
+    local profit, cost, each = 0, 0, nil
+    for _, x in ipairs(d.auctions) do
+        profit, cost = profit + x.worth - x.u, cost + x.u
+        each = math.min(each or math.huge, x.worth - x.u)
+    end
+    d.profit, d.cost, d.each = profit, cost, each
 end
 
 local function itemInfo(id)
@@ -858,8 +875,7 @@ local function takeOut(d, auctionID)
             L.candidate(d.id)
         end
     else
-        d.unit, d.worth, d.profit, d.reason = a.u, a.worth, a.worth - a.u, a.reason
-        d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
+        L.setTotals(d)
         sortList()
     end
     return out
@@ -909,8 +925,12 @@ function L.minChanged(lowered)
     local s = ns.db.settings
     for i = #L.list, 1, -1 do
         local d = L.list[i]
-        if not d.test and d.profit and d.profit < ns.Value.minProfit(d.reason, s, d.id) then
+        if not d.test and (d.each or d.profit) < ns.Value.minProfit(d.reason, s, d.id) then
+            -- a copy under the new minimum changes the set (and its resale price): checked again
             remove(d.id)
+            if d.kind ~= "commodity" then
+                L.candidate(d.id)
+            end
         end
     end
     if lowered then
