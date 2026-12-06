@@ -363,4 +363,21 @@ function V.limit(v)
     return P.buyLimit(v.market, v.vendor, ns.db.settings, v.de)
 end
 
+-- The buy limit for a full scan's cheapest listing (rows sorted cheapest first): a resale is
+-- worth at most the first unit left after what a deal would buy, as in the deal check. One
+-- step with the looser pick, so it never drops an item the deal check would take.
+function V.limitAt(v, rows, id)
+    local s = ns.db.settings
+    local limit, reason, worth = V.limit(v)
+    if reason == "market" and limit then
+        local most = V.isGear(id) and s.maxCopies or math.max(s.maxUnits, s.maxCopies)
+        local qty = P.pickCommodity(rows, limit, most, s.maxSpend, math.huge)
+        local nextU = qty > 0 and P.nextUnit(rows, qty)
+        if nextU and nextU < v.market then
+            limit, reason, worth = V.limit(setmetatable({ market = nextU }, { __index = v }))
+        end
+    end
+    return limit, reason, worth
+end
+
 return V

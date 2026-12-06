@@ -365,6 +365,20 @@ function P.deRoom(rate, days, recent, per)
     return floor((rate * days - (recent or 0)) / per), floor(rate * days / per)
 end
 
+-- The price of the first unit (not our own) left after buying `qty` units from the cheapest, or nil.
+function P.nextUnit(rows, qty)
+    local skip = qty
+    for _, r in ipairs(rows) do
+        if not r.own then
+            if r.c > skip then
+                return r.u
+            end
+            skip = skip - r.c
+        end
+    end
+    return nil
+end
+
 -- Sale speed: units at or below a price, from rows sorted cheapest first.
 function P.unitsAtOrBelow(rows, level)
     local n = 0

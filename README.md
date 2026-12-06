@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.22.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.23.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -102,6 +102,11 @@ and how long the last purchase took to be answered.
 - Deals are judged only against saved history, never against the listings of the same scan, so a
   wall of 9,999g listings left after a sell-out cannot make a normal price look cheap.
 - Skipped when data covers too few days, is stale, or one seller makes up the market.
+- **Resale ceiling** (0.2.23): a resale is worth at most the cheapest listing of the same item (and
+  suffix) left after the ones the deal buys, because that is what a relist has to undercut. A cheap
+  listing in front of a wall at the same price (a market that has come down) is not a deal; a lone
+  cheap listing with the next at the usual price is, valued at that next price ("mkt" shows it).
+  The full scan applies the same check before it spends a deal search on an item.
 
 - **Random suffixes** (0.2.11): weapons and armour with a random suffix are priced per item and
   suffix ("of the Eagle" and "of the Monkey" separately). Forever's links carry no suffix number

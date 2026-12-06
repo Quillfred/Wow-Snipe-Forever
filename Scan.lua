@@ -350,8 +350,8 @@ local function evalStep()
         job.items[key] = nil
         local price, _, share = P.scanPrice(rows)
         -- Judge against history only, never this scan's own listings.
-        local limit, reason, worth = V.limit(V.of(id, day, key))
         local cheapest = rows[1].u
+        local limit, reason, worth = V.limitAt(V.of(id, day, key), rows, id)
         -- Sale speed: the cheap units of the last look that are gone now.
         local snap = realm.snap[key]
         if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then

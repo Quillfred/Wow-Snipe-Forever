@@ -170,11 +170,22 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             profit = 0, reason = "test", test = true }
     end
     if kind == "commodity" then
-        local limit, reason, worth, cap, room, full = judge(val, s)
-        if not limit then
-            return nil, "no value"
+        -- A resale is worth at most the first unit left after ours (what a relist must undercut):
+        -- tighten and pick again until it settles.
+        local v = val
+        local limit, reason, worth, cap, room, full, qty, total
+        for _ = 1, 8 do
+            limit, reason, worth, cap, room, full = judge(v, s)
+            if not limit then
+                return nil, "no value"
+            end
+            qty, total = P.pickCommodity(rows, limit, math.min(s.maxUnits, cap), s.maxSpend, money)
+            local nextU = reason == "market" and P.nextUnit(rows, qty)
+            if not (nextU and nextU < v.market) then
+                break
+            end
+            v = setmetatable({ market = nextU }, { __index = val })
         end
-        local qty, total = P.pickCommodity(rows, limit, math.min(s.maxUnits, cap), s.maxSpend, money)
         if qty == 0 then
             return nil, "no listing under the limit"
         end
@@ -183,31 +194,70 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
-            profit = profit, reason = reason, market = val.market, rate = val.rate,
+            profit = profit, reason = reason, market = v.market, rate = val.rate,
             deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full }
     end
     -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
     -- Each row is judged by its own version (valOf: its random suffix), else by val.
-    local auctions, perKey, valued = {}, {}, false
-    local room = s.maxCopies - (copiesBought[id] or 0)
+    -- A resale is worth at most the cheapest listing of its version left after ours (ceiling):
+    -- that is what a relist has to undercut. Tightening one version can free a cheaper row of it,
+    -- so the pick runs again until it settles.
+    local ceiling = {} -- price key -> the lowest market value its next listing allows
+    local valOfRow, keyOf = {}, {}
     for _, r in ipairs(rows) do
-        if #auctions >= room then
-            break
-        end
         local v, key = val, id
         if valOf then
             v, key = valOf(r)
         end
-        local limit, reason, worth, cap, room, full = judge(v, s)
-        valued = valued or limit ~= nil
-        if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money
-            and worth - r.u >= P.minProfit(reason, s)
-            and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
-            perKey[key] = (perKey[key] or 0) + 1
-            auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
-                market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil, dePer = v.dePer,
-                room = room, full = full }
+        valOfRow[r], keyOf[r] = v, key
+    end
+    local auctions, valued
+    for _ = 1, 8 do
+        auctions, valued = {}, false
+        local perKey = {}
+        local copiesLeft = s.maxCopies - (copiesBought[id] or 0)
+        for _, r in ipairs(rows) do
+            if #auctions >= copiesLeft then
+                break
+            end
+            local v, key = valOfRow[r], keyOf[r]
+            if ceiling[key] and v.market and ceiling[key] < v.market then
+                v = setmetatable({ market = ceiling[key] }, { __index = v })
+            end
+            local limit, reason, worth, cap, deRoom, deFull = judge(v, s)
+            valued = valued or limit ~= nil
+            if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money
+                and worth - r.u >= P.minProfit(reason, s)
+                and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
+                perKey[key] = (perKey[key] or 0) + 1
+                auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
+                    market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
+                    dePer = v.dePer, room = deRoom, full = deFull, key = key, row = r }
+            end
         end
+        local picked, tightened = {}, false
+        for _, a in ipairs(auctions) do
+            picked[a.row] = true
+        end
+        for _, a in ipairs(auctions) do
+            if a.reason == "market" then
+                for _, r in ipairs(rows) do -- cheapest first
+                    if not picked[r] and not r.own and keyOf[r] == a.key then
+                        if r.u < a.market then
+                            ceiling[a.key] = r.u
+                            tightened = true
+                        end
+                        break
+                    end
+                end
+            end
+        end
+        if not tightened then
+            break
+        end
+    end
+    for _, a in ipairs(auctions) do
+        a.row, a.key = nil, nil
     end
     if not valued then
         return nil, "no value"

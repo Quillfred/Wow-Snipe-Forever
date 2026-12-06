@@ -991,6 +991,37 @@ do
     check(vd and vd.reason == "vendor" and vd.profit == 5000, "a 50s vendor flip is offered")
     check(ns.Deals.evaluate(VENDOR, "item", { { u = 9500, c = 1, auctionID = 1 } }, { vendor = 10000 },
         ns.db.settings, 1e9) == nil, "a 5s vendor flip is not")
+    -- resale ceiling: worth at most the first listing left after ours (Sacred Cloth Leggings, 0.2.22:
+    -- 17g 98s against a 14-day 28g 65s, with a wall at 17g 99s behind it)
+    check(P.nextUnit({ { u = 5, c = 2 }, { u = 7, c = 1, own = true }, { u = 9, c = 3 } }, 2) == 9
+        and P.nextUnit({ { u = 5, c = 2 } }, 2) == nil and P.nextUnit({ { u = 5, c = 3 } }, 2) == 5,
+        "next unit after a pick (own listings skipped)")
+    local mv = { market = 286500, vendor = 0, rate = 10 }
+    local function gearRows(list)
+        local out = {}
+        for i, u in ipairs(list) do out[i] = { u = u, c = 1, auctionID = 100 + i } end
+        return out
+    end
+    check(ns.Deals.evaluate(VENDOR, "item", gearRows({ 179800, 179900, 179900, 179900, 184999 }), mv,
+        ns.db.settings, 1e9) == nil, "a wall right behind: the market has come down, no deal")
+    local cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000, 280000 }), mv, ns.db.settings, 1e9)
+    check(cd and #cd.auctions == 1 and cd.market == 280000, "a real snipe: valued at the next listing (28g)")
+    cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000, 120000, 280000 }), mv, ns.db.settings, 1e9)
+    check(cd and #cd.auctions == 2, "two cheap ones bought together: the next after both counts")
+    check(ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000, 120000, 120000, 120000, 280000 }), mv,
+        ns.db.settings, 1e9) == nil, "more cheap ones than we'd buy (maxCopies 3): no deal")
+    cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000 }), mv, ns.db.settings, 1e9)
+    check(cd and cd.market == 286500, "the only listing: the 14-day value stands")
+    check(ns.Deals.evaluate(COMMODITY, "commodity", { { u = 8000, c = 20 }, { u = 9000, c = 100 } },
+        { market = 20000, vendor = 0, rate = 100 }, ns.db.settings, 1e9) == nil, "commodity wall right behind: no deal")
+    cd = ns.Deals.evaluate(COMMODITY, "commodity", { { u = 8000, c = 20 }, { u = 19000, c = 100 } },
+        { market = 20000, vendor = 0, rate = 100 }, ns.db.settings, 1e9)
+    check(cd and cd.qty == 20 and cd.market == 19000, "commodity snipe: valued at the next unit")
+    -- the full scan's first look uses the same ceiling, so a wall costs no deal search
+    local lim = ns.Value.limitAt(mv, gearRows({ 179800, 179900, 179900, 179900, 179900 }), GEAR)
+    check(lim and lim < 179800, "full scan: a wall behind the cheapest is not a candidate")
+    lim = ns.Value.limitAt(mv, gearRows({ 120000, 280000 }), GEAR)
+    check(lim and lim >= 120000, "full scan: a real snipe is")
     -- disenchant cap: the main material's room; used up, the next best value (here none) takes over
     local realRoom = ns.Value.deRoom
     local deVal = { vendor = 0, de = 100000, deMat = 1, dePer = 2, day = today }
