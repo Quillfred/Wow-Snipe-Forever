@@ -3215,7 +3215,8 @@ do
     check(c.profit:find("+20g 00s", 1, true) and c.rate == "40%" and c.left == "1" and c.name:find("[Gilded Cuirass]", 1, true),
         "item row: profit, sell-through, unsold")
     local gl = W.cells(l[4])
-    check(W.cells(l[3]).profit:find("-", 1, true) and gl.left:find("DE'd 1"), "other sale: no profit; disenchanted shown")
+    check(W.cells(l[3]).profit:find("-", 1, true) and gl.de:find("1", 1, true) and gl.de:find("|cff", 1, true) and gl.left:find("-", 1, true),
+        "other sale: no profit; disenchanted shown in DE, not as unsold")
     check(W.summary(t):find("Profit |cff40ff40+22g 00s|r  (7 days |cff40ff40+20g 00s|r)", 1, true)
         and W.summary(t):find("Disenchanted 1 for 5g 00s:", 1, true), "summary line")
     -- 0.2.83: the tiles, the disenchanting strip, the tabs and the search box
@@ -3380,17 +3381,95 @@ do
     check(t.matGot == 3 and t.matSold == 2 and t.matNet == 130000 and t.matProfit == 30000 and t.matLeft == 1
         and t.matStock == 60000, "disenchanting totals: materials, sold, net, profit, unsold at cost")
     local c, cs = W.cells(a), W.cells(sh)
-    check(c.left:find("DE'd 1") and c.net:find("13g 00s") and c.profit:find("+3g 00s", 1, true),
+    check(c.de:find("1", 1, true) and c.net:find("13g 00s") and c.profit:find("+3g 00s", 1, true),
         "the disenchanted item's row: DE'd, its materials' sales and profit")
-    check(cs.bought:find("+3 DE", 1, true) and cs.spent:find("16g 00s") and cs.net:find("13g 00s"),
-        "the material's row: how many came from disenchanting, the cost they carry, their sales")
+    check(cs.bought:find("-", 1, true) and cs.ah:find("-", 1, true) and cs.de:find("-", 1, true) and cs.spent:find("-", 1, true)
+        and cs.net:find("-", 1, true) and cs.profit:find("-", 1, true) and cs.left == "1",
+        "the material's row: only its own (one still held); its sales are on the belt's row, not twice")
     local sum = W.summary(t)
     check(sum:find("Disenchanted 2 for 16g 00s:|r 3 materials, 2 sold for 13g 00s net, profit |cff40ff40+3g 00s|r; 1 unsold (6g 00s at cost)", 1, true),
         "the disenchanting line: " .. sum)
     local tip = table.concat(W.details(a), "\n") .. "\n" .. table.concat(W.details(sh), "\n")
     check(tip:find("its materials: Shard x2 (2 sold)", 1, true) and tip:find("counted on this row", 1, true)
         and tip:find("3 from disenchanting Belt A x2, Belt B x1", 1, true)
-        and tip:find("is counted on the disenchanted items' rows", 1, true), "tooltips say where the numbers come from")
+        and tip:find("2 of those sold for 13g 00s net: shown on the disenchanted items' rows, with their profit (|cff40ff40+3g 00s|r)", 1, true),
+        "tooltips say where the numbers come from")
+    -- 0.2.86: one place for each amount
+    check(not sh.folded and sh.ownSold == 0 and sh.ownNet == 0, "a material still held stays in the list, with nothing of its own sold")
+    -- two belts of different cost, one shard each, both sold: each row's profit is its net less its own cost
+    local saved = { L.buys, L.mats, L.sales }
+    L.buys = { { at = wall - 3 * day, id = 14001, key = 14001, name = "Belt A", qty = 1, cost = 30000, reason = "disenchant", left = 0, de = 1, deValue = 1 },
+        { at = wall - 3 * day, id = 14002, key = 14002, name = "Belt B", qty = 1, cost = 70000, reason = "disenchant", left = 0, de = 1, deValue = 1 },
+        { at = wall - 3 * day, id = 14005, key = 14005, name = "Belt D", qty = 1, cost = 20000, reason = "disenchant", left = 0, de = 1, deValue = 1 } }
+    L.mats = { { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 30000, from = "Belt A" },
+        { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 70000, from = "Belt B" } }
+    L.sales = {}
+    G.sold(L, "Shard", 3, 150000, wall - day) -- 2 from disenchanting, 1 from elsewhere
+    list, t = G.items(wall)
+    a, b, sh = row(list, "Belt A"), row(list, "Belt B"), row(list, "Shard")
+    check(a.matNet == 50000 and a.profit == 50000 - 30000 and b.matNet == 50000 and b.profit == 50000 - 70000,
+        "each belt: its shard's sale less its own cost (net less spent)")
+    check(sh.ownSold == 1 and sh.ownNet == 50000 and sh.profit == 0 and colSum(list) == t.profit and t.profit == 0 and not sh.folded,
+        "the shard's row: the other sale only (not in the profit); the column still adds up")
+    local cd = W.cells(row(list, "Belt D"))
+    check(row(list, "Belt D").deMissing and cd.net:find("not recorded", 1, true) and cd.profit:find("-", 1, true)
+        and table.concat(W.details(row(list, "Belt D")), " "):find("no materials were recorded", 1, true),
+        "disenchanted with no materials recorded: said, not left blank")
+    check(W.cells(sh).ah == "1" and W.cells(sh).net:find("5g 00s", 1, true), "the shard's row shows its own sale")
+    L.buys[#L.buys + 1] = { at = wall - day, id = 14006, key = 14006, name = "Cloth", qty = 2, cost = 2, reason = "market", left = 2 }
+    G.sold(L, "Cloth", 2, 4, wall - day)
+    W.changed()
+    local sk, sd = W.sortKey, W.sortDesc
+    W.sortKey = nil
+    W.sortBy("ah")
+    check(W.list()[1].name == "Cloth", "sorting by AH: by what the column shows (the shard's own 1, not 3)")
+    -- a vendor sale: in Vendor, not AH; the shard's disenchanted vendor sale stays off its row
+    G.sold(L, "Cloth", 1, 1, wall - day, true)
+    G.sold(L, "Shard", 1, 1, wall - day, true)
+    W.changed()
+    local cl, shv = row(W.list(), "Cloth"), row(W.list(), "Shard")
+    check(cl.ownVendor == 1 and cl.ownAH == 2 and W.cells(cl).vendor == "1" and W.cells(cl).ah == "2",
+        "a vendor sale counts in Vendor, not AH")
+    check(shv.ownVendor == 1 and shv.ownAH == 1 and W.cells(shv).vendor == "1",
+        "a material: AH and Vendor add up to its own sold")
+    W.sortBy("vendor")
+    check(W.list()[1].name == "Cloth" and W.list()[2].name == "Shard" and (W.list()[3].ownVendor or 0) == 0, "sorting by Vendor")
+    L.sales[#L.sales] = nil
+    L.sales[#L.sales] = nil
+    -- disenchanted shards sold to a vendor: on the belts' rows, not in the shard's Vendor column
+    local keep = { L.buys, L.mats, L.sales }
+    L.mats = { { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 30000, from = "Belt A" },
+        { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 70000, from = "Belt B" },
+        { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 10000, from = "Belt X" } }
+    L.sales = {}
+    G.sold(L, "Shard", 2, 2, wall - day, true)
+    G.sold(L, "Cloth", 1, 1, wall - day, true)
+    W.changed()
+    shv = row(W.list(), "Shard")
+    check(shv.vendor == 2 and shv.ownVendor == 0 and W.cells(shv).vendor:find("-", 1, true),
+        "disenchanted shards sold to a vendor: on the belts' rows, not the shard's")
+    W.sortBy("vendor") -- already sorted by Vendor: twice, back to largest first
+    W.sortBy("vendor")
+    check(W.list()[1].name == "Cloth", "sorting by Vendor: by what the column shows (Cloth 1 over the shard's 0)")
+    G.sold(L, "Shard", 1, 1, wall - day, true) -- the third: from a belt not in the ledger, so it stays
+    W.changed()
+    shv = row(W.list(), "Shard")
+    check(shv.vendor == 3 and shv.deVendor == 3 and shv.deUsed == 2 and shv.ownVendor == 1 and shv.ownAH == 0,
+        "a disenchanted unit not moved stays in the shard's Vendor column")
+    L.buys, L.mats, L.sales = keep[1], keep[2], keep[3]
+    W.sortKey, W.sortDesc = sk, sd
+    W.sort()
+    table.remove(L.buys)
+    L.sales[#L.sales] = nil
+    L.sales, L.mats[1].left, L.mats[2].left = {}, 1, 1
+    G.sold(L, "Shard", 2, 100000, wall - day)
+    list = G.items(wall)
+    sh = row(list, "Shard")
+    check(sh.folded, "a material whose units all went to the belts' rows: folded away")
+    local keep = {}
+    for _, tab in ipairs(W.TABS) do keep[tab.key] = tab.keep end
+    check(not keep.all(sh) and keep.de(sh) and keep.all(row(list, "Belt A")), "folded: not in All, still in Disenchanted")
+    L.buys, L.mats, L.sales = saved[1], saved[2], saved[3]
     -- two belts' shards sold at once: the moved parts add up exactly, whatever the rounding
     L.mats[2].left, L.sales = 1, {}
     L.mats[1].left = 2
@@ -3454,7 +3533,7 @@ do
     list, t = G.items(wall)
     local helm = row(list, "Helm")
     check(t.waitN == 1 and t.waitNet == 95000 and t.profit == p0 + 45000 and helm.profit == 45000
-        and W.cells(helm).sold == "1" and W.cells(helm).net:find("9g 50s"), "waiting gold counts in Profit: 95g less 50g cost")
+        and W.cells(helm).ah:find("1", 1, true) and W.cells(helm).ah:find("ffd100", 1, true) and W.cells(helm).net:find("9g 50s"), "waiting gold counts in Profit: 95g less 50g cost")
     check(W.summary(t):find("sold, gold in the mail 1 (about 9g 50s)", 1, true), "the summary names it")
     G.onSold("A buyer has been found for your auction of Helm.")
     check(select(2, G.items(wall)).waitN == 1, "a second message with no live post: nothing more")

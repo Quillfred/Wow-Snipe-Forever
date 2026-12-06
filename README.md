@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.85.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.86.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -914,6 +914,20 @@ disenchanted materials of that name, sales, expiries and posts) comes out, and t
 A plain right-click does nothing. `/snipe ledger undo` puts the last item taken out back, each
 record where it was (this session only). Materials disenchanted from a removed item stay, with
 their cost.
+
+### One place for each amount, and where the units went (0.2.86)
+
+- After Bought, the ledger's columns say what became of those units: **AH** (sold at the auction
+  house; amber while its gold is still in the mail), **Vendor** (sold to a vendor), **DE**
+  (disenchanted, in purple) and **Unsold** (still held, posted or not). Expired posts come back
+  to Unsold; their count is in the row's tooltip.
+- Each amount shows once. A disenchanted item's row holds its materials' story: Spent, their
+  Sales net (purple) and Profit, that net less its own cost. A material's row shows only its
+  own: units the sniper bought, other sales, units still held. Sorting by AH, Vendor or Sales
+  net goes by what the column shows.
+- A material with nothing of its own left is folded: not in All, still in Disenchanted.
+- A disenchanted item with no materials recorded (disenchanted before 0.2.63, or its loot
+  wasn't seen within a minute) says "not recorded" under Sales net, instead of a blank.
 
 ## Not yet
 

@@ -721,6 +721,9 @@ function G.items(now)
         if dn > 0 then
             local dShare = math.floor(s.net * dn / s.qty + 0.5)
             it.deSold, it.deNet = it.deSold + dn, it.deNet + dShare
+            if s.vendor then
+                it.deVendor = (it.deVendor or 0) + dn
+            end
             it.deProfit = it.deProfit + dShare - (s.deCost or s.cost)
         end
     end
@@ -767,9 +770,11 @@ function G.items(now)
             t.matProfit = t.matProfit + (it.bought == 0 and it.profit or it.deProfit)
         end
     end
-    -- Each disenchanted item's materials: what came of them, its row's to show. Their sales count
-    -- at their material's average from disenchanting; their profit moves from the material's row
-    -- to the item's (same total: the Profit column adds up to the total). matDone: profit moved.
+    -- Each disenchanted item's materials: what came of them, shown on its row only (one place for
+    -- each amount). Their sales count at their material's average from disenchanting, against the
+    -- cost those units carry from this item, so the row's Sales net less its Spent is its profit
+    -- once its materials have sold. The amounts move off the material's row (the Profit column
+    -- still adds up to the total). deUsed / netMoved / matDone: units, net and profit moved.
     for _, r in ipairs(l.mats or {}) do
         local g, m = by[r.from], by[r.name]
         if g and g.de > 0 then
@@ -777,18 +782,34 @@ function G.items(now)
             g.mats = g.mats or {}
             g.mats[#g.mats + 1] = { name = r.name, qty = r.qty, sold = r.qty - r.left }
             g.matGot, g.matSold = (g.matGot or 0) + r.qty, (g.matSold or 0) + n
+            g.matLeft = (g.matLeft or 0) + r.left
             if n > 0 then
-                -- the last share of a material takes what's left, so the moved parts add up exactly
+                -- the last share of a material takes what's left of its net, so the moved parts add up exactly
                 m.deUsed = (m.deUsed or 0) + n
                 local last = m.deUsed == m.deSold
                 local net = last and m.deNet - (m.netMoved or 0) or math.floor(m.deNet / m.deSold * n + 0.5)
-                local gain = last and m.deProfit - (m.matDone or 0) or math.floor(m.deProfit / m.deSold * n + 0.5)
+                local gain = net - math.floor(r.cost / r.qty * n + 0.5)
                 m.netMoved, m.matDone = (m.netMoved or 0) + net, (m.matDone or 0) + gain
                 g.matNet, g.matProfit = (g.matNet or 0) + net, (g.matProfit or 0) + gain
                 g.profit = g.profit + gain
                 m.profit = m.profit - gain
             end
         end
+    end
+    -- What each row shows of its own: a material's units and net sold, less what moved to the
+    -- disenchanted items' rows; folded: a material with nothing of its own left to show (only in
+    -- the Disenchanted tab); deMissing: disenchanted with no materials recorded (before 0.2.63,
+    -- or its loot wasn't seen). ownVendor / ownAH: its own units sold to vendors / on the AH (the
+    -- moved units take their share of the disenchanted part's vendor sales).
+    for _, it in ipairs(list) do
+        it.ownSold, it.ownNet = it.sold - (it.deUsed or 0), it.net - (it.netMoved or 0)
+        local used, dv = it.deUsed or 0, it.deVendor or 0
+        local movedV = used > 0 and math.floor(dv * used / it.deSold + 0.5) or 0
+        it.ownVendor = it.vendor - movedV
+        it.ownAH = it.ownSold - it.ownVendor + it.waitN
+        it.deMissing = it.de > 0 and (it.matGot or 0) == 0 or nil
+        it.folded = it.deGot > 0 and it.bought == 0 and it.ownSold == 0 and it.waitN == 0 and it.left == 0
+            and it.live == 0 and it.expired == 0 and it.lost == 0 or nil
     end
     return list, t
 end

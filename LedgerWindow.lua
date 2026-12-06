@@ -1,6 +1,6 @@
 -- The ledger window: docked under the sniper window (it moves, shows and hides with it). A summary,
--- then one row per item: bought, sold, expired, still unsold, spent, sales net, profit and
--- sell-through. Click a column title to sort (again: the other way); the mouse wheel scrolls.
+-- then one row per item: bought, then where those units went (sold on the AH, sold to a vendor,
+-- disenchanted, still unsold), spent, sales net, profit and sell-through. Click a column title to sort (again: the other way); the mouse wheel scrolls.
 -- Click a row to search the AH for it, shift-click to link it, hover for its tooltip and details.
 -- It is built from the saved ledger only when the ledger changes (a buy, the mailbox, a disenchant).
 local _, ns = ...
@@ -14,13 +14,14 @@ W.BAR_TEXT_H = 26 -- the sell bar's texts: two small lines
 W.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on Post next or Cancel next
 W.TILES_TOP, W.TILES_H = -(32 + 1), 58
 local COLS = {
-    { key = "name", title = "Item", x = 30, w = 196, j = "LEFT" },
-    { key = "bought", title = "Bought", x = 230, w = 48, j = "RIGHT" },
-    { key = "sold", title = "Sold", x = 282, w = 38, j = "RIGHT" },
-    { key = "expired", title = "Exp.", x = 324, w = 34, j = "RIGHT" },
-    { key = "left", title = "Unsold", x = 370, w = 60, j = "LEFT" },
-    { key = "spent", title = "Spent", x = 432, w = 72, j = "RIGHT" },
-    { key = "net", title = "Sales net", x = 508, w = 72, j = "RIGHT" },
+    { key = "name", title = "Item", x = 30, w = 188, j = "LEFT" },
+    { key = "bought", title = "Bought", x = 222, w = 48, j = "RIGHT" },
+    { key = "ah", title = "AH", x = 274, w = 30, j = "RIGHT" },
+    { key = "vendor", title = "Vendor", x = 308, w = 48, j = "RIGHT" },
+    { key = "de", title = "DE", x = 360, w = 30, j = "RIGHT" },
+    { key = "left", title = "Unsold", x = 394, w = 46, j = "RIGHT" },
+    { key = "spent", title = "Spent", x = 444, w = 62, j = "RIGHT" },
+    { key = "net", title = "Sales net", x = 510, w = 70, j = "RIGHT" },
     { key = "profit", title = "Profit", x = 584, w = 72, j = "RIGHT" },
     { key = "rate", title = "Sells", x = 660, w = 40, j = "RIGHT" },
 }
@@ -29,7 +30,7 @@ W.sortKey, W.sortDesc = "profit", true
 W.offset = 0
 -- The tabs: which items the table shows (counts in their titles), and the search box's text.
 W.TABS = {
-    { key = "all", title = "All" },
+    { key = "all", title = "All", keep = function(it) return not it.folded end },
     { key = "unsold", title = "Unsold", keep = function(it) return it.left > 0 end },
     { key = "sold", title = "Sold", keep = function(it) return it.sold > 0 or it.waitN > 0 end },
     { key = "de", title = "Disenchanted", keep = function(it) return it.de > 0 or it.deGot > 0 end },
@@ -56,8 +57,11 @@ local function signed(c)
 end
 W.signed = signed
 
+-- What a column sorts by: what its cells show (a material's own sales, not those moved to the
+-- disenchanted items' rows).
+W.SORT_FIELD = { ah = "ownAH", vendor = "ownVendor", net = "ownNet" }
 function W.sort()
-    local k, desc = W.sortKey, W.sortDesc
+    local k, desc = W.SORT_FIELD[W.sortKey] or W.sortKey, W.sortDesc
     table.sort(list, function(a, b)
         local x, y = a[k], b[k]
         if k == "rate" then
@@ -181,30 +185,36 @@ function W.summary(t)
     return text
 end
 
--- One item's cells.
+-- One item's cells. Each amount shows in one place: a disenchanted item's row holds what its
+-- materials did (purple: Sales net and Profit from them); a material's row holds only its own
+-- (units bought, other sales, units still held).
 function W.cells(it)
     local q = it.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(it.id))
     local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     local hex = c and c.hex or "|cffffffff"
     local dim = "|cff666666-|r"
-    -- a disenchanted item shows its materials' sales (purple) and their profit; a material from
-    -- disenchanting shows how many came (+n DE) and the cost it carries (purple)
-    local net = dim
-    if it.net > 0 or it.waitNet > 0 then
-        net = ns.money(it.net + it.waitNet)
-        net = it.waitNet > 0 and "|cffffd100" .. net .. "|r" or net
-    elseif it.matSold and it.matSold > 0 then
-        net = de(ns.money(it.matNet))
+    local net = it.ownNet
+    local netText = dim
+    if net > 0 or it.waitNet > 0 then
+        netText = ns.money(net + it.waitNet)
+        netText = it.waitNet > 0 and "|cffffd100" .. netText .. "|r" or netText
+    elseif (it.matSold or 0) > 0 then
+        netText = de(ns.money(it.matNet))
+    elseif it.deMissing then
+        netText = "|cff9aa3adnot recorded|r"
     end
+    local mine = it.matched - (it.deUsed or 0) > 0 or it.waitN > 0 or (it.matSold or 0) > 0 or it.lost > 0
+        or (it.deGot > 0 and it.profit ~= 0)
     return {
         name = hex .. "[" .. it.name .. "]|r",
-        bought = it.bought > 0 and tostring(it.bought) or (it.deGot > 0 and de(("+%d DE"):format(it.deGot))) or dim,
-        sold = (it.sold > 0 or it.waitN > 0) and tostring(it.sold + it.waitN) or dim,
-        expired = it.expired > 0 and tostring(it.expired) or dim,
-        left = it.left > 0 and tostring(it.left) or (it.de > 0 and de(("DE'd %d"):format(it.de))) or dim,
-        spent = it.spent > 0 and ns.money(it.spent) or (it.deCost > 0 and de(ns.money(it.deCost))) or dim,
-        net = net,
-        profit = (it.matched > 0 or it.waitN > 0 or (it.matSold or 0) > 0 or it.lost > 0) and signed(it.profit) or dim,
+        bought = it.bought > 0 and tostring(it.bought) or dim,
+        ah = it.ownAH > 0 and (it.waitN > 0 and "|cffffd100" .. it.ownAH .. "|r" or tostring(it.ownAH)) or dim,
+        vendor = it.ownVendor > 0 and tostring(it.ownVendor) or dim,
+        de = it.de > 0 and de(tostring(it.de)) or dim,
+        left = it.left > 0 and tostring(it.left) or dim,
+        spent = it.spent > 0 and ns.money(it.spent) or dim,
+        net = netText,
+        profit = mine and signed(it.profit) or dim,
         rate = it.rate and ("%.0f%%"):format(it.rate * 100) or dim,
     }
 end
@@ -223,7 +233,10 @@ function W.details(it)
     if it.waitN > 0 then
         add("|cffffd100sold %d more, gold in the mail: about %s (price less the AH cut)|r", it.waitN, ns.money(it.waitNet))
     end
-    if it.de > 0 then
+    if it.deMissing then
+        add("|cff9aa3addisenchanted %d, but no materials were recorded (disenchanted before 0.2.63, or the"
+            .. " loot wasn't seen): their sales show on the material's row, as other sales|r", it.de)
+    elseif it.de > 0 then
         add(de("disenchanted %d (worth about %s in materials then)"), it.de, ns.money(it.deValue))
         if it.mats then
             local m = {}
@@ -245,8 +258,12 @@ function W.details(it)
         table.sort(f)
         add(de("%d from disenchanting %s; they carry those items' cost, %s"), it.deGot, table.concat(f, ", "),
             ns.money(it.deCost))
-        if it.matDone and it.matDone ~= 0 then
-            add(de("the profit on those sold (%s) is counted on the disenchanted items' rows"), signed(it.matDone))
+        if (it.deUsed or 0) > 0 then
+            add(de("%d of those sold for %s net: shown on the disenchanted items' rows, with their profit (%s)"),
+                it.deUsed, ns.money(it.netMoved or 0), signed(it.matDone or 0))
+        end
+        if it.sold - (it.deUsed or 0) > 0 then
+            add("this row: the other %d sold (bought by the sniper, or other sales)", it.sold - (it.deUsed or 0))
         end
     end
     if it.lost > 0 then
@@ -313,8 +330,6 @@ local function makeRow(i, above)
         t:SetWidth(c.w)
         row.cells[c.key] = t
     end
-    row.tag = K.tag(f) -- "DE'd 2" in the Unsold column
-    row.tag:SetPoint("LEFT", COLS[5].x, 0)
     f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     f:SetScript("OnClick", function(_, button)
         local it = row.item
@@ -353,7 +368,6 @@ local function fill(row, it, note)
     if not it then
         row.icon:SetTexture(nil)
         row.iconBorder:Hide()
-        row.tag:Hide()
         for k, t in pairs(row.cells) do
             t:SetText(k == "name" and note or "")
         end
@@ -367,14 +381,6 @@ local function fill(row, it, note)
     local cells = W.cells(it)
     for k, t in pairs(row.cells) do
         t:SetText(ns.coinify(cells[k]))
-    end
-    -- the disenchanted count as a tag, in place of the plain unsold count
-    if it.left == 0 and it.de > 0 then
-        row.cells.left:SetText("")
-        local c = K.TAGS.de
-        K.setTag(row.tag, ("DE'd %d"):format(it.de), c[2], c[3])
-    else
-        row.tag:Hide()
     end
 end
 
