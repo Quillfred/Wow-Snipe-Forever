@@ -1266,7 +1266,9 @@ do
         if (i % 2 == phase) ~= (k == "rare") then rareFirst = false end
         if k ~= "rare" then others[#others + 1] = k end
     end
-    for i = 1, #others - 1 do
+    -- (the first is Start's extra greenHigh round, outside the cycle: what follows it depends on
+    -- where the cycle stood)
+    for i = 2, #others - 1 do
         local a, b = others[i] == "goods" or others[i] == "vendor", others[i + 1] == "goods" or others[i + 1] == "vendor"
         if a == b then alternate = false end
     end
