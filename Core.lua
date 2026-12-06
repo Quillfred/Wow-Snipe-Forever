@@ -1155,6 +1155,9 @@ SlashCmdList.FOREVERSNIPER = function(msg)
             ns.UI.report(lines)
         end
         build()
+    elseif cmd == "ledger" and rest == "undo" then
+        local name = ns.Ledger.undoRemove()
+        ns.print(name and ("put %s back in the ledger"):format(name) or "nothing taken out of the ledger this session")
     elseif cmd == "ledger" and rest == "chat" then
         ns.Ledger.report(ns.print)
     elseif cmd == "ledger" then
@@ -1172,6 +1175,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | price <item> | gate | filtertest | census [levels] | report | ledger [chat] | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | price <item> | gate | filtertest | census [levels] | report | ledger [chat | undo] | set [name value] | reset yes]")
     end
 end

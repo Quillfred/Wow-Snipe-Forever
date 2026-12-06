@@ -3244,6 +3244,33 @@ do
     check(#W.shown() == 1 and W.shown()[1].name == "Copper Ore", "the search box: names holding it, any case")
     W.setFind("")
     check(#W.shown() == 4 and reads == 1, "cleared: every item again, the ledger not read again")
+    -- 0.2.85: shift-right-click takes an item out; /snipe ledger undo puts it back where it was
+    local L0 = ns.realm.ledger
+    local before = { buys = #L0.buys, sales = #L0.sales, expired = #L0.expired }
+    local firstBuy = L0.buys[1]
+    _G.IsShiftKeyDown = function() return false end
+    W.remove({ name = "nothing here" })
+    check(#W.list() == 4, "an item the ledger doesn't hold: nothing taken out")
+    local n = W.remove({ name = "Gilded Cuirass" })
+    local l2, t2 = W.list()
+    check(n == 4 and #l2 == 3 and #L0.buys == before.buys - 2 and #L0.sales == before.sales - 1 and #L0.expired == 0
+        and t2.spent == 310000 - 220000 and lastChat:find("removed Gilded Cuirass", 1, true), "taken out: its buys, sales and expiries")
+    SlashCmdList.FOREVERSNIPER("ledger undo")
+    check(#W.list() == 4 and L0.buys[1] == firstBuy and #L0.buys == before.buys and #L0.sales == before.sales
+        and #L0.expired == before.expired and select(2, W.list()).profit == 220000 and lastChat:find("put Gilded Cuirass back", 1, true),
+        "undo: every record back where it was, the totals as before")
+    SlashCmdList.FOREVERSNIPER("ledger undo")
+    check(lastChat:find("nothing taken out", 1, true), "undo twice: nothing more")
+    local r1 = W.rows[1]
+    local first = r1.item.name
+    r1.frame.scripts.OnClick(r1.frame, "RightButton")
+    check(#W.list() == 4, "a right-click without shift: nothing taken out")
+    _G.IsShiftKeyDown = function() return true end
+    r1.frame.scripts.OnClick(r1.frame, "RightButton")
+    check(#W.list() == 3 and W.list()[1].name ~= first, "shift-right-click on a row: that item taken out")
+    SlashCmdList.FOREVERSNIPER("ledger undo")
+    check(#W.list() == 4 and W.list()[1].name == first, "and back")
+    _G.IsShiftKeyDown = nil
     W.sortBy("name")
     l = W.list()
     check(l[1].name == "Copper Ore" and l[4].name == "Plain Gloves", "a column title sorts (names A-Z)")
@@ -3251,8 +3278,9 @@ do
     check(W.list()[1].name == "Plain Gloves", "the same title again: reversed")
     W.sortBy("profit")
     -- a new buy shows at once
+    local reads0 = reads
     G.bought(13303, 13303, "Silk Cloth", 10, 9000, "market", wall)
-    check(reads == 2 and #W.list() == 5, "a buy updates the open window")
+    check(reads == reads0 + 1 and #W.list() == 5, "a buy updates the open window")
     check(not W.bar:IsShown() and not W.barUp:IsShown(), "every item fits: no scroll bar")
     -- an item with no id (a sale of something the sniper never bought): click doesn't error
     local gi = _G.GetItemInfo

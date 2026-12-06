@@ -282,6 +282,7 @@ local function hover(row)
         GameTooltip:AddLine(ns.coinify(line), 1, 1, 1, true)
     end
     GameTooltip:AddLine("click: search the AH; shift-click: link in chat", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("shift-right-click: remove from the ledger (/snipe ledger undo puts it back)", 0.6, 0.6, 0.6)
     GameTooltip:Show()
 end
 
@@ -314,10 +315,16 @@ local function makeRow(i, above)
     end
     row.tag = K.tag(f) -- "DE'd 2" in the Unsold column
     row.tag:SetPoint("LEFT", COLS[5].x, 0)
-    f:RegisterForClicks("LeftButtonUp")
-    f:SetScript("OnClick", function()
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    f:SetScript("OnClick", function(_, button)
         local it = row.item
         if not it then
+            return
+        end
+        if button == "RightButton" then
+            if IsShiftKeyDown and IsShiftKeyDown() then
+                W.remove(it)
+            end
             return
         end
         if IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
@@ -489,6 +496,7 @@ local function make()
     for i = 1, W.ROWS do
         rows[i] = makeRow(i, i == 1 and head or rows[i - 1].frame)
     end
+    W.rows = rows
     -- the scroll bar, at the rows' right edge (the columns end before it): a knob to drag, the
     -- track to click; shown only when there are more items than rows
     bar = CreateFrame("Slider", nil, frame)
@@ -609,6 +617,18 @@ local function make()
     frame:SetScript("OnMouseWheel", function(_, delta)
         W.scroll(-delta * 3)
     end)
+end
+
+-- Shift-right-click on a row: the item comes out of the ledger (undo: /snipe ledger undo).
+function W.remove(it)
+    local n = ns.Ledger.remove(it.name)
+    if n > 0 then
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+        ns.print(("removed %s from the ledger (%d records); /snipe ledger undo puts it back"):format(it.name, n))
+    end
+    return n
 end
 
 function W.setTab(key)

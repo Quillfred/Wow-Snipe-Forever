@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.84.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.85.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -906,6 +906,14 @@ its text is for copying.
 - Item icons show in both tables (from the item data the client always holds).
 - Coloured amounts (a disenchanted item's materials sold, gold in the mail) show coins too: the
   colour code before them no longer hid them.
+
+### Remove a line from the ledger (0.2.85)
+
+Shift-right-click an item's row in the ledger window: every record of that item (its buys,
+disenchanted materials of that name, sales, expiries and posts) comes out, and the totals follow.
+A plain right-click does nothing. `/snipe ledger undo` puts the last item taken out back, each
+record where it was (this session only). Materials disenchanted from a removed item stay, with
+their cost.
 
 ## Not yet
 

@@ -61,6 +61,58 @@ local function rebuild()
 end
 G.rebuild = rebuild
 
+-- Take an item out of the ledger (shift-right-click on its row): every record of that name.
+-- The last one taken out can be put back this session (/snipe ledger undo), each record where it
+-- was, so buys still match sales oldest first.
+G.LISTS = { "buys", "mats", "sales", "expired", "posts" }
+local removed -- { name, [list] = { { index, record } } }
+function G.remove(name)
+    local l = book()
+    if not (l and name) then
+        return 0
+    end
+    local out, n = { name = name }, 0
+    for _, k in ipairs(G.LISTS) do
+        local keep, gone = {}, {}
+        for i, r in ipairs(l[k] or {}) do
+            if r.name == name then
+                gone[#gone + 1] = { i, r }
+            else
+                keep[#keep + 1] = r
+            end
+        end
+        if #gone > 0 then
+            l[k] = keep
+            n = n + #gone
+        end
+        out[k] = gone
+    end
+    if n > 0 then
+        removed = out
+        rebuild()
+        G.changed()
+    end
+    return n
+end
+
+-- Put the last item taken out back; its name, or nil.
+function G.undoRemove()
+    local l, r = book(), removed
+    if not (l and r) then
+        return nil
+    end
+    for _, k in ipairs(G.LISTS) do
+        for _, e in ipairs(r[k]) do -- by index, lowest first: each lands where it was
+            l[k] = l[k] or {}
+            table.insert(l[k], math.min(e[1], #l[k] + 1), e[2])
+        end
+    end
+    removed = nil
+    rebuild()
+    G.changed()
+    return r.name
+end
+
 -- Sold / expired units of this version, smoothed ((sold + 1) / (all + 2)), once there are
 -- MIN_OUTCOMES; nil before that.
 function G.sellThrough(key)
