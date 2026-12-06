@@ -200,6 +200,7 @@ function U.refresh()
 end
 
 -- The report window: all status lines in small, selectable text.
+U.REPORT_MIN_W, U.REPORT_MIN_H = 400, 200
 local reportFrame, reportBox
 function U.reportShown()
     return reportFrame and reportFrame:IsShown()
@@ -213,8 +214,34 @@ function U.report(lines)
     U.reportText = text
     if not reportFrame then
         reportFrame = CreateFrame("Frame", "ForeverSniperReport", UIParent, "BasicFrameTemplateWithInset")
-        reportFrame:SetSize(760, 600)
+        local size = ns.db.sizes.report
+        local width = size and size[1] or 760
+        reportFrame:SetSize(width, size and size[2] or 600)
         place(reportFrame, "report", "CENTER", "CENTER", 0, 0)
+        -- Resizable from the bottom-right corner; the size is kept like the position.
+        reportFrame:SetResizable(true)
+        if reportFrame.SetResizeBounds then
+            reportFrame:SetResizeBounds(U.REPORT_MIN_W, U.REPORT_MIN_H)
+        elseif reportFrame.SetMinResize then
+            reportFrame:SetMinResize(U.REPORT_MIN_W, U.REPORT_MIN_H)
+        end
+        local grip = CreateFrame("Button", nil, reportFrame)
+        grip:SetSize(16, 16)
+        grip:SetPoint("BOTTOMRIGHT", -4, 4)
+        grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+        grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+        grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+        grip:SetScript("OnMouseDown", function()
+            reportFrame:StartSizing("BOTTOMRIGHT")
+        end)
+        grip:SetScript("OnMouseUp", function()
+            reportFrame:StopMovingOrSizing()
+            local point, _, relPoint, x, y = reportFrame:GetPoint(1)
+            if point then
+                ns.db.windows.report = { point, relPoint, x, y }
+            end
+            ns.db.sizes.report = { math.floor(reportFrame:GetWidth() + 0.5), math.floor(reportFrame:GetHeight() + 0.5) }
+        end)
         reportFrame:SetFrameStrata("DIALOG")
         reportFrame:SetMovable(true)
         reportFrame:EnableMouse(true)
@@ -228,12 +255,15 @@ function U.report(lines)
         title:SetText("Forever Sniper report  (Ctrl+A, Ctrl+C to copy)")
         local scroll = CreateFrame("ScrollFrame", nil, reportFrame, "UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT", 10, -28)
-        scroll:SetPoint("BOTTOMRIGHT", -30, 10)
+        scroll:SetPoint("BOTTOMRIGHT", -30, 22) -- room for the resize grip
         reportBox = CreateFrame("EditBox", nil, scroll)
         reportBox:SetMultiLine(true)
         reportBox:SetAutoFocus(false)
         reportBox:SetFontObject(GameFontHighlightSmall)
-        reportBox:SetWidth(715)
+        reportBox:SetWidth(width - 45)
+        reportFrame:SetScript("OnSizeChanged", function(_, w)
+            reportBox:SetWidth(w - 45) -- the text wraps to the new width
+        end)
         reportBox:SetScript("OnEscapePressed", function()
             reportFrame:Hide()
         end)

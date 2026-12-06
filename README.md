@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.27.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.28.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -50,6 +50,8 @@ defaults: each 4 rounds are two Rare+, one goods or vendor and one big gear roun
 reaches N every kind of round has run.
 
 Both windows (the sniper window and the report) stay where you drag them, across `/reload` and logins.
+The report window can be resized from its bottom-right corner (0.2.28, at least 400 x 200); its size
+is kept the same way.
 
 Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | price <item> | filtertest | census | report | set [name value] | reset yes`.
 

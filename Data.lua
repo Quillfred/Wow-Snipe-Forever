@@ -100,6 +100,16 @@ function D.load(raw, day)
             raw.windows[k] = nil
         end
     end
+    -- Window sizes {width, height} (the report window is resizable); a bad entry gets the default.
+    if type(raw.sizes) ~= "table" then
+        raw.sizes = {}
+    end
+    for k, sz in pairs(raw.sizes) do
+        if k ~= "report" or type(sz) ~= "table" or not P.finite(sz[1]) or not P.finite(sz[2])
+            or sz[1] < 400 or sz[2] < 200 or sz[1] > 10000 or sz[2] > 10000 then
+            raw.sizes[k] = nil
+        end
+    end
     if type(raw.suffixNames) ~= "table" then
         raw.suffixNames = {}
     end

@@ -1480,5 +1480,27 @@ check(wdb.windows.main and wdb.windows.main[3] == 5 and not wdb.windows.report a
     "saved window spots validated at load")
 check(type(ns.Data.load({ version = 1, windows = "x" }, 100).windows) == "table", "bad windows table reset")
 
+-- The report window resizes from its corner grip: the size is saved, the text follows the width.
+do
+    local grip, report
+    for _, f in ipairs(frames) do
+        if f.scripts.OnMouseUp then grip = f end
+        if f.scripts.OnSizeChanged then report = f end
+    end
+    check(grip and report, "report window has a resize grip")
+    if grip and report then
+        report.GetWidth, report.GetHeight = function() return 900.4 end, function() return 700 end
+        grip.scripts.OnMouseDown(grip)
+        grip.scripts.OnMouseUp(grip)
+        local sz = ns.db.sizes.report
+        check(sz and sz[1] == 900 and sz[2] == 700, "report size saved when resized")
+    end
+    local sdb = ns.Data.load({ version = 1, sizes = { report = { 900, 700 }, main = { 900, 700 } } }, 100)
+    check(sdb.sizes.report and sdb.sizes.report[1] == 900 and not sdb.sizes.main, "saved sizes: report only")
+    check(not ns.Data.load({ version = 1, sizes = { report = { 50, 700 } } }, 100).sizes.report,
+        "a size under the minimum is dropped")
+    check(type(ns.Data.load({ version = 1, sizes = "x" }, 100).sizes) == "table", "bad sizes table reset")
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)
