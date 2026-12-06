@@ -229,6 +229,42 @@ do -- sale speed
     for i = 1, 10 do many[i] = { i, 1, "s" .. i } end
     check(#snapOf(many, 100).levels == 3 * P.SNAP_ROWS, "snapshot: at most SNAP_ROWS listings kept")
     check(snapOf({ { 10, 1 } }, 10).sellers[1] == "", "an unknown seller is kept as one")
+    -- 0.2.63: flips. A seller with none of it at the last look lists it, above the cheapest unit
+    -- gone: another reseller bought those units, no end buyer
+    local _, _, _, set = P.snapLevels(R({ { 10, 3, "a" }, { 12, 2, "b" }, { 20, 9, "a" }, { 30, 1, "d" }, { 31, 1 } }), 12)
+    check(set == "\1a\1b\1d\1", "every seller of it, once each, unknown ones left out")
+    check(select(4, P.snapLevels(R({ { 10, 1 } }), 10)) == nil, "no known seller: no seller list")
+    local flipSnap = snapOf({ { 10, 3, "a" }, { 12, 2, "b" }, { 20, 9, "a" } }, 12)
+    local before = "\1a\1b\1d\1"
+    local s0, p0, n0, f0, to0, from0 = P.salesBetween(flipSnap, R({ { 12, 2, "b" }, { 15, 1, "e" }, { 20, 9, "a" } }), before)
+    check(s0 == 2 and f0 == 1 and to0 == 15 and from0 == 10 and p0 == 10 and n0 == 2,
+        "a's 3 gone, a new seller lists 1 at 15: 1 flip (the cheapest), 2 sold")
+    local s1 = select(1, P.salesBetween(flipSnap, R({ { 12, 2, "b" }, { 15, 1, "e" }, { 20, 9, "a" } })))
+    check(s1 == 3, "no list of the last look's sellers (after a reload): every unit gone is sold")
+    local s2, _, _, f2 = P.salesBetween(flipSnap, R({ { 12, 2, "b" }, { 15, 1, "d" }, { 20, 9, "a" } }), before)
+    check(s2 == 3 and f2 == 0, "a seller who already listed it (dearer) lists again: no flip")
+    local s3, _, _, f3 = P.salesBetween(flipSnap, R({ { 9, 1, "e" }, { 12, 2, "b" }, { 20, 9, "a" } }), before)
+    check(s3 == 3 and f3 == 0, "a new seller under the units gone: an undercut, no flip")
+    local s4, _, _, f4 = P.salesBetween(flipSnap, R({ { 12, 2, "b" }, { 15, 1, "b" }, { 20, 9, "a" } }), before)
+    check(s4 == 3 and f4 == 0, "a seller of the cheap listings lists more: no flip")
+    local s5, p5, n5, f5, to5 = P.salesBetween(flipSnap, R({ { 12, 2, "b" }, { 13, 4, "f" }, { 14, 2, "e" }, { 20, 9, "a" } }), before)
+    check(s5 == 0 and p5 == nil and n5 == nil and f5 == 3 and to5 == 13, "more relisted than went: all 3 flips, the lowest relist 13")
+    local s6, _, _, f6 = P.salesBetween(flipSnap, R({ { 12, 2, "b" }, { 15, 1, "" }, { 20, 9, "a" } }), before)
+    check(s6 == 3 and f6 == 0, "an unknown seller is no flip")
+    local s7, _, _, f7 = P.salesBetween(flipSnap, R({ { 10, 1, "e" }, { 12, 2, "b" }, { 20, 9, "a" } }), before)
+    check(s7 == 3 and f7 == 0, "a new seller at the very price that went: no flip")
+    local medSnap = snapOf({ { 10, 2, "a" }, { 12, 1, "b" } }, 12)
+    local s8, p8 = P.salesBetween(medSnap, R({ { 15, 2, "e" } }), "\1a\1b\1")
+    check(s8 == 1 and p8 == 12, "flips take the cheapest units gone: the sold price is of the rest")
+    local kept = { to = 5, from = 4, n = 1, at = 1000 }
+    check(P.keepFlip(nil, kept, 1000 + 86399) == kept and P.keepFlip(nil, kept, 1000 + 86400) == nil
+        and P.keepFlip("new", kept, 1000) == "new" and P.keepFlip(nil, nil, 1000) == nil, "a flip is kept a day")
+    local wv = P.marketValue({ [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 30000, flips = 3 },
+        [10] = { p = { 100 }, s = { 0.1 }, sold = 1, secs = 3000, flips = 1 } }, 11)
+    check(wv.flips == 4 and wv.sold == 3 and wv.rate == 3 / 33000 * 86400, "flips summed apart: not in the sale speed")
+    local cd = P.cleanDays({ [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 300, flips = 3 },
+        [10] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 300, flips = "x" } }, 11)
+    check(cd[11].flips == 3 and cd[10].flips == nil, "saved flips kept when sound, dropped when not")
     check(P.speedCap(2.4, 3) == 7 and P.speedCap(nil, 3) == 0, "speed cap")
     local clean, bad = P.cleanDays({ [10] = { p = {}, s = {}, sold = 3, secs = 100 }, [11] = { p = { 5 }, s = { 0.1 }, sold = -1 } }, 12)
     check(clean[10].sold == 3 and clean[11].sold == nil and bad == 1, "sales kept and checked in saved data")
@@ -517,6 +553,14 @@ replicate[#replicate + 1] = { COMMODITY, 20, 20 * 8000, "cheap" } -- 40% of 2g m
 replicate[#replicate + 1] = { COMMODITY, 20, 20 * 20000, "a" }
 replicate[#replicate + 1] = { GEAR, 1, 300000, "b" } -- 30g, market 100g
 replicate[#replicate + 1] = { VENDOR, 1, 100000, "c" } -- 10g, vendors for 20g, no market data
+-- 0.2.63: a flip between the two scans (a new seller relists dearer) and a repost (a known seller)
+local FLIPI, REPOST = 6100, 6101
+items[FLIPI] = { name = "Flip Pattern", vendor = 100 }
+items[REPOST] = { name = "Repost Pattern", vendor = 100 }
+replicate[#replicate + 1] = { FLIPI, 1, 50000, "seller1" }
+replicate[#replicate + 1] = { FLIPI, 1, 150000, "seller2" }
+replicate[#replicate + 1] = { REPOST, 1, 50000, "a1" }
+replicate[#replicate + 1] = { REPOST, 1, 150000, "a2" }
 local SFX = 6500 -- random-suffix gear: priced per suffix, from each auction's link
 items[SFX] = { name = "Bandit Cloak", vendor = 5000, gearLevel = 40, classID = 4 }
 local function sfxLink(sfx) return "|cnIQ2:|Hitem:" .. SFX .. "::::::" .. sfx .. ":12345:40|h[Bandit Cloak]|h|r" end
@@ -547,7 +591,7 @@ repeat
 until ns.Scan.state == "idle" or n > 5000
 local cpu = os.clock() - t0
 
-check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250011, "full scan read")
+check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250015, "full scan read")
 print(("full scan of %d rows: %.2fs CPU in this test (Lua 5.1), %d frames; read %.0fms, evaluate %.0fms")
     :format(ns.Scan.last.rows, cpu, n, ns.Scan.last.readMs, ns.Scan.last.evalMs))
 check(ns.realm.items[10001] and ns.realm.items[10001][today], "scan recorded into history")
@@ -723,6 +767,12 @@ replicate[#replicate + 1] = { 6000, 1, 100, "z" } -- the answer arrives
 for i, r in ipairs(replicate) do -- the cheap gear sold since the first scan
     if r[1] == GEAR then replicate[i] = { 6002, 1, 100, "q" } end
     if r[1] == COMMODITY and r[3] == 20 * 8000 then replicate[i] = { COMMODITY, 16, 16 * 8000, "cheap" } end -- 4 sold at 8000 (under SOLD_MIN)
+    if r[1] == FLIPI and r[4] == "seller1" then replicate[i] = { FLIPI, 1, 90000, "flipper" } end
+    if r[1] == REPOST and r[4] == "a1" then replicate[i] = { REPOST, 1, 90000, "a2" } end
+    if r[1] == REPOST and r[4] == "a2" then replicate[i] = { REPOST, 1, 1, "gone" } end
+end
+for i = #replicate, 1, -1 do
+    if replicate[i][4] == "gone" then table.remove(replicate, i) end
 end
 local sit10001 = ns.realm.snap[10001] and ns.realm.snap[10001].sitSince
 clock = clock + 6
@@ -744,6 +794,12 @@ do -- sale speed from the two scans 921 s apart
     check(sc.sitU == 8000 and sc.sitC == 16 and sc.sitSince == sc.at, "cheapest level changed: sitting from this scan")
     check(#s1.levels % 3 == 0 and #s1.levels <= 3 * ns.Pricing.SNAP_ROWS and #s1.sellers == #s1.totals,
         "listings saved flat, with sellers, capped")
+    local fd, fs = ns.realm.items[FLIPI][today], ns.realm.snap[FLIPI]
+    check(fd.flips == 1 and fd.sold == 0 and fd.gp == nil, "bought and relisted by a new seller: a flip, no sale")
+    check(fs.flip and fs.flip.from == 50000 and fs.flip.to == 90000 and fs.flip.n == 1 and fs.flip.at == fs.at,
+        "the flip kept with the snapshot")
+    local rd = ns.realm.items[REPOST][today]
+    check(rd.sold == 1 and rd.flips == nil and ns.realm.snap[REPOST].flip == nil, "a known seller's relist: a sale, no flip")
 end
 
 -- Test buy: buys one, capped.
@@ -2366,6 +2422,82 @@ do
     local b = ns.realm.ledger.buys[1]
     check(b.left == 1 and b.de == 1 and b.deValue == 64125 and ns.UI.statusText():find("disenchanted Bracers of Dust"),
         "a disenchant leaves the stock with its value")
+    -- 0.2.63: its materials, looted just after, go into the ledger at the item's cost (10000 here)
+    _G.LOOT_ITEM_SELF, _G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
+    local dustLink = "|cffffffff|Hitem:8100::::::::|h[Strange Dust]|h|r"
+    local essLink = "|cff1eff00|Hitem:8200::::::::|h[Lesser Essence]|h|r"
+    check(select(2, E.parseLoot("You receive loot: " .. dustLink .. "x3.")) == 3
+        and E.parseLoot("You receive loot: " .. essLink .. ".") == essLink and E.parseLoot("Hello") == nil,
+        "loot messages read: the link and count")
+    check(E.lootPattern("Vous recevez le butin : %s.") == "^Vous recevez le butin : %(%.%+%)%.$"
+        or E.lootPattern("Vous recevez le butin : %s.") == "^Vous recevez le butin : (.+)%.$", "a localized text as a pattern")
+    local spent0 = select(2, G.items(wall)).spent
+    fire("CHAT_MSG_LOOT", "You receive loot: " .. dustLink .. "x3.")
+    fire("CHAT_MSG_LOOT", "You receive loot: |Hitem:9999::::::::|h[Rock]|h.") -- not one of its materials
+    fire("CHAT_MSG_LOOT", "You receive loot: " .. essLink .. ".")
+    local mats = ns.realm.ledger.mats
+    local pd, pe = ns.Value.matPrice(DST, day), ns.Value.matPrice(ESS, day)
+    local dustCost = math.floor(10000 * pd * 3 / (pd * 3 + pe) + 0.5)
+    check(mats and #mats == 2 and mats[1].name == "Strange Dust" and mats[1].qty == 3 and mats[1].left == 3
+        and mats[2].name == "Lesser Essence" and mats[2].qty == 1 and mats[1].from == "Bracers of Dust",
+        "the materials of the disenchant recorded, not the rock")
+    check(mats[1].cost == dustCost and mats[1].cost + mats[2].cost == 10000,
+        "the item's cost split by the materials' value, adding up exactly: " .. mats[1].cost .. "+" .. mats[2].cost)
+    local list, tot = G.items(wall)
+    local dustRow
+    for _, it in ipairs(list) do if it.name == "Strange Dust" then dustRow = it end end
+    check(tot.spent == spent0 and dustRow and dustRow.left == 3 and dustRow.bought == 0 and dustRow.stock == dustCost,
+        "materials are stock at cost, not more spending")
+    fire("CHAT_MSG_LOOT", "You receive loot: " .. dustLink .. "x2.")
+    check(mats[1].qty == 5 and #mats == 2 and mats[1].cost + mats[2].cost == 10000, "more of a material: one record, cost split again")
+    -- Post next offers them from the bags, at their share of the cost
+    bags[2][7] = { itemID = DST, hyperlink = dustLink, stackCount = 5 }
+    local offer
+    for _, c in ipairs(ns.Sell.candidates()) do if c.id == DST then offer = c end end
+    check(offer and offer.qty == 5 and offer.bag == 2 and offer.slot == 7 and offer.costPer == mats[1].cost / 5,
+        "Post next offers the disenchanted materials")
+    bags[2][7] = nil
+    -- a sale by mail is matched to them
+    _G.AUCTION_SOLD_MAIL_SUBJECT = "Auction successful: %s"
+    local box = { { subject = "Auction successful: Strange Dust (2)", daysLeft = 29.9,
+        invoice = { name = "Strange Dust", bid = 30000, cut = 1500, count = 2 } } }
+    _G.GetInboxNumItems = function() return #box, #box end
+    _G.GetInboxHeaderInfo = function(i) return nil, nil, "Auction House", box[i].subject, 0, 0, box[i].daysLeft, 0 end
+    _G.GetInboxInvoiceInfo = function(i) local v = box[i].invoice return "seller", v.name, "Buyer", v.bid, v.bid, 100, v.cut, 0, 0, 0, v.count end
+    G.readInbox()
+    local sale = ns.realm.ledger.sales[#ns.realm.ledger.sales]
+    check(sale.name == "Strange Dust" and sale.matched == 2 and sale.cost == math.floor(mats[1].cost / 5 * 2 + 0.5)
+        and mats[1].left == 3, "a sale of the materials matched to their cost")
+    -- an expiry of the materials is filed under their own key
+    _G.AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
+    box[2] = { subject = "Auction expired: Strange Dust", daysLeft = 29.95, items = { { name = "Strange Dust", count = 1 } } }
+    _G.GetInboxHeaderInfo = function(i) return nil, nil, "Auction House", box[i].subject, 0, 0, box[i].daysLeft, #(box[i].items or {}) end
+    _G.GetInboxInvoiceInfo = function(i) local v = box[i].invoice if v then return "seller", v.name, "Buyer", v.bid, v.bid, 100, v.cut, 0, 0, 0, v.count end end
+    _G.GetInboxItem = function(i, j) local it = box[i].items and box[i].items[j] if it then return it.name, 1, nil, it.count end end
+    G.readInbox()
+    local ex = ns.realm.ledger.expired[#ns.realm.ledger.expired]
+    check(ex and ex.name == "Strange Dust" and ex.key == DST, "an expiry of the materials: under their key")
+    _G.GetInboxNumItems, _G.GetInboxHeaderInfo, _G.GetInboxInvoiceInfo, _G.AUCTION_SOLD_MAIL_SUBJECT = nil, nil, nil, nil
+    _G.GetInboxItem, _G.AUCTION_EXPIRED_MAIL_SUBJECT = nil, nil
+    -- materials with no value known: the cost split by units, the shares adding up exactly
+    local nb = { from = "X", cost = 10001, recs = {} }
+    G.deMat(nb, 91001, "Unpriced A", 1)
+    G.deMat(nb, 91002, "Unpriced B", 1)
+    check(nb.recs[1].cost + nb.recs[2].cost == 10001 and math.abs(nb.recs[1].cost - nb.recs[2].cost) <= 1,
+        "no values known: split by units, rounding kept exact: " .. nb.recs[1].cost .. "+" .. nb.recs[2].cost)
+    local mb = { from = "X", cost = 9000, recs = {} }
+    G.deMat(mb, DST, "Strange Dust", 1)
+    G.deMat(mb, 91003, "Unpriced C", 2)
+    check(mb.recs[1].cost == 3000 and mb.recs[2].cost == 6000, "one value unknown: split by units")
+    for _ = 1, 4 do table.remove(ns.realm.ledger.mats) end
+    -- loot long after the disenchant is not its
+    clock = clock + E.LOOT_SECS + 1
+    fire("CHAT_MSG_LOOT", "You receive loot: " .. essLink .. ".")
+    check(mats[2].qty == 1 and #mats == 2, "loot after LOOT_SECS: not the disenchant's")
+    -- saved materials are checked on load
+    mats[#mats + 1] = { at = wall, id = DST, key = DST, name = "Strange Dust", qty = 1, left = 2, cost = 1 }
+    ns.realm.ledger = G.clean(ns.realm.ledger, wall)
+    check(#ns.realm.ledger.mats == 2, "a bad saved material (more left than looted) dropped")
     fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 13262)
     check(b.left == 1 and b.de == 1, "a disenchant not started by the button changes nothing")
     btn.scripts.PreClick(btn)
@@ -2403,8 +2535,45 @@ do
     _G.IsPlayerSpell = function() return false end
     E.onBags()
     check(E.next == nil and attr.macrotext == "", "without Disenchant nothing is offered")
-    -- cost of one pick with full bags
+    -- the button covers Post next while the ledger window shows; floats where it was otherwise
     _G.IsPlayerSpell = function(id) return id == 13262 end
+    b.left = 1
+    bags[3][1] = keep
+    local W = ns.LedgerWindow
+    local realPB = W.postButton
+    local visible = true
+    W.postButton = { IsVisible = function() return visible end, GetLeft = function() return 100 end,
+        GetBottom = function() return 50 end, GetWidth = function() return 80 end, GetHeight = function() return 22 end,
+        GetEffectiveScale = function() return 1.5 end }
+    local placed = {}
+    btn.GetEffectiveScale = function() return 1 end
+    btn.SetPoint = function(_, ...) placed.point = { ... } end
+    btn.SetSize = function(_, w, h) placed.w, placed.h = w, h end
+    btn.SetFrameStrata = function(_, st) placed.strata = st end
+    btn.ClearAllPoints = function() end
+    E.onBags()
+    check(E.next and btn:IsShown() and E.docked() and placed.point[4] == 150 and placed.point[5] == 75
+        and placed.w == (80 + E.DOCK_EXTRA) * 1.5 and placed.h == 33 and placed.strata == "DIALOG",
+        "something to disenchant, ledger open: the button covers Post next")
+    visible = false
+    E.place()
+    check(not E.docked() and placed.w == 220, "ledger closed: back to its own place")
+    placed.w = nil
+    E.place()
+    check(placed.w == nil, "already in its own place: not moved again")
+    visible = true
+    combat = true
+    E.place()
+    check(not E.docked(), "in combat: not moved")
+    combat = false
+    E.onCombatEnd()
+    check(E.docked(), "moved once combat ends")
+    b.left = 0
+    E.onBags()
+    check(not btn:IsShown() and not E.docked(), "nothing left to disenchant: Post next shows again")
+    W.postButton = realPB
+    b.left = 1 -- one to disenchant again, for the timing below
+    -- cost of one pick with full bags
     for bg = 0, 4 do for sl = 1, 16 do bags[bg][sl] = bags[bg][sl] or { itemID = 9999, hyperlink = "|Hitem:9999|h[Rock]|h" } end end
     local t0 = os.clock()
     for _ = 1, 100 do E.pick() end
@@ -3557,6 +3726,54 @@ do
     local txt = table.concat(out, "\n")
     check(txt:find("seen selling for about", 1, true) and txt:find("under 85% of the listings", 1, true)
         and txt:find("unchanged for", 1, true), "/snipe price shows the sold price and sitting time:\n" .. txt)
+    -- 0.2.63: bought by resellers more than by end buyers: no resale deal
+    local function flipHist(sold, flips)
+        local h = hist(500000)
+        for dd = today - 5, today - 1 do h[dd].sold, h[dd].flips = 0, nil end
+        h[today - 1].sold, h[today - 1].flips = sold, flips
+        return h
+    end
+    v = value(flipHist(3, 3))
+    check(v.market and not v.flipped and v.flips == 3, "as many flips as sales: still valued")
+    v = value(flipHist(3, 4))
+    check(v.market == nil and v.flipped and v.flips == 4, "more flips than sales: no resale value")
+    v = value(flipHist(1, 1))
+    check(v.market and not v.flipped, "1 flip against 1 sale: valued")
+    v = value(flipHist(0, 1))
+    check(not v.flipped, "a single flip (under FLIP_MIN): not held back for flips")
+    v = value(flipHist(1, 2))
+    check(v.flipped and v.market == nil, "2 flips against 1 sale: held back")
+    ns.realm.snap[GS] = nil
+    searchResults[GS] = { item = { { 300000, 1, 9904 }, { 900000, 1, 9905 } } }
+    value(flipHist(3, 4))
+    local fd = recheck()
+    check(fd == nil and Dl.fails[1].class == "mostly bought by resellers", "a deal check: held back, its own miss class")
+    value(flipHist(3, 1))
+    ns.realm.snap[GS] = { at = wall, level = 1, flip = { to = 300000, from = 200000, n = 1, at = wall - 600 } }
+    fd = recheck()
+    check(fd and fd.flips == 1 and fd.flip and fd.flip.to == 300000, "a deal carries its flips and the last relist")
+    ev = U.evidence(fd)
+    check(ev and ev:find("likely another reseller's: one went at 20g 00s", 1, true)
+        and ev:find("1 bought by resellers in 7 days", 1, true), "evidence: the relist and the flips: " .. tostring(ev))
+    check(not U.evidence({ unit = 310000, flip = fd.flip }), "another price than the relist: not called a reseller's")
+    check(not U.evidence({ unit = 300000, flip = { to = 300000, from = 1, n = 1, at = wall - 90000 } }),
+        "a relist over a day old: not called a reseller's")
+    out = {}
+    ns.print = function(t) out[#out + 1] = t end
+    value(flipHist(3, 4))
+    SlashCmdList.FOREVERSNIPER("price " .. GS)
+    ns.print = realPrint
+    txt = table.concat(out, "\n")
+    check(txt:find("4 units in 7 days, against 3 sold", 1, true) and txt:find("mostly resellers", 1, true)
+        and txt:find("last flip 10m 00s ago: 1 gone from 20g 00s, a new seller listed at 30g 00s", 1, true),
+        "/snipe price shows flips:\n" .. txt)
+    -- saved flips are checked on load
+    ns.realm.snap[GS].flip.to = "x"
+    ns.realm.snap[GS .. ":5"] = { at = wall, level = 1, flip = { to = 5, from = 4, n = 1, at = wall } }
+    ns.Data.load(ns.db, today)
+    check(ns.realm.snap[GS].flip == nil and ns.realm.snap[GS .. ":5"] and ns.realm.snap[GS .. ":5"].flip.to == 5,
+        "a bad saved flip dropped, a good one kept")
+    ns.realm.snap[GS .. ":5"] = nil
     ns.realm.snap[GS], ns.realm.items[GS] = nil, nil
     ns.Data.clearCache(); V.clear(); Dl.clear()
 end

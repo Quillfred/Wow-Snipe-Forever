@@ -20,6 +20,7 @@ S.SPOILED_WAIT = 120
 
 S.state = "idle" -- idle | waiting | reading | evaluating
 S.last = nil -- timings of the last scan, for /snipe status
+S.sellers = {} -- [price key] = the last look's sellers (P.snapLevels), for flips; not saved
 S.depth = {} -- [commodity id] = { rows, total, cheapest, cap, at }: the last scan's listings
 
 local AH
@@ -404,14 +405,16 @@ local function evalStep()
         -- Sale speed: the cheap units of the last look that are gone now, by seller (a repost
         -- is no sale), and what they sold for (resale is valued at it when under the listings)
         local snap = realm.snap[key]
+        local flip
         if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
-            local sold, gp, gn = P.salesBetween(snap, rows)
+            local sold, gp, gn, flips, flipTo, flipFrom = P.salesBetween(snap, rows, S.sellers[key])
             if sold then
-                D.recordSales(realm, key, sold, job.at - snap.at, day)
+                D.recordSales(realm, key, sold, job.at - snap.at, day, flips)
                 if gp then
                     D.recordGone(realm, key, gp, gn, day)
                 end
             end
+            flip = flips and flips > 0 and { to = flipTo, from = flipFrom, n = flips, at = job.at } or nil
         end
         if price then
             local level = math.floor(price * P.CHEAP_LEVEL)
@@ -424,9 +427,12 @@ local function evalStep()
                 cc = cc + rows[i].c
             end
             local since = snap and snap.sitU == cu and snap.sitC == cc and snap.sitSince or job.at
-            local levels, sellers, totals = P.snapLevels(rows, level)
+            local levels, sellers, totals, all = P.snapLevels(rows, level)
+            -- the last flip seen (kept a day): the deal list says when a listing is another reseller's
+            flip = P.keepFlip(flip, snap and snap.flip, job.at)
             realm.snap[key] = { at = job.at, level = level, levels = levels, sellers = sellers, totals = totals,
-                sitU = cu, sitC = cc, sitSince = since }
+                sitU = cu, sitC = cc, sitSince = since, flip = flip }
+            S.sellers[key] = all -- memory only: the first look after a reload counts no flips
         end
         if V.scanMay(id, rows, limit, reason, worth, cap) then
             job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }
@@ -455,6 +461,7 @@ local function evalStep()
                     end
                 end
                 realm.snap[id] = nil
+                S.sellers[id] = nil
             end
         end
         D.prune(realm, day)

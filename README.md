@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.62.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.63.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -546,6 +546,28 @@ To trace one: `/console taintLog 1`, play until it happens again, `/reload`, and
 - While your pointer is on the game's AH window, the addon sends no searches and starts no full
   scan. The game answers one request at a time, so your own search, post or buy there no longer
   gets "You're doing that too fast" because of the addon's searches.
+
+### Flips, and disenchanting into Post next (0.2.63)
+
+- **Flips.** When cheap units of an item disappear between two full scans and a seller who had
+  none of that item before lists it at a higher price, those units count as flips: another
+  reseller bought them. Flips are kept apart from sales, so the sale speed and the sold price
+  reflect end buyers. An item with at least 2 flips in 7 days, and more flips than sales, is held
+  back as a resale deal (shown as "mostly bought by resellers" among the misses). A deal's details
+  show its flips, and when its listing is likely another reseller's relist ("likely another
+  reseller's: one went at 5g, a new seller listed this 10m ago", for a day). `/snipe price` shows
+  the flips and the last relist. The scan keeps the sellers of the last look in memory only, so
+  the first scan after a login or reload counts every unit gone as sold, as before. A flipper who
+  relists after the next scan isn't caught. Both errors count a flip as a sale, as before 0.2.63.
+- **Disenchanted materials go into the ledger.** The materials looted within a minute of a
+  Disenchant next cast (only ones that item can give) are recorded at the disenchanted item's
+  cost, split by their value. Post next offers them from your bags (reagent bag included), and
+  their sales are matched to that cost. They count as stock, not as more spending.
+- **Disenchant takes Post next's place.** While the ledger window is open and something waits to
+  be disenchanted, the Disenchant button covers Post next and its text, above the windows. Once
+  it's disenchanted the button goes and Post next, now offering the materials, shows again. With
+  the ledger closed the button floats where you put it, as before. It can't move during combat;
+  it moves when combat ends.
 
 ## Not yet
 

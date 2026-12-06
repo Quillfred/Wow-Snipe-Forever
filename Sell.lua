@@ -137,7 +137,7 @@ function S.floor(costPer, vendor, depositPer)
     return silverUp((math.max(costPer, vendor or 0) + depositPer) / (1 - P.AH_CUT))
 end
 
--- The sniper's unsold resale buys in the bags, oldest buy first (a list of candidates).
+-- The sniper's unsold resale buys (and disenchanted materials) in the bags, oldest first.
 function S.candidates()
     local l = ns.realm and ns.realm.ledger
     local out = {}
@@ -148,6 +148,13 @@ function S.candidates()
     local units = {}
     for _, b in ipairs(l.buys) do
         if b.left > 0 and b.id and b.reason ~= "vendor" and not (ns.DE.known() and V.isGear(b.id) and ns.DE.worth(b.id, b.key)) then
+            left[b.name] = left[b.name] or {}
+            table.insert(left[b.name], b)
+            units[b.name] = (units[b.name] or 0) + b.left
+        end
+    end
+    for _, b in ipairs(l.mats or {}) do -- materials from Disenchant next, at their share of the cost
+        if b.left > 0 then
             left[b.name] = left[b.name] or {}
             table.insert(left[b.name], b)
             units[b.name] = (units[b.name] or 0) + b.left

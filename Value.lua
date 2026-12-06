@@ -8,12 +8,13 @@ ns.Value = V
 
 local deCache = {} -- item id -> disenchant value or false; cleared after each full scan
 local deMainCache = {} -- item id -> { material, units per item } of its most valuable material
+local deMatsCache = {} -- item id -> { [material id] = true }: what disenchanting it can give
 
 local versionIndex -- item id -> its version price keys ("id:of the X"), built once per full scan
 local cheapest = {} -- item id -> the valuation of its cheapest trusted version, or false
 
 function V.clear()
-    deCache, deMainCache, versionIndex, cheapest = {}, {}, nil, {}
+    deCache, deMainCache, deMatsCache, versionIndex, cheapest = {}, {}, {}, nil, {}
 end
 
 -- SkillRoute's read-only interface (SkillRouteAPI, version 1), when it is loaded.
@@ -108,11 +109,24 @@ function V.de(id, day)
     end
     local v = P.deValue(loot, price)
     deCache[id] = v or false
+    local mats = {}
+    for _, r in ipairs(loot) do
+        mats[r[1]] = true
+    end
+    deMatsCache[id] = mats
     if v then
         local mat, per = P.deMain(loot, price)
         deMainCache[id] = mat and { mat, per } or nil
     end
     return v
+end
+
+-- The materials disenchanting an item can give ({ [id] = true }), or nil when not known.
+function V.deMats(id)
+    if deMatsCache[id] == nil then
+        V.de(id, ns.Data.today())
+    end
+    return deMatsCache[id]
 end
 
 -- The material most of an item's disenchant value comes from, and its units per item.
@@ -395,7 +409,10 @@ function V.of(id, day, pk)
         rate = rate * st
     end
     local market, soldLower
-    if P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
+    -- bought and relisted by other resellers more than end buyers bought it: the sales were mostly
+    -- resellers' (flips), so its sale speed and price are not what a relist would meet
+    local flipped = m and (m.flips or 0) >= P.FLIP_MIN and m.flips > (m.sold or 0)
+    if not flipped and P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
         market = m.value
         -- listed for more than it sells for: a resale is worth what the units seen sold went for
         if m.soldPrice and m.soldN >= P.SOLD_MIN and m.soldPrice < m.value * P.SOLD_GAP then
@@ -412,7 +429,8 @@ function V.of(id, day, pk)
     local poor = ns.isPoor(id)
     return { market = market, m = m, rate = rate, sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
         deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = m and m.soldN or 0,
-        soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince }
+        soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
+        flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }
 end
 
 -- The buy limit for an item from its valuation: limit, reason, worth.

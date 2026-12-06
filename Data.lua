@@ -193,6 +193,11 @@ function D.load(raw, day)
                     if not (P.finite(sn.sitU) and P.finite(sn.sitC) and P.finite(sn.sitSince)) then
                         sn.sitU, sn.sitC, sn.sitSince = nil, nil, nil
                     end
+                    local f = sn.flip
+                    if f ~= nil and not (type(f) == "table" and P.finite(f.to) and P.finite(f.from) and P.finite(f.n)
+                        and f.n > 0 and P.finite(f.at)) then
+                        sn.flip = nil
+                    end
                 end
             end
             -- 0.2.56: when each gear auction a deal check saw was first seen (auctionID -> time)
@@ -319,8 +324,8 @@ function D.record(realm, id, price, share, day)
     cache[id] = nil
 end
 
--- Units sold between two scans `secs` apart, counted on the day of the second.
-function D.recordSales(realm, id, sold, secs, day)
+-- Units sold between two scans `secs` apart (and units flipped, apart), on the day of the second.
+function D.recordSales(realm, id, sold, secs, day, flips)
     local days = realm.items[id]
     if not days then
         days = {}
@@ -332,6 +337,9 @@ function D.recordSales(realm, id, sold, secs, day)
         days[day] = e
     end
     e.sold, e.secs = (e.sold or 0) + sold, (e.secs or 0) + secs
+    if flips and flips > 0 then
+        e.flips = (e.flips or 0) + flips
+    end
     cache[id] = nil
 end
 

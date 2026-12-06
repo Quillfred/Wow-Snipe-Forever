@@ -398,7 +398,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
             profit = profit, reason = reason, market = v.market, rate = val.rate,
             deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full,
-            soldPrice = val.soldPrice, soldN = val.soldN, soldLower = val.soldLower, listedSince = since }
+            soldPrice = val.soldPrice, soldN = val.soldN, soldLower = val.soldLower, listedSince = since,
+            flips = val.flips, flip = val.flip }
     end
     -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
     -- A resale is one listing: the cheapest copy of its version, against the next listing of that
@@ -472,7 +473,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                     market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
                     link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since,
-                    cluster = reason == "market" and cl or nil }
+                    cluster = reason == "market" and cl or nil, flips = v.flips, flip = v.flip }
             end
         end
         local picked, tightened = {}, false
@@ -535,7 +536,7 @@ function L.setTotals(d)
     d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
     L.nameOf(d)
     d.soldPrice, d.soldN, d.soldLower, d.listedSince = a.soldPrice, a.soldN, a.soldLower, a.since
-    d.cluster = a.cluster
+    d.cluster, d.flips, d.flip = a.cluster, a.flips, a.flip
     local profit, cost, each = 0, 0, nil
     for _, x in ipairs(d.auctions) do
         profit, cost = profit + x.worth - x.u, cost + x.u
@@ -658,6 +659,8 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         cls = "cheapest listed unsold for hours"
     elseif why and why:find("^listed like") then
         cls = "priced like its other versions"
+    elseif v.flipped then
+        cls = "mostly bought by resellers"
     elseif not lim then
         cls = "no value at check"
     elseif r.u > lim then

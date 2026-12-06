@@ -80,6 +80,11 @@ local function keyOf(l, name)
             return l.buys[i].key
         end
     end
+    for i = #(l.mats or {}), 1, -1 do
+        if l.mats[i].name == name then
+            return l.mats[i].key
+        end
+    end
     return nil
 end
 
@@ -92,6 +97,49 @@ function G.bought(id, key, name, qty, cost, reason, at)
     l.buys[#l.buys + 1] = { at = at or time(), id = id, key = key or id, name = name, qty = qty, cost = cost,
         reason = reason or "?", left = qty }
     G.changed()
+end
+
+-- Materials from a disenchant (Disenchant next): stock of their own, not a purchase (nothing more
+-- was spent), holding the disenchanted item's cost split over them by value, so Post next offers
+-- them and their sales are matched to that cost. batch = { from, cost, recs } (one disenchant).
+function G.deMat(batch, id, name, qty, at)
+    local l = book()
+    if not (l and type(name) == "string" and P.finite(qty) and qty > 0) then
+        return nil
+    end
+    l.mats = l.mats or {}
+    local rec
+    for _, r in ipairs(batch.recs) do
+        if r.id == id then
+            rec = r
+        end
+    end
+    if rec then
+        rec.qty, rec.left = rec.qty + qty, rec.left + qty
+    else
+        rec = { at = at or time(), id = id, key = id, name = name, qty = qty, left = qty, cost = 0, from = batch.from }
+        l.mats[#l.mats + 1] = rec
+        batch.recs[#batch.recs + 1] = rec
+    end
+    -- the cost split by each material's value (by units when any value is unknown); the shares
+    -- add up to the item's cost exactly
+    local day, w, tw, known = ns.Data.today(), {}, 0, true
+    for i, r in ipairs(batch.recs) do
+        local v = ns.Value.matPrice(r.id, day)
+        known = known and v ~= nil and v > 0
+        w[i] = v or 0
+    end
+    for i, r in ipairs(batch.recs) do
+        w[i] = (known and w[i] or 1) * r.qty
+        tw = tw + w[i]
+    end
+    local left = batch.cost
+    for i, r in ipairs(batch.recs) do
+        r.cost = i == #batch.recs and left or math.floor(batch.cost * w[i] / tw + 0.5)
+        left = left - r.cost
+    end
+    G.changed()
+    return rec
 end
 
 -- An "Auction won" invoice: a recorded purchase's mail, or proof that an unanswered press bought.
@@ -153,6 +201,16 @@ end
 local function sold(l, name, qty, net, at)
     local need, cost, matched = qty, 0, 0
     for _, b in ipairs(l.buys) do
+        if need == 0 then
+            break
+        end
+        if b.name == name and b.left > 0 then
+            local n = math.min(need, b.left)
+            b.left, need = b.left - n, need - n
+            cost, matched = cost + b.cost / b.qty * n, matched + n
+        end
+    end
+    for _, b in ipairs(l.mats or {}) do -- then materials from disenchanting
         if need == 0 then
             break
         end
@@ -340,6 +398,14 @@ function G.items(now)
             t.deCost = t.deCost + math.floor(b.cost / b.qty * b.de + 0.5)
         end
     end
+    for _, b in ipairs(l.mats or {}) do -- disenchanted materials: stock, not spending
+        local it = item(b.name)
+        it.id = it.id or b.id
+        it.last = math.max(it.last, b.at)
+        local stock = math.floor(b.cost / b.qty * b.left + 0.5)
+        it.left, it.stock = it.left + b.left, it.stock + stock
+        t.left, t.stock = t.left + b.left, t.stock + stock
+    end
     for _, s in ipairs(l.sales) do
         local it = item(s.name)
         it.last = math.max(it.last, s.at)
@@ -409,6 +475,10 @@ function G.clean(l, now)
     l.buys = list(l.buys, function(e)
         return P.finite(e.cost) and P.finite(e.left) and e.left >= 0 and e.left <= e.qty
             and opt(e.de) and opt(e.deValue) and opt(e.deFails)
+    end)
+    l.mats = list(l.mats, function(e)
+        return P.finite(e.id) and P.finite(e.cost) and e.cost >= 0 and P.finite(e.left) and e.left >= 0
+            and e.left <= e.qty
     end)
     l.sales = list(l.sales, function(e)
         return P.finite(e.net) and P.finite(e.matched) and (e.cost == nil or P.finite(e.cost))

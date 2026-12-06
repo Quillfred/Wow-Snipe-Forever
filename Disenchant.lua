@@ -12,6 +12,8 @@ ns.DE = E
 E.SPELL = 13262 -- Disenchant
 E.ARMED_SECS = 10 -- a cast this long after the press is that press's disenchant
 E.MAX_FAILS = 2 -- an item whose disenchant failed this often is skipped (skill too low, can't be)
+E.LOOT_SECS = 60 -- materials looted this long after a disenchant are its (auto loot or by hand)
+E.batch = nil -- the last disenchant's materials: { at, from, cost, mats, recs } (Ledger.deMat)
 
 local button
 E.next = nil -- { bag, slot, id, name, de, resale, buy }
@@ -127,6 +129,39 @@ function E.macro(n)
     return ("/cast %s\n/use %d %d"):format(spell, n.bag, n.slot)
 end
 
+-- With the ledger window open the button covers Post next and its text: one spot to press,
+-- Disenchant while something waits to be disenchanted, Post next once it is done. Elsewhere it
+-- floats where you put it. Out of combat only (a secure button can't move in combat).
+E.DOCK_EXTRA = 202 -- covers Post next's text too, so the item's name fits
+local docked = false
+function E.place()
+    if not button then
+        return
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        dirty = true
+        return
+    end
+    local pb = ns.LedgerWindow and ns.LedgerWindow.postButton
+    local left = pb and pb.IsVisible and pb:IsVisible() and pb:GetLeft()
+    if button:IsShown() and left then
+        local k = pb:GetEffectiveScale() / button:GetEffectiveScale()
+        button:ClearAllPoints()
+        button:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * k, pb:GetBottom() * k)
+        button:SetSize((pb:GetWidth() + E.DOCK_EXTRA) * k, pb:GetHeight() * k)
+        button:SetFrameStrata("DIALOG")
+        docked = true
+    elseif docked then
+        ns.UI.place(button, "de", "CENTER", "CENTER", 300, -60)
+        button:SetSize(220, 24)
+        docked = false
+    end
+end
+
+function E.docked()
+    return docked
+end
+
 -- Pick the next item and set the button's macro; out of combat only (else after combat).
 function E.refresh()
     if not button then
@@ -146,6 +181,7 @@ function E.refresh()
     else
         button:Hide()
     end
+    E.place()
 end
 
 function E.text()
@@ -167,7 +203,7 @@ function E.init()
     button:SetMovable(true)
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self)
-        if IsShiftKeyDown and IsShiftKeyDown() then
+        if not docked and IsShiftKeyDown and IsShiftKeyDown() then
             self:StartMoving() -- shift-drag moves it
         end
     end)
@@ -209,6 +245,9 @@ function E.onCast(unit, spellID, ok)
     E.armed = nil
     local n, b = a.next, a.next.buy
     if ok then
+        -- its materials arrive as loot just after: they go into the ledger at this item's cost
+        E.batch = { at = GetTime(), from = n.name, cost = math.floor(b.cost / b.qty + 0.5),
+            mats = V.deMats(n.id) or {}, recs = {} }
         b.left = b.left - 1
         b.de, b.deValue = (b.de or 0) + 1, (b.deValue or 0) + n.de
         E.stats.done, E.stats.value = E.stats.done + 1, E.stats.value + n.de
@@ -222,6 +261,62 @@ function E.onCast(unit, spellID, ok)
         end
     end
     E.onBags()
+end
+
+-- "You receive loot: %s." (the game's own text) as a pattern capturing the link (and count).
+local patterns = {}
+local function lootPattern(fmt)
+    if type(fmt) ~= "string" then
+        return nil
+    end
+    local p = patterns[fmt]
+    if p == nil then
+        p = fmt:gsub("%%%d?%$?s", "\1"):gsub("%%%d?%$?d", "\2")
+        p = p:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+        p = "^" .. p:gsub("\1", "(.+)"):gsub("\2", "(%%d+)") .. "$"
+        patterns[fmt] = p
+    end
+    return p
+end
+E.lootPattern = lootPattern
+
+-- The item link and count in a loot message of your own, or nil.
+function E.parseLoot(msg)
+    if type(msg) ~= "string" then
+        return nil
+    end
+    for _, f in ipairs({ LOOT_ITEM_SELF_MULTIPLE, LOOT_ITEM_PUSHED_SELF_MULTIPLE }) do
+        local p = lootPattern(f)
+        local link, n
+        if p then
+            link, n = msg:match(p)
+        end
+        if link then
+            return link, tonumber(n)
+        end
+    end
+    for _, f in ipairs({ LOOT_ITEM_SELF, LOOT_ITEM_PUSHED_SELF }) do
+        local p = lootPattern(f)
+        local link = p and msg:match(p)
+        if link then
+            return link, 1
+        end
+    end
+end
+
+-- CHAT_MSG_LOOT: a material of the last disenchant (one it can give, within LOOT_SECS).
+function E.onLoot(msg)
+    local b = E.batch
+    if not b or GetTime() - b.at > E.LOOT_SECS then
+        return
+    end
+    local link, n = E.parseLoot(msg)
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local name = ns.Ledger.linkName(link)
+    if id and name and n and n > 0 and b.mats[id] then
+        ns.Ledger.deMat(b, id, name, n)
+        ns.Sell.changed()
+    end
 end
 
 return E

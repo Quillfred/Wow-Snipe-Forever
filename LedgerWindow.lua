@@ -277,6 +277,15 @@ local function make()
     W.cancelButton, cancelText = bar("Cancel next", 300, 90, 196, function()
         ns.Sell.cancelPress()
     end)
+    -- Disenchant next covers Post next while there is something to disenchant (DE.place)
+    local function place()
+        ns.DE.place()
+    end
+    frame:SetScript("OnShow", place)
+    frame:SetScript("OnHide", place)
+    if main.HookScript then
+        main:HookScript("OnDragStop", place)
+    end
     frame:EnableMouseWheel(true)
     frame:SetScript("OnMouseWheel", function(_, delta)
         W.scroll(-delta * 3)

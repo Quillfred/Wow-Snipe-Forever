@@ -261,6 +261,10 @@ handlers.UNIT_SPELLCAST_FAILED = function(unit, _, spellID)
     ns.DE.onCast(unit, spellID, false)
 end
 
+handlers.CHAT_MSG_LOOT = function(msg)
+    ns.DE.onLoot(msg)
+end
+
 handlers.CHAT_MSG_SYSTEM = function(msg)
     ns.Buy.onSystemMessage(msg)
 end
@@ -434,7 +438,16 @@ local function priceReport(id, arg, out)
         else
             out("  sold price: no units seen sold yet")
         end
+        if (m.flips or 0) > 0 then
+            out(("  bought by resellers and listed again: %d units in 7 days, against %d sold to buyers%s"):format(
+                m.flips, m.sold or 0, (m.flips >= P.FLIP_MIN and m.flips > (m.sold or 0))
+                    and ": mostly resellers, so no resale deal" or ""))
+        end
         local sn = ns.realm.snap and ns.realm.snap[key]
+        if sn and sn.flip then
+            out(("  last flip %s ago: %d gone from %s, a new seller listed at %s"):format(ns.ago(time() - sn.flip.at),
+                sn.flip.n, ns.money(sn.flip.from), ns.money(sn.flip.to)))
+        end
         if sn and sn.sitSince then
             out(("  cheapest listing %s, unchanged for %s (%d h or more: no resale deal)"):format(ns.money(sn.sitU),
                 ns.ago(time() - sn.sitSince), s.sittingHours))

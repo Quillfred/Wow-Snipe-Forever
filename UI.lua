@@ -341,6 +341,15 @@ function U.evidence(d)
         parts[#parts + 1] = ("%d other versions listed at %s-%s: valued at its own sales"):format(d.cluster.n,
             ns.money(d.cluster.lo), ns.money(d.cluster.hi))
     end
+    local f = d.flip
+    if f and d.unit == f.to and time() - f.at < 86400 then
+        -- a new seller listed at this price just after a cheaper one went: likely a reseller's relist
+        parts[#parts + 1] = ("likely another reseller's: one went at %s and a new seller listed this %s ago"):format(
+            ns.money(f.from), ns.ago(time() - f.at))
+    end
+    if (d.flips or 0) > 0 then
+        parts[#parts + 1] = ("%d bought by resellers in 7 days (not counted as sales)"):format(d.flips)
+    end
     return #parts > 0 and table.concat(parts, "; ") or nil
 end
 

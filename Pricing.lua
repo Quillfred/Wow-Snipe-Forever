@@ -16,6 +16,7 @@ P.SALES_DAYS = 7 -- sale speed from the last 7 days
 P.SALES_MIN_SECS = 6 * 3600 -- ...once at least 6 hours of scan pairs were watched (an hour made 2 sales of a slow item look like 50 a day)
 P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries would count as sales)
 P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
+P.FLIP_MIN = 2 -- units seen flipped (7 days) before "mostly flips" can hold a resale back
 P.SOLD_MIN = 5 -- units seen sold (14 days) before their price is trusted
 P.SOLD_GAP = 0.85 -- a resale is valued at the sold price when that is under 85% of the listed value
 P.SNAP_ROWS = 6 -- price levels kept per item for the next scan's sold prices (saved: kept small)
@@ -233,12 +234,12 @@ function P.marketValue(days, today)
     local vals, wts, shares = {}, {}, {}
     local nDays, nScans, last = 0, 0, nil
     local recent = {} -- every scan price of today and yesterday, for the early (cautious) value
-    local sold, secs = 0, 0
+    local sold, secs, flips = 0, 0, 0
     local gp, gw, gn = {}, {}, 0 -- prices units sold for, weights (units x day weight), units
     for d, e in pairs(days) do
         local age = today - d
         if age >= 0 and age < P.SALES_DAYS and e.secs then
-            sold, secs = sold + e.sold, secs + e.secs
+            sold, secs, flips = sold + e.sold, secs + e.secs, flips + (e.flips or 0)
         end
         if age >= 0 and age < P.HISTORY_DAYS and e.gp then
             local w = 0.5 ^ (age / P.HALF_LIFE)
@@ -277,6 +278,7 @@ function P.marketValue(days, today)
         -- units sold per day, from the cheap units that disappeared between close scans
         rate = secs >= P.SALES_MIN_SECS and sold / secs * 86400 or nil,
         sold = sold, watched = secs, -- units gone and seconds of scan pairs watched (last 7 days)
+        flips = flips, -- units another reseller bought and relisted (not in sold; last 7 days)
         -- what the units seen sold went for (14 days, recent days weigh more), and how many
         soldPrice = gn > 0 and floor(P.weightedMedian(gp, gw) + 0.5) or nil,
         soldN = gn,
@@ -425,22 +427,29 @@ function P.snapLevels(rows, level)
             break
         end
     end
-    local totals = {}
+    local totals, all, named = {}, {}, {}
     for s = 1, #sellers do
         totals[s] = 0
     end
     for i = 1, #rows do
-        local si = idx[rows[i].o or ""]
+        local o = rows[i].o or ""
+        local si = idx[o]
         if si then
             totals[si] = totals[si] + rows[i].c
         end
+        if o ~= "" and not named[o] then
+            named[o] = true
+            all[#all + 1] = o
+        end
     end
-    return levels, sellers, totals
+    -- every seller of it now, for the next look's flips: "\1name\1name\1" (nil: none known)
+    return levels, sellers, totals, #all > 0 and ("\1" .. table.concat(all, "\1") .. "\1") or nil
 end
 
 -- Units sold since the snapshot (snapLevels' fields on snap), and their median price (by units)
--- and count when any sold. nil when the snapshot has no seller data (an older save).
-function P.salesBetween(snap, rows)
+-- and count when any sold, then units flipped, the lowest relist price and the cheapest unit gone. nil when the snapshot
+-- has no seller data (an older save).
+function P.salesBetween(snap, rows, before)
     local lv, sellers, totals = snap.levels, snap.sellers, snap.totals
     if type(lv) ~= "table" or type(sellers) ~= "table" or type(totals) ~= "table" then
         return nil
@@ -482,15 +491,54 @@ function P.salesBetween(snap, rows)
         end
     end
     if n == 0 then
-        return 0
+        return 0, nil, nil, 0
     end
-    local half, acc = n / 2, 0
+    -- Flips: another reseller bought the cheap units and listed them again higher. Units listed
+    -- now, above the cheapest unit gone, by sellers who had none of it at the last look (`before`:
+    -- that look's sellers, "\1name\1name\1"), took the cheapest units gone: no end buyer's sale.
+    -- Without `before` (the first look after a reload) every unit gone counts as sold.
+    local flips, flipTo = 0, nil
+    if type(before) == "string" then
+        local low, fresh, listed = gone[1][1], {}, 0
+        for i = 1, #rows do
+            local r = rows[i]
+            local o = r.o
+            if o and o ~= "" and r.u > low then
+                local f = fresh[o]
+                if f == nil then
+                    f = not before:find("\1" .. o .. "\1", 1, true)
+                    fresh[o] = f
+                end
+                if f then
+                    listed = listed + r.c
+                    flipTo = flipTo or r.u -- rows come cheapest first
+                end
+            end
+        end
+        flips = math.min(n, listed)
+        local k = flips
+        for _, g in ipairs(gone) do
+            local t = math.min(k, g[2])
+            g[2], k = g[2] - t, k - t
+        end
+    end
+    local sold = n - flips
+    if sold == 0 then
+        return 0, nil, nil, flips, flipTo, gone[1][1]
+    end
+    local half, acc = sold / 2, 0
     for _, g in ipairs(gone) do
         acc = acc + g[2]
         if acc >= half then
-            return n, g[1], n
+            return sold, g[1], sold, flips, flipTo, gone[1][1]
         end
     end
+end
+
+
+-- The flip a snapshot keeps: this look's, else the last one while under a day old.
+function P.keepFlip(new, old, at)
+    return new or (old and at - old.at < 86400 and old) or nil
 end
 
 -- How many to buy at most: what sells in `sellDays` days.
@@ -565,7 +613,8 @@ function P.cleanDays(days, today)
             end
             local sold = finite(e.sold) and e.sold >= 0 and e.sold < 1e9 and e.sold or nil
             local secs = finite(e.secs) and e.secs > 0 and e.secs < 1e8 and e.secs or nil
-            if (e.sold ~= nil and not sold) or (e.secs ~= nil and not secs) then
+            local flips = finite(e.flips) and e.flips > 0 and e.flips < 1e9 and e.flips or nil
+            if (e.sold ~= nil and not sold) or (e.secs ~= nil and not secs) or (e.flips ~= nil and not flips) then
                 dropped = dropped + 1
             end
             local gp, gn
@@ -583,7 +632,8 @@ function P.cleanDays(days, today)
                 end
             end
             if #p > 0 or (sold and secs) or gp then
-                out[d], any = { p = p, s = s, sold = secs and sold or nil, secs = sold and secs or nil, gp = gp, gn = gn }, true
+                out[d], any = { p = p, s = s, sold = secs and sold or nil, secs = sold and secs or nil, gp = gp, gn = gn,
+                    flips = sold and secs and flips or nil }, true
             end
         else
             dropped = dropped + 1
