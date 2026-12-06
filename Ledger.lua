@@ -20,6 +20,9 @@ end
 
 -- Something in the ledger changed: the ledger window shows it, if it is open.
 function G.changed()
+    if ns.Sell then
+        ns.Sell.changed() -- what's left to post
+    end
     if ns.LedgerWindow then
         ns.LedgerWindow.changed()
     end
@@ -107,6 +110,45 @@ function G.wonMail(l, name, bid, sent)
     end
 end
 
+-- Posts (Sell.lua): { at, id, key, name, qty, unit, deposit, cost, auctionID, state, endAt }.
+-- state: live, sold, expired, cancelled. A sale returns the deposit; an expiry or a cancel loses it.
+G.POST_STATES = { live = true, sold = true, expired = true, cancelled = true }
+
+function G.posted(p)
+    local l = book()
+    if not (l and type(p.name) == "string" and P.finite(p.qty) and p.qty > 0 and P.finite(p.unit)) then
+        return nil
+    end
+    local rec = { at = p.at or time(), id = p.id, key = p.key or p.id, name = p.name, qty = p.qty, unit = p.unit,
+        deposit = P.finite(p.deposit) and p.deposit or 0, cost = P.finite(p.cost) and p.cost or nil,
+        auctionID = p.auctionID, state = "live" }
+    l.posts = l.posts or {}
+    l.posts[#l.posts + 1] = rec
+    G.changed()
+    return rec
+end
+
+-- The live post of this auction, or else the oldest live one of that name.
+function G.livePost(auctionID, name)
+    local l = book()
+    if not l then
+        return nil
+    end
+    for _, p in ipairs(l.posts or {}) do
+        if p.state == "live" and ((auctionID and p.auctionID == auctionID) or (not auctionID and p.name == name)) then
+            return p
+        end
+    end
+    return nil
+end
+
+function G.endPost(p, state, at)
+    if p and p.state == "live" then
+        p.state, p.endAt = state, at or time()
+        G.changed()
+    end
+end
+
 -- A sale from an invoice: its net against the oldest unsold purchases of that name.
 local function sold(l, name, qty, net, at)
     local need, cost, matched = qty, 0, 0
@@ -122,10 +164,12 @@ local function sold(l, name, qty, net, at)
     end
     l.sales[#l.sales + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty, net = net,
         matched = matched, cost = matched > 0 and math.floor(cost + 0.5) or nil }
+    G.endPost(G.livePost(nil, name), "sold", at)
 end
 
 local function expired(l, name, qty, at)
     l.expired[#l.expired + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty }
+    G.endPost(G.livePost(nil, name), "expired", at)
 end
 
 -- "Auction expired: %s" as a pattern capturing the item name.
@@ -232,7 +276,7 @@ function G.items(now)
     local l = book()
     local list, by = {}, {}
     local t = { spent = 0, units = 0, net = 0, profit = 0, week = 0, left = 0, stock = 0, deN = 0, deValue = 0,
-        deCost = 0, otherN = 0, otherNet = 0, sales = 0 }
+        deCost = 0, otherN = 0, otherNet = 0, sales = 0, lost = 0, live = 0, liveValue = 0 }
     if not l then
         return list, t
     end
@@ -241,7 +285,7 @@ function G.items(now)
         local it = by[name]
         if not it then
             it = { name = name, bought = 0, spent = 0, sold = 0, net = 0, profit = 0, matched = 0, expired = 0,
-                left = 0, stock = 0, de = 0, last = 0 }
+                left = 0, stock = 0, de = 0, last = 0, lost = 0, live = 0 }
             by[name] = it
             list[#list + 1] = it
         end
@@ -284,6 +328,21 @@ function G.items(now)
         it.last = math.max(it.last, x.at)
         it.expired = it.expired + x.qty
     end
+    -- deposits lost (expired or cancelled posts) count against the profit; live posts are listed
+    for _, p in ipairs(l.posts or {}) do
+        if p.state == "expired" or p.state == "cancelled" then
+            local it = item(p.name)
+            it.lost, it.profit, t.lost, t.profit = it.lost + p.deposit, it.profit - p.deposit, t.lost + p.deposit,
+                t.profit - p.deposit
+            if now - (p.endAt or p.at) <= 7 * 86400 then
+                t.week = t.week - p.deposit
+            end
+        elseif p.state == "live" then
+            local it = item(p.name)
+            it.live = it.live + p.qty
+            t.live, t.liveValue = t.live + p.qty, t.liveValue + p.unit * p.qty
+        end
+    end
     for _, it in ipairs(list) do
         local n = it.sold + it.expired
         it.rate = n >= G.MIN_OUTCOMES and (it.sold + 1) / (n + 2) or nil
@@ -321,6 +380,10 @@ function G.clean(l, now)
     end)
     l.expired = list(l.expired, function()
         return true
+    end)
+    l.posts = list(l.posts, function(e)
+        return P.finite(e.unit) and P.finite(e.deposit) and e.deposit >= 0 and opt(e.cost)
+            and G.POST_STATES[e.state] and (e.endAt == nil or P.finite(e.endAt))
     end)
     local seen = {}
     if type(l.seen) == "table" then
@@ -485,6 +548,18 @@ function G.report(out)
                 st[i].o.expired, r and (" (%.0f%%)"):format(r * 100) or "")
         end
         out("  sell-through (scales sale speed from " .. G.MIN_OUTCOMES .. " units): " .. table.concat(list, ", "))
+    end
+    local posts = { live = 0, sold = 0, expired = 0, cancelled = 0 }
+    local lost = 0
+    for _, p in ipairs(l.posts or {}) do
+        posts[p.state] = posts[p.state] + 1
+        if p.state == "expired" or p.state == "cancelled" then
+            lost = lost + p.deposit
+        end
+    end
+    if #(l.posts or {}) > 0 then
+        out(("  posts with Post next: %d live, %d sold, %d expired, %d cancelled; deposits lost %s"):format(posts.live,
+            posts.sold, posts.expired, posts.cancelled, money(lost)))
     end
     local s = G.stats
     out(("  mail reads this session: %d (last %.1f ms, %d mails), new sales %d, new expiries %d%s"):format(s.reads,

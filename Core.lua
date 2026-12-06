@@ -4,6 +4,8 @@ ForeverSniper = ns -- Bindings.xml calls ForeverSniper.BuyNext()
 BINDING_HEADER_FOREVERSNIPER = "Forever Sniper"
 BINDING_NAME_FOREVERSNIPER_BUYNEXT = "Buy next deal"
 _G["BINDING_NAME_CLICK ForeverSniperDEButton:LeftButton"] = "Disenchant next (bought gear)"
+BINDING_NAME_FOREVERSNIPER_POSTNEXT = "Post next (sniper buys)"
+BINDING_NAME_FOREVERSNIPER_CANCELNEXT = "Cancel next (undercut posts)"
 
 ns.running = false
 
@@ -104,6 +106,14 @@ function ns.BuyNext()
     ns.Buy.press()
 end
 
+function ns.PostNext()
+    ns.Sell.postPress()
+end
+
+function ns.CancelNext()
+    ns.Sell.cancelPress()
+end
+
 -- Events -----------------------------------------------------------------------------------
 local f = CreateFrame("Frame")
 local handlers = {}
@@ -159,11 +169,13 @@ end
 handlers.AUCTION_HOUSE_SHOW = function()
     ns.AH.open = true
     ns.UI.show(true)
+    ns.Sell.onShow()
 end
 
 handlers.AUCTION_HOUSE_CLOSED = function()
     ns.AH.close()
     ns.Buy.onClose()
+    ns.Sell.onClose()
     ns.Scan.onClose()
     ns.Browse.onClose()
     ns.UI.show(false) -- the window goes with the AH; it opens again with it
@@ -222,6 +234,19 @@ local function loaded(id, ok)
 end
 handlers.BAG_UPDATE_DELAYED = function()
     ns.DE.onBags()
+    ns.Sell.onBags()
+end
+handlers.AUCTION_HOUSE_AUCTION_CREATED = function(auctionID)
+    ns.Sell.onCreated(auctionID)
+end
+handlers.AUCTION_HOUSE_POST_WARNING = function()
+    ns.Sell.onPostWarning()
+end
+handlers.AUCTION_CANCELED = function(auctionID)
+    ns.Sell.onCanceled(auctionID)
+end
+handlers.OWNED_AUCTIONS_UPDATED = function()
+    ns.Sell.onOwned()
 end
 
 handlers.PLAYER_REGEN_ENABLED = function()
@@ -277,6 +302,7 @@ handlers.AUCTION_HOUSE_PURCHASE_COMPLETED = function(auctionID)
 end
 handlers.AUCTION_HOUSE_SHOW_ERROR = function(err)
     ns.Buy.onError(err)
+    ns.Sell.onError(err) -- only one of them has an action waiting
 end
 handlers.UI_ERROR_MESSAGE = function(a, b)
     ns.Buy.onUIError(type(b) == "string" and b or a) -- (errorType, message), or the message alone
@@ -309,6 +335,7 @@ f:SetScript("OnUpdate", function(_, elapsed)
         ns.Scan.step()
         ns.Deals.step()
         ns.Browse.step()
+        ns.Sell.step()
         ns.AH.step()
         local su = ns.startup
         if su and su.at.evaluated and not su.at["checks done"] and ns.Deals.waiting() == 0

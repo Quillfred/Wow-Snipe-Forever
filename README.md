@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.52.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.53.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -402,7 +402,8 @@ Open your mailbox and the ledger reads the auction mails:
 - `/snipe ledger chat` prints the ledger as text (also in `/snipe report`): totals, the last 7 days (bought, spent, sold, net,
   profit), best items and losses, stock not sold by mail yet (at cost, by deal type) and sell-through.
   Records are kept 60 days. Disenchant and vendor buys stay in "not sold by mail yet": their outcome
-  doesn't come by mail. Deposits lost on expiries are not counted yet (they will be with Post next).
+  doesn't come by mail. Deposits of auctions posted with Post next count against the profit when they expire or are
+  cancelled (0.2.53); a sale returns its deposit.
 
 One reading of a full inbox (50 mails) takes about 0.1 ms.
 
@@ -424,6 +425,36 @@ SkillRoute's disenchant values.
 - The window shows "disenchant next: item (value vs resale)".
 - Finding the next item takes about 0.02 ms over 80 bag slots; it runs when your bags change.
 
+### Post next and Cancel next (0.2.53)
+
+Bind keys under Key Bindings, AddOns ("Post next (sniper buys)", "Cancel next (undercut posts)"),
+or use the two buttons at the bottom of the ledger window, which also show what a press would do.
+One press is one post or one cancel; nothing is posted or cancelled without a press.
+
+- **Post next** offers the sniper's unsold resale buys in your bags, the oldest buy first. It skips
+  items Disenchant next would take, vendor buys, soulbound items, and units already on the AH.
+  - Price: 1 silver under the cheapest other seller of that exact version. If the cheapest listing
+    is your own, it matches it. With nothing else listed, it uses the market value.
+  - Floor: never under what the item cost (or its vendor price, if that's higher) plus the
+    deposit, after the 5% cut. Under the floor, the item is held for 5 minutes and the next one
+    comes up ("held: the cheapest is X, under your floor Y").
+  - Duration: `postDuration` (2 = 24 h; 1 = 12 h, 3 = 48 h). The deposit comes from the game.
+    Commodities post the whole stack at the unit price.
+  - The price must be checked in the last 30 s. While the AH is open, the item on offer is
+    re-checked every 25 s in the background (one search), so one press is enough. If the game asks
+    to confirm a price, the next press confirms it.
+- **Cancel next** watches your auctions that Post next posted. Each is checked for undercuts every
+  5 minutes when the search queue is idle; the one on offer every 25 s.
+  - It offers a cancel only when the repost (1 silver under the new cheapest) still makes
+    `cancelMinProfit` (20s) after what the units cost, the deposit this auction loses, and the
+    new deposit, and the auction has 30 minutes or more left.
+  - The cancelled item comes back by mail. Take it out and Post next offers it again.
+- Buy, Post and Cancel wait for each other's answer from the game, so only one is out at a time.
+- Ledger: each post is recorded with its deposit. An expiry mail or a cancel counts the deposit as
+  lost against that item's profit (shown in the ledger window); a sale returns it. `/snipe report`
+  shows posts live, sold, expired and cancelled, and the deposits lost.
+- Picking the next post over 80 bag slots and 50 unsold buys: about 0.05 ms.
+
 ## Not yet
 
-Post next and Cancel next (Phase 3).
+Nothing planned beyond these; tell me what's missing in game.

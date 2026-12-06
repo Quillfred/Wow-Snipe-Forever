@@ -16,6 +16,8 @@ D.SETTINGS = {
     maxSpend = { 5000000, 1, P.MAX_PRICE }, -- copper per purchase (500g)
     maxUnits = { 20, 1, 10000 }, -- commodity units per deal
     maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
+    postDuration = { 2, 1, 3 }, -- Post next: 1 = 12 h, 2 = 24 h, 3 = 48 h
+    cancelMinProfit = { 2000, 0, P.MAX_PRICE }, -- Cancel next: a repost must still make this after both deposits (20s)
     minDays = { 3, 1, 14 }, -- days of data before market deals are offered
     staleDays = { 2, 0, 13 }, -- newest data must be at most this many days old
     maxSellerShare = { 0.8, 0.1, 1 }, -- skip when one seller holds more of the market

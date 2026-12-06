@@ -142,6 +142,9 @@ function B.press(id)
     if not ns.AH.open then
         return say("open the auction house first")
     end
+    if ns.Sell.busy() then
+        return say("waiting for the game's answer to the last post or cancel")
+    end
     if pending and gt() - pending.at <= B.PENDING_WAIT then
         return say("waiting for the last purchase to finish")
     end

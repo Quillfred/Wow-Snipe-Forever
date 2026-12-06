@@ -363,7 +363,8 @@ _G.C_AuctionHouse = {
     end,
     GetItemSearchResultInfo = function(key, i)
         local r = searchResults[key.itemID].item[i]
-        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3], itemLink = r[4], bidAmount = r.bid }
+        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3], itemLink = r[4], bidAmount = r.bid,
+            containsOwnerItem = r.own }
     end,
     PlaceBid = protected("PlaceBid"),
     StartCommoditiesPurchase = protected("StartCommoditiesPurchase"),
@@ -421,7 +422,7 @@ local function callsNamed(name)
 end
 
 ns = {}
-for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "UI.lua", "LedgerWindow.lua", "Core.lua" }) do
+for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "Sell.lua", "UI.lua", "LedgerWindow.lua", "Core.lua" }) do
     load(f)
 end
 check(ForeverSniper == ns, "global entry for the key binding")
@@ -2955,6 +2956,229 @@ do
     st.minProfit, money = old, m0
     Dl.clear()
     ns.realm.items[ID] = nil
+end
+
+-- 0.2.53: Post next and Cancel next.
+do
+    local S, G, W = ns.Sell, ns.Ledger, ns.LedgerWindow
+    local AHs = C_AuctionHouse
+    local PG, PB, PO = 13501, 13502, 13503
+    items[PG] = { name = "Posting Gloves", vendor = 1000, gearLevel = 30, classID = 4, quality = 2 }
+    items[PB] = { name = "Pricey Bracers", vendor = 1000, gearLevel = 30, classID = 4, quality = 2 }
+    items[PO] = { name = "Post Ore", vendor = 5, classID = 7, quality = 1, stack = 20 }
+    local function link(id) return ("|cff1eff00|Hitem:%d::::::::30|h[%s]|h|r"):format(id, items[id].name) end
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[PG], ns.realm.items[PB] = h, h
+    local led = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, sales = {}, expired = {}, seen = {}, posts = {} }
+    G.bought(PG, PG, "Posting Gloves", 1, 200000, "market", wall - 3600)
+    G.bought(PB, PB, "Pricey Bracers", 1, 500000, "market", wall - 1800)
+    G.bought(PO, PO, "Post Ore", 20, 40000, "market", wall - 900)
+    -- bags: slot 1 gloves, slot 2 bracers, slot 3 twenty ore
+    local bag = { { id = PG, n = 1 }, { id = PB, n = 1 }, { id = PO, n = 20 } }
+    _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end,
+        GetContainerItemInfo = function(b, sl)
+            local x = b == 0 and bag[sl]
+            if x then return { itemID = x.id, hyperlink = link(x.id), stackCount = x.n } end
+        end }
+    local ownedList = {}
+    AHs.PostItem, AHs.PostCommodity = protected("PostItem"), protected("PostCommodity")
+    AHs.ConfirmPostItem, AHs.CancelAuction = protected("ConfirmPostItem"), protected("CancelAuction")
+    AHs.ConfirmPostCommodity = protected("ConfirmPostCommodity")
+    AHs.QueryOwnedAuctions = protected("QueryOwnedAuctions")
+    AHs.CalculateItemDeposit = function() return 1500 end
+    AHs.CalculateCommodityDeposit = function(_, _, q) return 5 * q end
+    AHs.GetItemKeyFromItem = function(loc)
+        local x = bag[loc.slotIndex]
+        return { itemID = x.id, itemLevel = items[x.id].gearLevel or 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+    end
+    AHs.GetNumOwnedAuctions = function() return #ownedList end
+    AHs.GetOwnedAuctionInfo = function(i) return ownedList[i] end
+    local function count(name)
+        local n = 0
+        for _, c in ipairs(calls) do if c.name == name then n = n + 1 end end
+        return n
+    end
+    local function outsidePress()
+        for _, c in ipairs(calls) do
+            if (c.name == "PostItem" or c.name == "PostCommodity" or c.name == "CancelAuction" or c.name:find("ConfirmPost"))
+                and not c.inPress then return true end
+        end
+    end
+    local function key(f) inPress = true; f(); inPress = false end
+    searchResults[PG] = { item = { { 500000, 1, 7001, link(PG) }, { 600000, 1, 7002, link(PG) } } }
+    searchResults[PB] = { item = { { 300000, 1, 7101, link(PB) } } } -- under the bracers' 50g cost
+    searchResults[PO] = { commodity = { { 9000, 50 } } }
+    clock = clock + 60
+    ns.AH.open = true
+    S.onShow()
+    tick(20)
+    -- gloves: 1 silver under the cheapest other seller (50g): 49g 99s
+    check(S.next and S.next.id == PG and S.next.price == 499900 and S.next.lowest == 500000,
+        "post price: 1 silver under the cheapest (50g -> 49g 99s)")
+    check(S.next.floor == math.ceil((200000 + 1500) / 0.95 / 100) * 100, "its floor: cost and deposit after the cut, in silver")
+    W.show(true)
+    check(S.postText():find("Posting Gloves at 49g 99s (lowest 50g 00s)", 1, true), "the sell bar shows the post")
+    check(count("PostItem") == 0 and count("QueryOwnedAuctions") == 1, "nothing posted without a press; your auctions asked for")
+    local p0 = count("PostItem")
+    key(ns.PostNext)
+    local post = callsNamed("PostItem")
+    check(#post == p0 + 1 and post[#post].args[1].slotIndex == 1 and post[#post].args[2] == 2 and post[#post].args[3] == 1
+        and post[#post].args[4] == nil and post[#post].args[5] == 499900, "a press posts it: 24 h, buyout 49g 99s")
+    key(ns.PostNext)
+    check(count("PostItem") == p0 + 1 and ns.UI.statusText():find("waiting for the game's answer"), "one post at a time")
+    key(ns.BuyNext)
+    check(ns.UI.statusText():find("waiting for the game's answer to the last post"), "Buy waits for the post too")
+    fire("AUCTION_HOUSE_AUCTION_CREATED", 8001)
+    local pr = G.livePost(8001)
+    check(pr and pr.unit == 499900 and pr.deposit == 1500 and pr.cost == 200000 and S.stats.posted == 1
+        and ns.UI.statusText():find("posted Posting Gloves at 49g 99s"), "posted: in the ledger with its deposit")
+    -- the gloves leave the bags; next: the bracers are under their floor (held), the ore comes up
+    bag[1] = nil
+    fire("BAG_UPDATE_DELAYED")
+    tick(40)
+    check(S.next and S.next.id == PO and S.held == 1, "bracers held under their floor; the ore next")
+    check(S.next.commodity and S.next.price == 8900 and S.next.qty == 20, "the ore: a commodity, 89s each")
+    -- a stale price: the press checks it again first
+    clock = clock + S.FRESH + 1
+    local c0 = count("PostCommodity")
+    key(ns.PostNext)
+    check(count("PostCommodity") == c0 and ns.UI.statusText():find("checking the price of Post Ore"), "stale: checked first")
+    tick(10)
+    key(ns.PostNext)
+    local pc = callsNamed("PostCommodity")
+    check(#pc == c0 + 1 and pc[#pc].args[3] == 20 and pc[#pc].args[4] == 8900, "then posted: 20 at 89s each")
+    -- the game asks to confirm the price: the next press confirms it
+    fire("AUCTION_HOUSE_POST_WARNING")
+    check(ns.UI.statusText():find("confirm the price of Post Ore"), "the post warning asks for a press")
+    key(ns.PostNext)
+    local cf = callsNamed("ConfirmPostCommodity")
+    check(#cf == 1 and cf[1].inPress and cf[1].args[3] == 20 and cf[1].args[4] == 8900, "the next press confirms the same post")
+    fire("AUCTION_HOUSE_AUCTION_CREATED", 8002)
+    check(G.livePost(8002) and G.livePost(8002).qty == 20, "the confirmed post is recorded")
+    bag[3] = nil
+    fire("BAG_UPDATE_DELAYED")
+    tick(5)
+    key(ns.PostNext)
+    check(ns.UI.statusText():find("nothing to post: 1 held under their floor"), "only the held one left: nothing to post")
+    -- bags changed between the check and the press
+    bag[3] = { id = PO, n = 20 }
+    G.bought(PO, PO, "Post Ore", 20, 40000, "market", wall)
+    tick(20)
+    check(S.next and S.next.id == PO and S.next.slot == 3, "more ore bought: it comes up")
+    bag[3] = { id = PG, n = 1 } -- the ore moved out; another pair of gloves in its place
+    local i0 = count("PostItem")
+    key(ns.PostNext)
+    check(count("PostItem") == i0 and ns.UI.statusText():find("nothing to post"),
+        "the press reads the bags again: the gloves' one buy is already posted, nothing to post")
+    bag[3] = nil
+    fire("BAG_UPDATE_DELAYED")
+    -- Cancel next: the gloves are undercut to 40g; a repost at 39g 99s still makes money
+    ownedList = { { auctionID = 8001, itemKey = { itemID = PG, itemLevel = 30, itemSuffix = 0 }, status = 0,
+        timeLeftSeconds = 80000, quantity = 1, buyoutAmount = 499900 } }
+    fire("OWNED_AUCTIONS_UPDATED")
+    searchResults[PG] = { item = { { 400000, 1, 7003, link(PG) }, { 499900, 1, 8001, link(PG), own = true } } }
+    clock = clock + S.OWN_RECHECK + 1
+    tick(20)
+    local cx = S.cancel
+    local gain = math.floor(399900 * 0.95) - 200000 - 2 * 1500
+    check(cx and cx.auctionID == 8001 and cx.price == 399900 and cx.gain == gain, "undercut: a cancel offered, its gain after both deposits")
+    check(S.cancelText():find("undercut to 40g 00s, repost 39g 99s", 1, true), "the sell bar shows the cancel")
+    check(count("CancelAuction") == 0, "nothing cancelled without a press")
+    clock = clock + S.FRESH + 1 -- a stale undercut check: the press checks again first
+    key(ns.CancelNext)
+    check(count("CancelAuction") == 0 and ns.UI.statusText():find("checking Posting Gloves again"), "stale cancel: checked first")
+    tick(20)
+    key(ns.CancelNext)
+    check(#callsNamed("CancelAuction") == 1 and callsNamed("CancelAuction")[1].args[1] == 8001, "a press cancels it")
+    fire("AUCTION_CANCELED", 8001)
+    check(G.livePost(8001) == nil and S.stats.cancelled == 1 and ns.UI.statusText():find("comes back by mail"),
+        "cancelled: the post ends; it comes back by mail")
+    local list, t = G.items(wall)
+    local gl
+    for _, it in ipairs(list) do if it.name == "Posting Gloves" then gl = it end end
+    check(gl and gl.lost == 1500 and gl.profit == -1500 and t.lost == 1500, "its deposit is lost in the ledger")
+    -- a small undercut is not worth a cancel
+    ownedList = { { auctionID = 8003, itemKey = { itemID = PG, itemLevel = 30, itemSuffix = 0 }, status = 0,
+        timeLeftSeconds = 80000, quantity = 1 } }
+    G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 215000, deposit = 1500, cost = 200000, auctionID = 8003 })
+    fire("OWNED_AUCTIONS_UPDATED")
+    searchResults[PG] = { item = { { 214000, 1, 7004, link(PG) } } }
+    clock = clock + S.OWN_RECHECK + 1
+    tick(20)
+    check(S.cancel == nil and S.owned()[8003] and S.owned()[8003].lowest == 214000, "undercut by 10s: the repost doesn't pay, no cancel")
+    -- under 30 minutes left: no cancel, even when a repost would pay
+    G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 600000, deposit = 1500, cost = 200000, auctionID = 8004 })
+    ownedList = { { auctionID = 8004, itemKey = { itemID = PG, itemLevel = 30, itemSuffix = 0 }, status = 0,
+        timeLeftSeconds = 600, quantity = 1 } }
+    searchResults[PG] = { item = { { 500000, 1, 7005, link(PG) } } }
+    fire("OWNED_AUCTIONS_UPDATED")
+    clock = clock + S.OWN_RECHECK + 1
+    tick(20)
+    check(S.cancel == nil and S.owned()[8004] and S.owned()[8004].lowest == 500000, "less than 30 minutes left: left to expire")
+    ownedList[1].timeLeftSeconds = 7200
+    fire("OWNED_AUCTIONS_UPDATED")
+    clock = clock + S.OWN_RECHECK + 1
+    tick(20)
+    check(S.cancel and S.cancel.auctionID == 8004, "two hours left: the same undercut is a cancel")
+    ownedList = {}
+    fire("OWNED_AUCTIONS_UPDATED")
+    check(S.cancel == nil, "no longer among your auctions: no cancel")
+    -- nothing else listed: the market value; and a post waits for a purchase
+    local PM = 13504
+    items[PM] = { name = "Lonely Helm", vendor = 1000, gearLevel = 30, classID = 4, quality = 2 }
+    ns.realm.items[PM] = h
+    G.bought(PM, PM, "Lonely Helm", 1, 100000, "market", wall - 7200)
+    bag[4] = { id = PM, n = 1 }
+    searchResults[PM] = { item = {} }
+    fire("BAG_UPDATE_DELAYED")
+    tick(20)
+    local mv = ns.Value.of(PM, today).market
+    check(S.next and S.next.id == PM and S.next.price == math.floor(mv / 100) * 100 and S.next.lowest == nil
+        and S.postText():find("(none listed: market)", 1, true), "nothing else listed: posted at the market value")
+    local realBusy = ns.Buy.busy
+    ns.Buy.busy = function() return true end
+    local q0 = count("PostItem")
+    key(ns.PostNext)
+    ns.Buy.busy = realBusy
+    check(count("PostItem") == q0 and ns.UI.statusText():find("waiting for the last purchase"), "a post waits for a purchase")
+    bag[4] = nil
+    ns.realm.items[PM] = nil
+    -- an expiry mail ends the live post (deposit lost); a sale returns it
+    _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_EXPIRED_MAIL_SUBJECT = "Auction successful: %s", "Auction expired: %s"
+    local box = { { subject = "Auction expired: Posting Gloves", daysLeft = 29.9, items = { { name = "Posting Gloves", count = 1 } } } }
+    _G.GetInboxNumItems = function() return #box, #box end
+    _G.GetInboxHeaderInfo = function(i) return nil, nil, "Auction House", box[i].subject, 0, 0, box[i].daysLeft, #(box[i].items or {}) end
+    _G.GetInboxInvoiceInfo = function() end
+    _G.GetInboxItem = function(i, j) local it = box[i].items[j] if it then return it.name, 1, nil, it.count end end
+    _G.GetInboxItemLink = function() return link(PG) end
+    G.readInbox()
+    local ended
+    for _, p in ipairs(ns.realm.ledger.posts) do if p.auctionID == 8003 then ended = p end end
+    check(ended and ended.state == "expired", "an expiry mail ends the post: its deposit is lost")
+    _G.GetInboxNumItems, _G.GetInboxHeaderInfo, _G.GetInboxInvoiceInfo, _G.GetInboxItem, _G.GetInboxItemLink = nil, nil, nil, nil, nil
+    check(not outsidePress(), "every post and cancel came from a press")
+    -- saved posts are checked on load
+    ns.realm.ledger.posts[#ns.realm.ledger.posts + 1] = { at = wall, name = "Bad", qty = 1, unit = "x", deposit = 1, state = "live" }
+    local np = #ns.realm.ledger.posts
+    G.clean(ns.realm.ledger, wall)
+    check(#ns.realm.ledger.posts == np - 1, "a bad saved post is dropped")
+    -- cost of picking the next post: 80 bag slots, 50 unsold buys
+    for i = 1, 50 do G.bought(20000 + i, 20000 + i, "Bulk " .. i, 1, 1000, "market", wall - i) end
+    local t0 = os.clock()
+    for _ = 1, 100 do S.pick() end
+    print(("post next: %.2f ms per pick over 80 bag slots, 50 unsold buys (Lua 5.1)"):format((os.clock() - t0) * 10))
+    W.show(false)
+    S.onClose()
+    ns.realm.ledger = led
+    G.rebuild()
+    _G.C_Container = nil
+    AHs.PostItem, AHs.PostCommodity, AHs.ConfirmPostItem, AHs.CancelAuction, AHs.QueryOwnedAuctions = nil, nil, nil, nil, nil
+    AHs.ConfirmPostCommodity = nil
+    AHs.GetItemKeyFromItem, AHs.GetNumOwnedAuctions, AHs.GetOwnedAuctionInfo = nil, nil, nil
+    AHs.CalculateItemDeposit, AHs.CalculateCommodityDeposit = nil, nil
+    ns.realm.items[PG], ns.realm.items[PB] = nil, nil
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

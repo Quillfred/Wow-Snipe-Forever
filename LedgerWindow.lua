@@ -23,7 +23,7 @@ local COLS = {
 W.COLS = COLS
 W.sortKey, W.sortDesc = "profit", true
 W.offset = 0
-local frame, sumText, footText, rows, heads
+local frame, sumText, footText, rows, heads, postText, cancelText
 local list, totals = {}, nil
 local dirty = true
 
@@ -201,7 +201,7 @@ end
 local function make()
     local main = ns.UI.frame()
     frame = CreateFrame("Frame", "ForeverSniperLedger", main, "BasicFrameTemplateWithInset")
-    frame:SetSize(W.WIDTH, 90 + W.ROWS * W.ROW_H)
+    frame:SetSize(W.WIDTH, 120 + W.ROWS * W.ROW_H) -- summary, the table, its footer, the sell bar
     frame:SetPoint("TOP", main, "BOTTOM", 0, -2) -- docked: moves, shows and hides with the sniper window
     frame:EnableMouse(true)
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -244,9 +244,31 @@ local function make()
         rows[i] = makeRow(i, i == 1 and head or rows[i - 1].frame)
     end
     footText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footText:SetPoint("BOTTOMLEFT", 12, 9)
+    footText:SetPoint("BOTTOMLEFT", 12, 38)
     footText:SetWidth(W.WIDTH - 24)
     footText:SetJustifyH("LEFT")
+    -- the sell bar: Post next and Cancel next (key bindings too), each showing what a press does
+    local function bar(label, x, w, tw, fn)
+        local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        b:SetSize(w, 22)
+        b:SetPoint("BOTTOMLEFT", x, 9)
+        b:SetText(label)
+        b:SetScript("OnClick", fn)
+        local t = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        t:SetPoint("LEFT", b, "RIGHT", 6, 0)
+        t:SetWidth(tw)
+        t:SetJustifyH("LEFT")
+        if t.SetWordWrap then
+            t:SetWordWrap(false)
+        end
+        return b, t
+    end
+    W.postButton, postText = bar("Post next", 10, 80, 196, function()
+        ns.Sell.postPress() -- a click is a hardware event, like the key binding
+    end)
+    W.cancelButton, cancelText = bar("Cancel next", 300, 90, 196, function()
+        ns.Sell.cancelPress()
+    end)
     frame:EnableMouseWheel(true)
     frame:SetScript("OnMouseWheel", function(_, delta)
         W.scroll(-delta * 3)
@@ -307,6 +329,10 @@ function W.refresh()
     for i = 1, W.ROWS do
         fill(rows[i], list[W.offset + i], i == 1 and #list == 0
             and "|cff888888nothing yet: buys show here as you make them, sales and expiries when you open the mailbox|r" or nil)
+    end
+    if ns.Sell then
+        postText:SetText(ns.Sell.postText())
+        cancelText:SetText(ns.Sell.cancelText())
     end
     footText:SetText(#list > W.ROWS and ("items %d-%d of %d (mouse wheel scrolls); last %d days"):format(W.offset + 1,
         math.min(W.offset + W.ROWS, #list), #list, ns.Ledger.KEEP_DAYS)
