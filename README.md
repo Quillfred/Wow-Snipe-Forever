@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.74.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.75.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -758,6 +758,12 @@ Measured outside the game (30,000 items with 10 days each):
   long one cut off on the bar can still be read.
 - `/snipe mem` says what its whole days are: today, yesterday, and older days that no full scan
   has closed yet (they close at the next full scan).
+
+### The sell bar split in halves (0.2.75)
+
+Cancel next now starts at the middle of the bar, so Post next's text has about 255 px (it had
+196) and Cancel next's about the same. A long text wraps onto a second line. Anything longer
+still is in the tooltip (0.2.74).
 
 ## Not yet
 

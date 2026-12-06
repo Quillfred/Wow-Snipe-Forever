@@ -9,6 +9,7 @@ ns.LedgerWindow = W
 
 W.ROWS, W.ROW_H = 10, 18
 W.WIDTH = 720
+W.BAR_TEXT_H = 26 -- the sell bar's texts: two small lines
 W.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on Post next or Cancel next
 local COLS = {
     { key = "name", title = "Item", x = 24, w = 150, j = "LEFT" },
@@ -259,9 +260,17 @@ local function make()
         local t = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         t:SetPoint("LEFT", b, "RIGHT", 6, 0)
         t:SetWidth(tw)
+        t:SetHeight(W.BAR_TEXT_H)
         t:SetJustifyH("LEFT")
+        -- 0.2.75: two lines when long (the bar's height holds two small lines), then cut off
+        if t.SetJustifyV then
+            t:SetJustifyV("MIDDLE")
+        end
         if t.SetWordWrap then
-            t:SetWordWrap(false)
+            t:SetWordWrap(true)
+        end
+        if t.SetMaxLines then
+            t:SetMaxLines(2)
         end
         -- 0.2.74: the whole text in a tooltip (a long one is cut off on the bar), from the button
         -- or the text itself
@@ -293,11 +302,13 @@ local function make()
         hit:SetScript("OnLeave", untip)
         return b, t, hit
     end
-    W.postButton, postText, W.postHit = bar("Post next", 10, 80, 196, function()
+    -- 0.2.75: the bar split in two halves (Cancel next from the middle), each text as wide as its
+    -- half leaves: about 255 px each instead of 196 for Post next's
+    local mid = W.WIDTH / 2
+    W.postButton, postText, W.postHit = bar("Post next", 10, 80, mid - 96 - 8, function()
         ns.Sell.postPress() -- a click is a hardware event, like the key binding
     end)
-    -- Cancel next's text runs to the window's right edge
-    W.cancelButton, cancelText, W.cancelHit = bar("Cancel next", 300, 90, W.WIDTH - 396 - 12, function()
+    W.cancelButton, cancelText, W.cancelHit = bar("Cancel next", mid, 90, W.WIDTH - (mid + 96) - 12, function()
         ns.Sell.cancelPress()
     end)
     W.postLabel, W.cancelLabel = postText, cancelText
