@@ -76,6 +76,50 @@ function B.running()
     return round ~= nil
 end
 
+-- Start: a Rare+ round and a greenHigh round run before the full scan is called, so deals come
+-- in seconds rather than after the scan. They count as done when they end in any way, and after
+-- STARTUP_MAX seconds the scan stops waiting for them (rounds that can't run never hold it up).
+B.STARTUP_MAX = 60
+local startupKinds, startupLeft, startupAt = {}, 0, 0
+local roundsSinceStart = 0
+function B.onStart()
+    roundsSinceStart = 0
+    startupAt = gt()
+    if ns.db.settings.browseFilters == 1 and not B.ignored then
+        startupKinds, startupLeft = { "rare", "greenHigh" }, 2
+        if turn % 2 == 1 then
+            turn = turn + 1 -- the cycle goes on with a Rare+ round after the start-up greenHigh
+        end
+    else
+        startupKinds, startupLeft = {}, 0
+    end
+end
+
+-- Candidates that need a name browse (gear whose keys aren't learned) are checked between rounds,
+-- one per gap, so rounds and checks take turns. With no round for CHECK_IDLE seconds (rounds
+-- can't run), checks go on without waiting for one.
+B.CHECK_IDLE = 5
+local checkSlot, lastRoundEnd = false, 0
+function B.takeCheckSlot()
+    if checkSlot or (not round and gt() - lastRoundEnd > B.CHECK_IDLE) then
+        checkSlot = false
+        return true
+    end
+    return false
+end
+
+-- While a start-up round runs: which (1 or 2) and how many.
+function B.startupRound()
+    if round and round.startup then
+        return 2 - #startupKinds, 2
+    end
+end
+
+-- Whether the full scan should still wait for the start-up rounds.
+function B.startupPending()
+    return startupLeft > 0 and gt() - startupAt < B.STARTUP_MAX
+end
+
 -- Called on login: the saved greenHigh level.
 function B.load()
     local l = ns.db.greenLevel
@@ -141,6 +185,10 @@ local function nextKind()
     end
     if B.bands and B.bands.queue[1] and not B.levelsIgnored then
         return "band" -- the level census runs before the cycle goes on
+    end
+    if startupKinds[1] then
+        local k = table.remove(startupKinds, 1)
+        return (k == "greenHigh" and B.levelsIgnored) and "greens" or k, true
     end
     -- rare, goods, rare, big gear, rare, goods ...: a Rare+ round before each of the others
     turn = turn + 1
@@ -232,13 +280,19 @@ local function levelsOf(kind)
 end
 B.levelsOf = levelsOf
 
--- Rounds wait for: Start, the open AH, no full scan awaited, no purchase or quote, no other
--- search queued, no candidate waiting, and a fresh top deal (keeping it fresh comes first).
+-- Rounds wait for: Start, the open AH, no full-scan answer awaited (searches then can stop it
+-- coming), no purchase or quote, no other search queued, and a fresh top deal (keeping it fresh
+-- comes first). Candidates from a full scan don't hold rounds up: they are checked between
+-- pages and between rounds. While the answer is read, rounds run unless a read was ever spoiled.
 local function canStart()
-    if not (ns.running and A.open) or gt() < nextRound or ns.Scan.state ~= "idle" or ns.Buy.busy() then
+    if not (ns.running and A.open) or gt() < nextRound or ns.Buy.busy() then
         return false
     end
-    if A.pending() > 0 or ns.Deals.waiting() > 0 then
+    local st = ns.Scan.state
+    if st == "waiting" or (st == "reading" and ns.db.noBrowseWhileReading) then
+        return false
+    end
+    if A.pending() > 0 then
         return false
     end
     local top = ns.Deals.top()
@@ -246,6 +300,18 @@ local function canStart()
 end
 
 local function stop(why, full)
+    if round then
+        checkSlot, lastRoundEnd = true, gt()
+        if round.startup then
+            startupLeft = math.max(0, startupLeft - 1)
+        end
+        roundsSinceStart = roundsSinceStart + 1
+        if roundsSinceStart == 1 then
+            ns.startupMark("round 1 done", round.kind .. (full and "" or (", stopped: " .. tostring(why))))
+        elseif roundsSinceStart == 2 then
+            ns.startupMark("round 2 done", round.kind .. (full and "" or (", stopped: " .. tostring(why))))
+        end
+    end
     if round and full then
         B.last = { kind = round.kind, secs = gt() - round.started, items = round.items, found = round.found,
             at = time(), pages = round.pages, ids = round.nIds, queueWait = round.queueWait,
@@ -411,9 +477,12 @@ local function onPage(res, why, req)
     A.request({ more = true, round = round.id, seen = round.seen, cb = onPage }, true)
     -- A round can outlast the top deal's freshness (recheckAge): its re-check goes in before the
     -- next page, so a Buy next press never waits for one.
+    -- Otherwise one waiting candidate from the full scan, best profit first.
     local due = ns.Deals.topDue()
     if due then
         ns.Deals.check(due.id, true)
+    else
+        ns.Deals.checkQuick()
     end
 end
 
@@ -422,7 +491,7 @@ function B.step()
         return
     end
     nextId = nextId + 1
-    local kind = nextKind()
+    local kind, startup = nextKind()
     local k = B.KINDS[kind]
     local fixed = ns.db.settings.greenLevel
     if fixed > 0 then
@@ -432,7 +501,8 @@ function B.step()
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
         nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {},
         keyAt = V.lookups.key, keyMissAt = V.lookups.keyMiss, loadsAt = ns.loads.asked,
-        minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv }
+        minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv, startup = startup }
+    ns.startupMark("round 1 started", kind)
     A.request({ all = true, round = round.id, seen = 0, filters = qualityFilters(k.quality),
         classes = classFilters(k.classes), minLevel = minLv, maxLevel = maxLv, cb = onPage })
 end
@@ -733,6 +803,9 @@ function B.bandReport(report)
 end
 
 function B.onClose()
+    if round and round.startup then
+        startupLeft = math.max(0, startupLeft - 1)
+    end
     round = nil
 end
 

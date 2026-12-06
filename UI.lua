@@ -141,8 +141,11 @@ function U.scanLine()
         end
     end
     local parts = {}
+    local su = ns.Browse.startupRound()
     local x, n = ns.Browse.cycle()
-    if x then
+    if su then
+        parts[1] = ("start-up round %d of 2"):format(su)
+    elseif x then
         parts[1] = ("round %d of %d"):format(x, n)
     end
     if ns.Browse.running() then

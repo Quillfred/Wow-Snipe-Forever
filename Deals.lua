@@ -92,6 +92,23 @@ function L.waiting()
     return #waiting
 end
 
+function L.checkingAny()
+    return next(checking) ~= nil
+end
+
+-- Between a browse round's pages: the next waiting candidate (best profit first) whose check is
+-- a plain search, never a name browse (that would replace the round's results). nil if none.
+function L.checkQuick()
+    for i, id in ipairs(waiting) do
+        if keys[id] or not L.isGear(id) then
+            table.remove(waiting, i)
+            queued[id] = nil
+            L.check(id, true)
+            return id
+        end
+    end
+end
+
 local function sortList()
     table.sort(L.list, function(a, b)
         if a.test ~= b.test then
@@ -514,8 +531,8 @@ function L.step()
             remove(L.list[i].id)
         end
     end
-    local id = table.remove(waiting, 1)
-    if id then
+    if waiting[1] and ns.Browse.takeCheckSlot() then
+        local id = table.remove(waiting, 1)
         queued[id] = nil
         L.check(id)
     end

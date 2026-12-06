@@ -118,6 +118,9 @@ function D.load(raw, day)
             raw.suffixNames[k] = nil
         end
     end
+    if raw.noBrowseWhileReading ~= true then
+        raw.noBrowseWhileReading = nil -- learned when a browse spoiled a full scan being read (Scan.lua)
+    end
     if not (P.finite(raw.lastReplicate) and raw.lastReplicate > 0) then
         raw.lastReplicate = 0
     end

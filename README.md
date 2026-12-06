@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.28.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.29.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -15,6 +15,14 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
 - Open the auction house: the window opens (and closes with it, 0.2.21). Press **Start**.
 - About every 15 minutes it does a full scan, checks the cheap listings it found with a real
   search, and plays a sound for each new deal.
+- Start-up (0.2.29): Start runs a Rare+ round and a greenHigh round first (about 10 s), then calls
+  the full scan. Browse rounds pause only while the scan's answer is awaited (searches then can
+  stop it coming); they go on while it is read and evaluated. If the list ever changes while it
+  is read, that scan is dropped (nothing half-read is kept) and rounds pause during reads from
+  then on. The scan's candidates no longer hold rounds up: plain searches are checked between a
+  round's pages (best first), gear needing a name lookup one per gap between rounds.
+  `/snipe report` shows the start-up timeline: Start, round 1, scan called, answer, read done,
+  evaluated, checks done.
 - Press **Buy next** (key or button):
   - Gear: one press buys one auction at the price shown.
   - Commodities (0.2.22): one press asks for a price quote and buys when it arrives, if it is still a

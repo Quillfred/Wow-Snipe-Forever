@@ -51,8 +51,25 @@ function ns.marketReady()
     return r and r.firstDay and ns.Data.today() - r.firstDay + 1 >= ns.db.settings.minDays
 end
 
+-- Start-up timeline (/snipe report): each step's first time after Start, in seconds.
+ns.STARTUP_STEPS = { "Start", "round 1 started", "round 1 done", "round 2 done", "scan called", "answer",
+    "read done", "evaluated", "checks done" }
+function ns.startupMark(step, note)
+    local t = ns.startup
+    if t and not t.at[step] then
+        t.at[step] = GetTime() - t.t
+        t.note[step] = note
+    end
+end
+
 function ns.setRunning(on)
+    local was = ns.running
     ns.running = on
+    if on and not was then
+        ns.startup = { wall = time(), t = GetTime(), at = {}, note = {} }
+        ns.startupMark("Start")
+        ns.Browse.onStart()
+    end
     if not on then
         ns.Buy.cancelQuote()
     end
@@ -228,6 +245,11 @@ f:SetScript("OnUpdate", function(_, elapsed)
         ns.Deals.step()
         ns.Browse.step()
         ns.AH.step()
+        local su = ns.startup
+        if su and su.at.evaluated and not su.at["checks done"] and ns.Deals.waiting() == 0
+            and not ns.Deals.checkingAny() then
+            ns.startupMark("checks done")
+        end
     end)
     if not ok then
         ns.print("error: " .. tostring(err))
@@ -317,6 +339,20 @@ local function status(out)
     out = out or ns.print
     local S, A, B = ns.Scan, ns.AH, ns.Buy
     out(ns.UI.scanLine())
+    local su = ns.startup
+    if su then
+        local steps = {}
+        for _, step in ipairs(ns.STARTUP_STEPS) do
+            local t = su.at[step]
+            if t then
+                steps[#steps + 1] = ("%s +%s%s"):format(step, t < 60 and ("%.1fs"):format(t) or ns.ago(t),
+                    su.note[step] and (" (" .. su.note[step] .. ")") or "")
+            elseif step ~= "Start" then
+                steps[#steps + 1] = step .. " -"
+            end
+        end
+        out(("start-up (Start at %s): %s"):format(date("%H:%M:%S", su.wall), table.concat(steps, ", ")))
+    end
     local l = S.last
     if l and l.failed then
         out("last full scan failed: " .. l.failed)

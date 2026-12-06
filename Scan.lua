@@ -72,6 +72,7 @@ function S.onForeignReplicate()
     if S.state == "idle" and ns.realm and S.available then
         job = { baseMark = mark(), calledAt = gt(), lastN = -1, changedAt = gt(), source = "another addon's", others = othersActivity() }
         S.state = "waiting"
+        ns.startupMark("scan called", "by another addon")
     elseif job then
         job.calledAt = gt() -- a new call while we wait: its answer is the one to read
     end
@@ -103,6 +104,7 @@ local function start()
         return
     end
     S.state = "waiting"
+    ns.startupMark("scan called")
     ns.print("full scan called; waiting for the server's answer (can take minutes)")
 end
 
@@ -150,7 +152,9 @@ local function waitStep()
         job.links = { gear = 0, none = 0, number = 0, name = 0, dropped = 0, samples = {} }
         job.bonusOf = {} -- version key -> { bonus IDs -> rows }: does one suffix name hide several bonus IDs?
         job.retry, job.unread, job.asked, job.hasVersions, job.pass, job.ri = {}, {}, {}, {}, 0, 0
+        job.answerSample = S.sample(n) -- browse rounds run while it is read: the list must not change under us
         S.state = "reading"
+        ns.startupMark("answer", n .. " rows")
     end
 end
 
@@ -244,7 +248,29 @@ local function readRow(i, last)
     addRow(key, id, buyout, count, owner)
 end
 
+-- Browse rounds run while the answer is read. If the list changes under the reader (a browse
+-- replaced it), nothing half-read is recorded: the scan is dropped, and from then on rounds
+-- pause while an answer is read (saved, so this is learned once).
+-- (A list that grew since the answer was taken is not spoiled: answers arrive in parts, and the
+-- first job.n rows stay where they were.)
+function S.sample(n)
+    local parts = {}
+    for _, i in ipairs({ 0, math.floor(n / 2), n - 1 }) do
+        local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = AH.GetReplicateItemInfo(i)
+        parts[#parts + 1] = tostring(id) .. "x" .. tostring(count) .. "@" .. tostring(buyout)
+    end
+    return table.concat(parts, ":")
+end
+
+local function spoiled()
+    return (AH.GetNumReplicateItems() or 0) < job.n or S.sample(job.n) ~= job.answerSample
+end
+
 local function readStep()
+    if (AH.GetNumReplicateItems() or 0) < job.n then -- cheap check every step; the full one at the end
+        ns.db.noBrowseWhileReading = true
+        return giveUp("the answer changed while it was read; rounds now pause while an answer is read")
+    end
     local t0 = debugprofilestop()
     if job.retryAt then
         -- Later passes over the gear rows that came without a link.
@@ -292,6 +318,10 @@ local function readStep()
         job.retryAt, job.ri = gt() + S.RETRY_WAIT, 0
         return
     end
+    if spoiled() then
+        ns.db.noBrowseWhileReading = true
+        return giveUp("the answer changed while it was read; rounds now pause while an answer is read")
+    end
     -- Rows still without a link: an item listed in several versions (this scan, or ever priced
     -- per suffix before) can't be priced from them (they would mix suffixes); an item with no
     -- versions is priced per item as usual.
@@ -323,6 +353,7 @@ local function readStep()
     end
     job.cands, job.evalMs, job.day = {}, 0, D.today()
     S.state = "evaluating"
+    ns.startupMark("read done")
 end
 
 -- Rows of one item, cheapest first, in the shape Pricing.scanPrice takes.
@@ -432,6 +463,7 @@ local function evalStep()
             suffixes = getLinkOk(),
         }
         ns.db.lastScan = S.last
+        ns.startupMark("evaluated", n .. " to check")
         ns.print(string.format("full scan (" .. job.source .. "): %d auctions, %d items, %d to check (answer %.0fs, read %.0fms, evaluate %.0fms)",
             job.n, job.nItems, n, S.last.waitS, job.readMs, job.evalMs))
         job = nil
@@ -448,8 +480,11 @@ function S.step()
     elseif S.state == "evaluating" then
         evalStep()
     elseif ns.running and ns.AH.open and S.available and S.cooldownLeft() == 0
-        and ns.AH.pending() == 0 and not ns.Buy.busy() and gt() >= ns.AH.pauseUntil then
-        start() -- only into a quiet AH: nobody else's search in the last 10 s
+        and ns.AH.pending() == 0 and not ns.Buy.busy() and gt() >= ns.AH.pauseUntil
+        and not ns.Browse.running() and not ns.Browse.startupPending() then
+        -- only into a quiet AH (nobody else's search in the last 10 s), between browse rounds,
+        -- and after Start's first Rare+ and greenHigh rounds
+        start()
     elseif S.watch then
         -- A late answer to a call we stopped waiting for: read it like any other.
         local w = S.watch

@@ -454,7 +454,25 @@ tick(5)
 check(#callsNamed("ReplicateItems") == 0, "no full scan before Start")
 ns.setRunning(true)
 tick(1)
+check(ns.UI.scanLine():find("\nstart%-up round 1 of 2 | "), "window shows the start-up round\n" .. ns.UI.scanLine())
+local nStart = 0
+repeat tick(1); nStart = nStart + 1 until #callsNamed("ReplicateItems") > 0 or nStart > 600
 check(#callsNamed("ReplicateItems") == 1 and ns.db.lastReplicate == wall, "full scan called, cooldown saved")
+do -- Start: a Rare+ round, then a greenHigh round, then the full scan
+    local seq, F = {}, Enum.AuctionHouseFilter
+    for _, c in ipairs(calls) do
+        if c.name == "ReplicateItems" then
+            seq[#seq + 1] = "scan"
+        elseif c.name == "SendBrowseQuery" and c.args[1].searchString == "" then
+            local q = c.args[1]
+            seq[#seq + 1] = (q.filters[1] == F.RareQuality and "rare")
+                or ((q.filters[1] == F.UncommonQuality and q.minLevel) and "greenHigh") or "other"
+        end
+    end
+    local su = ns.startup
+    check(table.concat(seq, " ") == "rare greenHigh scan" and su.at["round 2 done"] <= su.at["scan called"],
+        "Start: Rare+ and greenHigh rounds before the full scan: " .. table.concat(seq, " ") .. " (" .. nStart .. " ticks)")
+end
 
 -- The answer: a big house; a cheap commodity, a cheap gear piece, a vendor deal, normal items.
 replicate = {}
@@ -1461,6 +1479,126 @@ n = 0
 repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
 check(ns.realm.scans == scans0 + 1 and ns.Scan.last.source == "our, late", "late answer read")
 ns.setRunning(false)
+
+-- Browse rounds and the full scan: no round while the answer is awaited; rounds go on while it is
+-- read; a list that changes under the reader drops that scan and stops rounds during later reads.
+do
+    ns.Deals.clear()
+    browseAll = {
+        { itemKey = { itemID = 10001, itemLevel = 0 }, minPrice = 999999 },
+        { itemKey = { itemID = 10002, itemLevel = 0 }, minPrice = 999999 },
+        { itemKey = { itemID = 10003, itemLevel = 0 }, minPrice = 999999 },
+    }
+    local function browses() local k = 0 for _, c in ipairs(calls) do if c.name == "SendBrowseQuery" then k = k + 1 end end return k end
+    local function untilState(st, dt)
+        local k = 0
+        repeat tick(1, dt); k = k + 1 until ns.Scan.state == st or k > 6000
+        return ns.Scan.state == st
+    end
+    local function toAnswer()
+        wall = wall + 2000
+        ns.db.lastReplicate = wall - 1000
+        ns.AH.pauseUntil = 0
+        check(untilState("waiting"), "scan called")
+        replicate[#replicate + 1] = { 6004, 1, 100, "x" .. #replicate } -- the answer arrives
+        clock = clock + 6
+        return untilState("reading", 0.016)
+    end
+    ns.setRunning(true)
+    local scans0 = ns.realm.scans
+    wall = wall + 2000
+    ns.db.lastReplicate = wall - 1000
+    ns.AH.pauseUntil = 0
+    check(untilState("waiting"), "full scan called after the start-up rounds")
+    local b0 = browses()
+    for _ = 1, 30 do tick(1) end
+    check(browses() == b0, "no browse round while the answer is awaited")
+    replicate[#replicate + 1] = { 6004, 1, 100, "y" }
+    clock = clock + 6
+    check(untilState("reading", 0.016), "answer being read")
+    local sawRound, k = false, 0
+    repeat
+        tick(1, 0.016); k = k + 1
+        sawRound = sawRound or (ns.Browse.running() and ns.Scan.state ~= "waiting")
+    until ns.Scan.state == "idle" or k > 6000
+    check(sawRound and ns.realm.scans == scans0 + 1 and not ns.Scan.last.failed,
+        "browse rounds run while the answer is read and evaluated; the scan is recorded")
+    -- a browse that replaces the list while it is read: the scan is dropped, nothing half-read kept
+    check(toAnswer(), "second answer being read")
+    local row1 = replicate[1]
+    replicate[1] = { 10001, 1, 123456, "replaced" }
+    untilState("idle", 0.016)
+    replicate[1] = row1
+    check(ns.realm.scans == scans0 + 1 and ns.Scan.last.failed and ns.Scan.last.failed:find("changed")
+        and ns.db.noBrowseWhileReading == true, "a list changed under the reader: scan dropped, learned")
+    -- from then on rounds pause while an answer is read
+    check(toAnswer(), "third answer being read")
+    local roundWhileReading = false
+    k = 0
+    repeat
+        tick(1, 0.016); k = k + 1
+        if ns.Scan.state == "reading" and ns.Browse.running() then roundWhileReading = true end
+    until ns.Scan.state == "idle" or k > 6000
+    -- (rounds are blocked while the answer is awaited, so none is under way when it arrives)
+    check(not roundWhileReading and ns.realm.scans == scans0 + 2, "after that, no round while an answer is read")
+    ns.db.noBrowseWhileReading = nil
+    -- the start-up timeline in the report
+    local out = {}
+    local realAdd = DEFAULT_CHAT_FRAME.AddMessage
+    DEFAULT_CHAT_FRAME.AddMessage = function(_, m) out[#out + 1] = m end
+    SlashCmdList.FOREVERSNIPER("status")
+    DEFAULT_CHAT_FRAME.AddMessage = realAdd
+    local t = table.concat(out, "\n")
+    check(t:find("start%-up %(Start at %d+:%d+:%d+%): Start %+0%.0s, round 1 started %+[%d.]+s %(rare%), round 1 done")
+        and t:find("scan called %+") and t:find("answer %+") and t:find("read done %+") and t:find("evaluated %+"),
+        "report shows the start-up timeline\n" .. (t:match("start%-up[^\n]*") or t))
+    ns.setRunning(false)
+    browseAll = {}
+end
+
+-- A full scan's candidates don't hold rounds up: rounds start with candidates still waiting, and
+-- plain-search candidates are checked between pages (best first), the rest between rounds.
+do
+    ns.Deals.clear()
+    browseAll = {}
+    for i = 1, 7 do
+        browseAll[i] = { itemKey = { itemID = 10000 + i, itemLevel = 0 }, minPrice = 999999 }
+    end
+    local C = { 12001, 12002, 12003, 12004 }
+    for i, id in ipairs(C) do
+        items[id] = { name = "Candidate " .. i, vendor = 1, classID = 7 }
+        searchResults[id] = { item = { { 9999999, 1, 50000 + i } } }
+    end
+    ns.db.lastReplicate = wall -- no full scan now
+    ns.setRunning(true)
+    for _ = 1, 30 do tick(1) end -- the start-up rounds
+    local w = 0
+    repeat tick(1, 0.02); w = w + 1 until not ns.Browse.running() or w > 1000 -- in the gap between rounds
+    local from = #calls
+    for _, id in ipairs(C) do ns.Deals.candidate(id) end
+    local startedWith, k = nil, 0
+    repeat
+        tick(1); k = k + 1
+        if ns.Browse.running() and startedWith == nil then startedWith = ns.Deals.waiting() end
+    until (ns.Deals.waiting() == 0 and not ns.Deals.checkingAny()) or k > 600
+    check(startedWith and startedWith > 0, "a round starts with candidates still waiting: " .. tostring(startedWith))
+    local between = false
+    for i = from + 1, #calls do
+        local c = calls[i]
+        if c.name == "SendSearchQuery" and c.args[1].itemID and c.args[1].itemID >= 12001 and c.args[1].itemID <= 12004 then
+            local prev, nxt
+            for j = i - 1, from + 1, -1 do if calls[j].name ~= "SendSearchQuery" then prev = calls[j].name break end end
+            for j = i + 1, #calls do if calls[j].name ~= "SendSearchQuery" then nxt = calls[j].name break end end
+            if (prev == "SendBrowseQuery" or prev == "RequestMoreBrowseResults") and nxt == "RequestMoreBrowseResults" then
+                between = true
+            end
+        end
+    end
+    check(between, "candidates checked between a round's pages")
+    check(ns.Deals.waiting() == 0, "all candidates checked")
+    ns.setRunning(false)
+    browseAll = {}
+end
 
 -- Window positions: a finished drag is saved; bad saved entries are dropped at load.
 local dragged = 0
