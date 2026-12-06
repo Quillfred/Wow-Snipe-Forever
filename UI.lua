@@ -5,7 +5,9 @@ local U = {}
 ns.UI = U
 
 local ROWS = 8
-local frame, statusText, scanText, rows, startBtn
+local frame, statusText, scanText, rows, startBtn, minSlider, minLabel
+U.MIN_STEP = 5000 -- the slider moves in 50s steps
+U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
 local lastStatus = ""
 
 -- Window positions live in the saved data (ns.db.windows), so they survive a /reload.
@@ -74,6 +76,34 @@ local function make()
         ns.setRunning(not ns.running)
     end)
 
+    -- Minimum profit for a resale (minProfit), between Start and Buy next.
+    minLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    minLabel:SetPoint("BOTTOMLEFT", 108, 16)
+    minLabel:SetWidth(96)
+    minLabel:SetJustifyH("LEFT")
+    minSlider = CreateFrame("Slider", "ForeverSniperMinProfit", frame)
+    minSlider:SetOrientation("HORIZONTAL")
+    minSlider:SetSize(120, 16)
+    minSlider:SetPoint("BOTTOMLEFT", 206, 14)
+    local track = minSlider:CreateTexture(nil, "BACKGROUND")
+    track:SetColorTexture(0.25, 0.25, 0.25, 0.9)
+    track:SetPoint("LEFT", 0, 0)
+    track:SetPoint("RIGHT", 0, 0)
+    track:SetHeight(4)
+    minSlider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    minSlider:SetValueStep(U.MIN_STEP)
+    if minSlider.SetObeyStepOnDrag then
+        minSlider:SetObeyStepOnDrag(true)
+    end
+    minSlider:EnableMouseWheel(true)
+    minSlider:SetScript("OnMouseWheel", function(self, delta)
+        self:SetValue(self:GetValue() + delta * U.MIN_STEP)
+    end)
+    minSlider:SetScript("OnValueChanged", function(_, value)
+        U.setMinProfit(value)
+    end)
+    U.syncSettings()
+
     local buy = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     buy:SetSize(110, 22)
     buy:SetPoint("BOTTOMRIGHT", -10, 10)
@@ -81,6 +111,34 @@ local function make()
     buy:SetScript("OnClick", function()
         ns.Buy.press() -- a click is a hardware event, like the key binding
     end)
+end
+
+-- The slider moved: round to a step and apply (the same as /snipe set minProfit).
+local syncing = false
+function U.setMinProfit(value)
+    if syncing then
+        return
+    end
+    local s = ns.db.settings
+    local v = math.floor((value or 0) / U.MIN_STEP + 0.5) * U.MIN_STEP
+    if v ~= s.minProfit then
+        local old = s.minProfit
+        s.minProfit = v
+        ns.settingChanged("minProfit", old)
+    end
+end
+
+-- Show the current minimum profit on the slider and its label.
+function U.syncSettings()
+    if not minSlider then
+        return
+    end
+    local v = ns.db.settings.minProfit
+    syncing = true
+    minSlider:SetMinMaxValues(0, math.max(U.MIN_TOP, v))
+    minSlider:SetValue(v)
+    syncing = false
+    minLabel:SetText("min profit " .. ns.money(v))
 end
 
 function U.show(on)

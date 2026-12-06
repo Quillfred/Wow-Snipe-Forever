@@ -2184,6 +2184,46 @@ do
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
 end
 
+-- 0.2.46: a minimum-profit slider in the window; a new minimum takes effect at once.
+do
+    local Dl, B, st = ns.Deals, ns.Browse, ns.db.settings
+    local slider
+    for _, f in ipairs(frames) do
+        if f.scripts.OnValueChanged then slider = f end
+    end
+    local shown = {}
+    slider.SetValue = function(_, v) shown.value = v end
+    slider.SetMinMaxValues = function(_, lo, hi) shown.lo, shown.hi = lo, hi end
+    local m0 = st.minProfit
+    local MG = 13108
+    items[MG] = { name = "Middling Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 100000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[MG] = h
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    st.minProfit = 10000
+    searchResults[MG] = { item = { { 60000, 1, 9801 } } } -- worth 9g50 less a deposit: about 3g49 profit
+    Dl.check(MG, true)
+    tick(10)
+    local d = Dl.get(MG)
+    check(d and d.profit > 30000 and d.profit < 40000, "a deal of about 3g40")
+    slider.scripts.OnValueChanged(slider, 52300)
+    check(st.minProfit == 50000, "the slider sets minProfit, in 50s steps")
+    check(not Dl.get(MG), "a raised minimum drops the deals under it at once")
+    B.remember(GEAR, 777)
+    slider.scripts.OnValueChanged(slider, 10000)
+    check(st.minProfit == 10000 and B.fresh(GEAR, 777), "a lowered minimum: items held back are checked again")
+    SlashCmdList.FOREVERSNIPER("set minProfit 300000")
+    check(st.minProfit == 300000 and shown.value == 300000 and shown.hi == 300000,
+        "/snipe set moves the slider (its range grows past 20g)")
+    SlashCmdList.FOREVERSNIPER("set minProfit 20000")
+    check(shown.value == 20000 and shown.hi == ns.UI.MIN_TOP, "back under 20g: the usual range")
+    st.minProfit = m0
+    ns.UI.syncSettings()
+    Dl.clear()
+    ns.realm.items[MG] = nil
+end
+
 -- 0.2.44: Disenchant next: the sniper's unsold gear in the bags whose disenchant value beats resale.
 do
     local E, G = ns.DE, ns.Ledger

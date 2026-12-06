@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.45.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.46.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -155,6 +155,12 @@ counts the checks this saved (each item at each price once).
 Gold (0.2.40): a check that failed only because the price was over the spend cap or your gold
 ("spend cap or money") is not remembered for the hour: a browse row at that price is taken again
 after 5 minutes, or at once when your gold has risen; a full-scan candidate is checked again.
+
+Minimum profit slider (0.2.46): between Start and Buy next, "min profit" sets `minProfit` (the
+resale minimum) from 0 to 20g in 50s steps (drag it or use the mouse wheel; `/snipe set minProfit`
+can go higher, and the slider follows). A new minimum takes effect at once: raised, the listed deals
+under it leave the window; lowered, items held back for the hour ("same price, checked lately")
+are checked again. Vendor and disenchant minimums (`vendorMinProfit`, `deMinProfit`) stay as set.
 
 Buckets (0.2.45): the AH lists identical auctions of a one-per-auction item as one row with a
 quantity ("6" at 5g 20s). A press buys one copy; the other copies stay listed at that price, so the

@@ -903,6 +903,22 @@ function L.done(id)
     ns.UI.refresh()
 end
 
+-- A minimum profit changed (window slider, /snipe set): deals now under it go; lowered, the
+-- "nothing at that price" memory goes too, so items it held back are checked again.
+function L.minChanged(lowered)
+    local s = ns.db.settings
+    for i = #L.list, 1, -1 do
+        local d = L.list[i]
+        if not d.test and d.profit and d.profit < P.minProfit(d.reason, s) then
+            remove(d.id)
+        end
+    end
+    if lowered then
+        nothing = {}
+    end
+    ns.UI.refresh()
+end
+
 function L.clear()
     L.list, byId, waiting, queued, hints, hintPrice, meta = {}, {}, {}, {}, {}, {}, {}
 end

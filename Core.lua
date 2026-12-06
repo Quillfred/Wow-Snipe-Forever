@@ -678,8 +678,22 @@ local function settings(name, value)
     if not v or v < sp[2] or v > sp[3] then
         return ns.print(("%s must be a number from %s to %s"):format(name, sp[2], sp[3]))
     end
+    local old = s[name]
     s[name] = v
     ns.print(name .. " = " .. v)
+    ns.settingChanged(name, old)
+end
+
+-- After a setting changed (here or in the window): a minimum profit takes effect at once.
+function ns.settingChanged(name, old)
+    local v = ns.db.settings[name]
+    if name == "minProfit" or name == "vendorMinProfit" or name == "deMinProfit" then
+        if old and v < old then
+            ns.Browse.forgetAll()
+        end
+        ns.Deals.minChanged(old ~= nil and v < old)
+    end
+    ns.UI.syncSettings()
 end
 
 SLASH_FOREVERSNIPER1 = "/snipe"

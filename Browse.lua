@@ -86,6 +86,11 @@ function B.fresh(id, price)
         or (last.money ~= nil and (time() - last.at > B.MONEY_RECHECK or GetMoney() > last.money))
 end
 
+-- Forget every "taken at this price" (a lower minimum profit makes them worth checking again).
+function B.forgetAll()
+    recent = {}
+end
+
 function B.remember(id, price)
     recent[id] = { price = price, at = time() }
 end
