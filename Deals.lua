@@ -91,7 +91,46 @@ local nothing = {} -- [id|price key] = { price, at }
 local hintPrice = {}
 L.skipped = 0
 
-function L.candidate(id, hint, price)
+-- The waiting candidates, in the order they are checked: priority first (from a Rare+ or
+-- greenHigh round, or an expected profit of at least PRIORITY_PROFIT x minProfit), then by
+-- expected profit. A full-scan candidate still waiting after SCAN_MAX_AGE is dropped: by then
+-- the next rounds have seen its listing again if it is still there.
+L.PRIORITY_KINDS = { rare = true, greenHigh = true }
+L.PRIORITY_PROFIT = 2
+L.SCAN_MAX_AGE = 180
+L.dropped = 0
+local meta = {} -- [id] = { price, est, src, at }
+
+local function priority(m)
+    return m ~= nil and (L.PRIORITY_KINDS[m.src] or (m.est or 0) >= L.PRIORITY_PROFIT * ns.db.settings.minProfit)
+end
+L.priority = priority
+
+local function before(a, b)
+    local ma, mb = meta[a], meta[b]
+    local pa, pb = priority(ma), priority(mb)
+    if pa ~= pb then
+        return pa
+    end
+    return ((ma and ma.est) or 0) > ((mb and mb.est) or 0)
+end
+
+local function dropStale()
+    for i = #waiting, 1, -1 do
+        local m = meta[waiting[i]]
+        if m and m.src == "scan" and gt() - m.at > L.SCAN_MAX_AGE then
+            queued[waiting[i]] = nil
+            meta[waiting[i]], hints[waiting[i]], hintPrice[waiting[i]] = nil, nil, nil
+            table.remove(waiting, i)
+            L.dropped = L.dropped + 1
+        end
+    end
+end
+
+-- id: the item; hint: the key it was seen under (a browse row's key table, or a full scan's
+-- price key); price: the cheapest buyout seen; est: the expected profit; src: the round kind
+-- or "scan".
+function L.candidate(id, hint, price, est, src)
     if price and hint and type(hint) ~= "table" then
         local n = nothing[id .. "|" .. hint]
         if n and n.price == price and gt() - n.at < L.NOTHING_KEEP then
@@ -103,14 +142,42 @@ function L.candidate(id, hint, price)
     if hint then
         hints[id] = hint
     end
-    if not queued[id] and not checking[id] then
-        queued[id] = true
-        waiting[#waiting + 1] = id
+    local old = meta[id]
+    meta[id] = { price = price, est = math.max(est or 0, (queued[id] and old and old.est) or 0), src = src,
+        at = gt() }
+    if checking[id] then
+        return
     end
+    if queued[id] then
+        for i, w in ipairs(waiting) do
+            if w == id then
+                table.remove(waiting, i)
+                break
+            end
+        end
+    end
+    queued[id] = true
+    local at = #waiting + 1
+    for i, w in ipairs(waiting) do
+        if before(id, w) then
+            at = i
+            break
+        end
+    end
+    table.insert(waiting, at, id)
 end
 
 function L.waiting()
     return #waiting
+end
+
+-- The waiting ids in check order (a copy).
+function L.queueOrder()
+    local out = {}
+    for i, id in ipairs(waiting) do
+        out[i] = id
+    end
+    return out
 end
 
 function L.checkingAny()
@@ -119,8 +186,12 @@ end
 
 -- Between a browse round's pages: the next waiting candidate (best profit first) whose check is
 -- a plain search, never a name browse (that would replace the round's results). nil if none.
-function L.checkQuick()
+function L.checkQuick(priorityOnly)
+    dropStale()
     for i, id in ipairs(waiting) do
+        if priorityOnly and not priority(meta[id]) then
+            return nil -- sorted: no priority candidate after this one
+        end
         if keys[id] or type(hints[id]) == "table" or not L.isGear(id) then
             table.remove(waiting, i)
             queued[id] = nil
@@ -154,37 +225,8 @@ local function remove(id)
 end
 L.remove = remove
 
--- The buy limit for one valuation: limit, reason, worth, the most to buy, and for disenchanting
--- the room left and the full room. A resale buys at most what sells in sellDays; a disenchant buy
--- at most what its main material's sales take in deSellDays, less recent disenchant buys
--- (no cap while the material's sale speed is unknown); vendor deals have no cap. A value whose
--- cap is used up gives way to the next best one.
 local function judge(v, s)
-    local market, de = v.market, v.de
-    while true do
-        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de)
-        if reason == "market" then
-            local cap = P.speedCap(v.rate, s.sellDays)
-            if cap >= 1 then
-                return limit, reason, worth, cap
-            end
-            market = nil
-        elseif reason == "disenchant" then
-            local room, full
-            if v.deMat then
-                room, full = ns.Value.deRoom(v.deMat, v.dePer, v.day)
-            end
-            if not room then
-                return limit, reason, worth, math.huge
-            end
-            if room >= 1 then
-                return limit, reason, worth, room, room, full
-            end
-            de = nil
-        else
-            return limit, reason, worth, math.huge
-        end
-    end
+    return ns.Value.judge(v, s)
 end
 
 -- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
@@ -331,11 +373,15 @@ end
 -- Search every key of the item (gear can have several), merging the rows.
 local function searchAll(id, keyList, cb, front, purpose, stat)
     local merged, kind, left = {}, nil, #keyList
-    local failed
+    local failed, bids, minBid = nil, 0, nil
     for _, key in ipairs(keyList) do
         A.request({ key = key, purpose = purpose, stat = stat, cb = function(res, why)
             if res then
                 kind = res.kind
+                bids = bids + (res.bids or 0)
+                if res.minBid and (not minBid or res.minBid < minBid) then
+                    minBid = res.minBid
+                end
                 for _, r in ipairs(res.rows) do
                     r.itemKey = key -- a deal remembers the keys its auctions are under
                     merged[#merged + 1] = r
@@ -348,10 +394,81 @@ local function searchAll(id, keyList, cb, front, purpose, stat)
                 table.sort(merged, function(a, b)
                     return a.u < b.u
                 end)
-                cb(kind and { kind = kind, rows = merged } or nil, failed)
+                cb(kind and { kind = kind, rows = merged, bids = bids, minBid = minBid } or nil, failed)
             end
         end }, front)
     end
+end
+
+-- Why candidate checks found no deal (/snipe report): the cheapest buyout found against the
+-- price the browse row or full scan showed, classed, the last FAILS_KEEP kept; per class counts;
+-- checks and deals per source (round kind, scan, re-check).
+L.FAILS_KEEP = 20
+L.fails, L.failWhy, L.bySrc = {}, {}, {}
+
+local function priceKeyOf(id, k)
+    if type(k) == "table" then
+        local sfx = k.itemSuffix or 0
+        return sfx == 0 and id or ns.db.suffixNames[id .. ":" .. sfx]
+    end
+    return k
+end
+
+local function keyLabel(id, k)
+    if type(k) == "table" then
+        local sfx = k.itemSuffix or 0
+        local pk = priceKeyOf(id, k) or (id .. ":#" .. sfx)
+        return tostring(pk) .. ((k.itemLevel or 0) > 0 and (" ilvl " .. k.itemLevel) or "")
+    end
+    return k ~= nil and tostring(k) or nil
+end
+
+local function diagnose(id, res, why, val, valOf, seen, hint)
+    local s = ns.db.settings
+    local r
+    for _, x in ipairs(res.rows) do
+        if not x.own then
+            r = x
+            break
+        end
+    end
+    if not r then
+        return "only own listings", {}
+    end
+    local v, key = val, id
+    if valOf then
+        v, key = valOf(r)
+    end
+    local lim, reason, worth = ns.Value.judge(v, s)
+    local lim0 = P.buyLimit(v.market, v.vendor, s, v.de)
+    local d = { cheapest = r.u, qty = r.c, limit = lim, worth = worth, reason = reason, rowKey = key,
+        minBid = res.minBid }
+    local pk = priceKeyOf(id, hint)
+    local cls
+    if seen and r.u > seen then
+        if res.minBid and res.minBid <= seen then
+            cls = "seen price was a bid"
+        elseif (r.c or 1) > 1 and r.u / r.c <= seen then
+            cls = "seen price per item, listing a stack"
+        else
+            cls = "cheapest buyout above the seen price (sold or bid)"
+        end
+    elseif pk and key and pk ~= key then
+        cls = "listed as another version than seen"
+    elseif why == "profit below minimum" then
+        cls = "profit under the minimum"
+    elseif not lim then
+        cls = "no value at check"
+    elseif r.u > lim then
+        cls = (lim0 and r.u <= lim0) and "sale speed or disenchant room cap" or "over the limit at check"
+    elseif r.u > s.maxSpend or r.u > GetMoney() then
+        cls = "spend cap or money"
+    elseif worth - r.u < P.minProfit(reason, s) then
+        cls = "profit under the minimum"
+    else
+        cls = "next listing caps the resale"
+    end
+    return cls, d
 end
 
 -- Check one item now. front: ahead of other searches (a Buy next press asked for it).
@@ -368,18 +485,19 @@ function L.check(id, front, test, done)
     end
     checking[id] = true
     local started = gt()
-    local hint, hp = hints[id], hintPrice[id]
-    hints[id], hintPrice[id] = nil, nil
+    local hint, hp, m0 = hints[id], hintPrice[id], meta[id]
+    hints[id], hintPrice[id], meta[id] = nil, nil, nil
     local old0 = byId[id]
     local purpose = test and "test" or (old0 and "re-check" or "deal check")
-    local stat = { searches = 0, queue = 0, answer = 0, timeouts = 0 }
+    local stat = { searches = 0, queue = 0, answer = 0, timeouts = 0, started = started }
+    local src = (purpose == "deal check" and m0 and m0.src) or purpose
     local nKeys = 0
     local function finishWith(res, why)
         checking[id] = nil
         L.lastCheckMs = (gt() - started) * 1000
         -- What one check cost (/snipe report): searches, time queued, time waiting for answers.
         L.lastCheck = { ms = L.lastCheckMs, name = info.name, purpose = purpose, keys = nKeys, stat = stat,
-            why = why }
+            why = why, src = src, firstWait = stat.firstSent and (stat.firstSent - started) or nil }
         if not L.slowCheck or L.lastCheckMs > L.slowCheck.ms then
             L.slowCheck = L.lastCheck
         end
@@ -410,6 +528,32 @@ function L.check(id, front, test, done)
             end
             deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test),
                 valOf)
+            if not deal and purpose == "deal check" then
+                local cls, d = diagnose(id, res, why, val, valOf, m0 and m0.price, hint)
+                d.class, d.name, d.src, d.seen, d.est, d.at = cls, info.name, src, m0 and m0.price, m0 and m0.est, time()
+                d.seenKey = keyLabel(id, hint)
+                table.insert(L.fails, 1, d)
+                L.fails[L.FAILS_KEEP + 1] = nil
+                L.failWhy[cls] = (L.failWhy[cls] or 0) + 1
+            end
+        end
+        if purpose == "deal check" and res and #res.rows == 0 then
+            local cls = res.minBid and "only bids listed" or "not listed now"
+            table.insert(L.fails, 1, { class = cls, name = info.name, src = src, seen = m0 and m0.price,
+                est = m0 and m0.est, minBid = res.minBid, seenKey = keyLabel(id, hint), at = time() })
+            L.fails[L.FAILS_KEEP + 1] = nil
+            L.failWhy[cls] = (L.failWhy[cls] or 0) + 1
+        end
+        if not test then
+            local b = L.bySrc[src]
+            if not b then
+                b = { checks = 0, deals = 0, ms = 0 }
+                L.bySrc[src] = b
+            end
+            b.checks, b.ms = b.checks + 1, b.ms + L.lastCheckMs
+            if deal then
+                b.deals = b.deals + 1
+            end
         end
         if hp and not test and type(hint) ~= "table" then
             if deal then
@@ -586,7 +730,7 @@ function L.done(id)
 end
 
 function L.clear()
-    L.list, byId, waiting, queued, hints, hintPrice = {}, {}, {}, {}, {}, {}
+    L.list, byId, waiting, queued, hints, hintPrice, meta = {}, {}, {}, {}, {}, {}, {}
 end
 
 -- Called every frame: keep the top deal fresh first, then check new candidates.
@@ -608,6 +752,7 @@ function L.step()
             remove(L.list[i].id)
         end
     end
+    dropStale()
     if waiting[1] and ns.Browse.takeCheckSlot() then
         local id = table.remove(waiting, 1)
         queued[id] = nil

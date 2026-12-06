@@ -481,13 +481,53 @@ local function status(out)
     end
     local function check(label, c)
         if c then
-            out(("%s: %.0f ms, %s of %s, %d keys: %d searches, queued %.1fs, answers %.1fs%s%s"):format(label, c.ms,
-                c.purpose, c.name or "?", c.keys, c.stat.searches, c.stat.queue, c.stat.answer,
+            -- queued: summed over the check's searches (each waits for the ones before it)
+            out(("%s: %.0f ms, %s of %s (%s), %d keys: %s before its first search, %d searches, queued %.1fs in all, answers %.1fs%s%s")
+                :format(label, c.ms, c.purpose, c.name or "?", c.src or "?", c.keys,
+                c.firstWait and ("%.1fs"):format(c.firstWait) or "-", c.stat.searches, c.stat.queue, c.stat.answer,
                 c.stat.timeouts > 0 and (", %d timed out"):format(c.stat.timeouts) or "", c.why and (" (" .. c.why .. ")") or ""))
         end
     end
     check("last deal check", ns.Deals.lastCheck)
     check("slowest deal check", ns.Deals.slowCheck)
+    local Dl = ns.Deals
+    local src = {}
+    for k, b in pairs(Dl.bySrc) do
+        src[#src + 1] = { k = k, b = b }
+    end
+    table.sort(src, function(a, b) return a.b.checks > b.b.checks end)
+    for i, x in ipairs(src) do
+        src[i] = ("%s %d (%d deals, avg %.1fs)"):format(x.k, x.b.checks, x.b.deals, x.b.ms / x.b.checks / 1000)
+    end
+    if #src > 0 then
+        out(("checks by source: %s; waiting %d; full-scan candidates dropped after %ds waiting: %d")
+            :format(table.concat(src, ", "), Dl.waiting(), Dl.SCAN_MAX_AGE, Dl.dropped))
+    end
+    local why = {}
+    for k, n in pairs(Dl.failWhy) do
+        why[#why + 1] = { k = k, n = n }
+    end
+    table.sort(why, function(a, b) return a.n > b.n end)
+    for i, x in ipairs(why) do
+        why[i] = ("%s %d"):format(x.k, x.n)
+    end
+    if #why > 0 then
+        out("candidate checks with no deal, why: " .. table.concat(why, ", "))
+        for _, f in ipairs(Dl.fails) do
+            out(("  %s %s (%s): seen %s%s, cheapest buyout %s%s%s, limit %s, worth %s%s: %s"):format(date("%H:%M:%S", f.at),
+                f.name or "?", f.src or "?", f.seen and ns.money(f.seen) or "-", f.seenKey and (" as " .. f.seenKey) or "",
+                f.cheapest and ns.money(f.cheapest) or "-", (f.qty or 1) > 1 and (" for " .. f.qty) or "",
+                f.rowKey and f.rowKey ~= f.seenKey and (" as " .. tostring(f.rowKey)) or "",
+                f.limit and ns.money(f.limit) or "-", f.worth and ns.money(f.worth) or "-",
+                f.minBid and (", lowest bid " .. ns.money(f.minBid)) or "", f.class))
+        end
+    end
+    local g = ns.Browse.lowGreens
+    if g.rounds > 0 then
+        out(("greenLow rounds: %d, avg %.1fs and %.1f pages; greens at levels 1-%d: %d of %d rows with a known level (%.0f%%) of %d rows; greenLowFrom %d")
+            :format(g.rounds, g.secs / g.rounds, g.pages / g.rounds, ns.Browse.LOW_GREENS, g.low, g.known,
+            g.known > 0 and 100 * g.low / g.known or 0, g.rows, ns.db.settings.greenLowFrom))
+    end
     -- How often each kind of round starts (since Start).
     local seen = {}
     for _, k in ipairs(ns.Browse.KIND_ORDER) do

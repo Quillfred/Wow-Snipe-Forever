@@ -228,6 +228,7 @@ function A.step()
     if req.stat then
         req.stat.searches = req.stat.searches + 1
         req.stat.queue = req.stat.queue + (req.sentAt - req.queuedAt)
+        req.stat.firstSent = req.stat.firstSent or req.sentAt -- the check's wait before its first search
     end
 end
 
@@ -261,6 +262,7 @@ function A.onItemResults(key)
     end
     local rows = {}
     local learned = false
+    local bids, minBid = 0, nil -- bid-only auctions: not buyable, but a browse minPrice may be one
     for i = 1, (AH.GetNumItemSearchResults(key) or 0) do
         local r = AH.GetItemSearchResultInfo(key, i)
         if not learned and r and r.itemLink then
@@ -276,12 +278,16 @@ function A.onItemResults(key)
         if r and (r.buyoutAmount or 0) > 0 and r.auctionID then
             rows[#rows + 1] = { u = r.buyoutAmount, c = r.quantity or 1, own = own(r), auctionID = r.auctionID,
                 link = r.itemLink }
+        elseif r and (r.bidAmount or r.minBid or 0) > 0 then
+            bids = bids + 1
+            local b = r.bidAmount or r.minBid
+            minBid = (not minBid or b < minBid) and b or minBid
         end
     end
     table.sort(rows, function(a, b)
         return a.u < b.u
     end)
-    finish({ kind = "item", rows = rows })
+    finish({ kind = "item", rows = rows, bids = bids, minBid = minBid })
 end
 
 function A.onBrowseResults()

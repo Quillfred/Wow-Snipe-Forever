@@ -31,6 +31,9 @@ B.IGNORED_MIN = 20 -- rows with a known category needed before judging that
 B.TARGET = { 7, 12 } -- seconds: a greenHigh round outside this moves B.level by 5
 B.LEVELS = { 11, 41 } -- the tuner keeps B.level within these
 B.MID = 41 -- greenMid starts here; greenLow is everything below it
+B.PRIORITY_PER_PAGE = 2
+B.LOW_GREENS = 20 -- greens up to this level are measured in greenLow rounds (disenchant for little)
+B.lowGreens = { rounds = 0, rows = 0, known = 0, low = 0, pages = 0, secs = 0 }
 B.BANDS = { { 41, 45 }, { 46, 50 }, { 51, 55 }, { 56, 60 } } -- /snipe census levels
 B.BAND_TRIES = 3 -- a band round cut short is tried again this many times
 
@@ -275,7 +278,8 @@ local function levelsOf(kind)
     elseif l == "mid" then
         return B.MID, B.level - 1
     elseif l == "low" then
-        return nil, math.min(B.level, B.MID) - 1
+        local from = ns.db.settings.greenLowFrom or 1
+        return from > 1 and from or nil, math.min(B.level, B.MID) - 1
     elseif l == "band" then
         local b = B.bands.queue[1]
         return b[1], b[2]
@@ -324,6 +328,13 @@ local function stop(why, full)
         if B.KINDS[round.kind].gear then
             B.censusBy[round.kind] = { rows = round.census, total = round.items, pages = round.pages,
                 secs = B.last.secs, at = time(), level = round.level }
+        end
+        if round.kind == "greenLow" and full then
+            -- Greens at levels 1-20 (cached items only): their share of the round's rows, and so
+            -- roughly of its pages and time (/snipe report).
+            local g = B.lowGreens
+            g.rounds, g.rows, g.known = g.rounds + 1, g.rows + round.items, g.known + round.lvKnown
+            g.low, g.pages, g.secs = g.low + (round.lowRows or 0), g.pages + round.pages, g.secs + B.last.secs
         end
         if round.kind == "greenHigh" then
             tuneLevel(B.last.secs)
@@ -425,6 +436,9 @@ local function onPage(res, why, req)
                 end
                 if name and req then
                     round.lvKnown = round.lvKnown + 1
+                    if req <= B.LOW_GREENS then
+                        round.lowRows = (round.lowRows or 0) + 1
+                    end
                     if (round.minLv and req < round.minLv) or (round.maxLv and req > round.maxLv) then
                         round.lvOutside = round.lvOutside + 1
                     end
@@ -449,14 +463,13 @@ local function onPage(res, why, req)
                 B.suffixUnknown = (B.suffixUnknown or 0) + 1
             end
             local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
-            local limit, reason, worth = V.limit(val)
-            if limit and (reason == "vendor" or not kind.vendorOnly) and price <= limit
-                and worth - price >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
+            local limit, reason, worth, cap = V.limit(val)
+            if (reason == "vendor" or not kind.vendorOnly) and V.mayPay(id, price, limit, reason, worth, cap) then
                 local last = recent[id]
                 if not last or last.price ~= price or time() - last.at > B.RECHECK then
                     recent[id] = { price = price, at = time() }
                     round.found = round.found + 1
-                    ns.Deals.candidate(id, key) -- check just this row's key
+                    ns.Deals.candidate(id, key, price, worth - price, round.kind) -- just this row's key
                 end
             end
         end
@@ -481,10 +494,17 @@ local function onPage(res, why, req)
     -- A round can outlast the top deal's freshness (recheckAge): its re-check goes in before the
     -- next page, so a Buy next press never waits for one.
     -- Otherwise one waiting candidate from the full scan, best profit first.
+    -- Priority candidates (Rare+ or greenHigh rounds, high expected profit) go before the next
+    -- page, up to PRIORITY_PER_PAGE of them; otherwise one candidate, best profit first.
     local due = ns.Deals.topDue()
     if due then
         ns.Deals.check(due.id, true)
-    else
+    end
+    local n = 0
+    while n < B.PRIORITY_PER_PAGE and ns.Deals.checkQuick(true) do
+        n = n + 1
+    end
+    if n == 0 and not due then
         ns.Deals.checkQuick()
     end
 end

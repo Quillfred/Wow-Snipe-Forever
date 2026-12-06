@@ -35,6 +35,7 @@ D.SETTINGS = {
     browseFilters = { 1, 0, 1 }, -- 1: browse rounds use the AH's quality and category filters
     vendorEvery = { 5, 0, 100 }, -- every Nth goods round browses greys and whites for vendor flips (0: never)
     keyNames = { 1, 0, 1 }, -- 1: ask the AH for unnamed browse suffixes' names (0: only learn them from deal checks)
+    greenLowFrom = { 1, 1, 40 }, -- greenLow rounds start at this required level (lower greens: full scan only)
     lowEvery = { 5, 0, 100 }, -- every Nth big gear round browses greens below the greenHigh level (0: never)
     midEvery = { 3, 0, 100 }, -- every Nth big gear round browses greens from 41 up to the greenHigh level (0: never)
     greenLevel = { 0, 0, 56 }, -- greenHigh rounds start at this required level (0: tuned to ~10 s rounds, never above 41)

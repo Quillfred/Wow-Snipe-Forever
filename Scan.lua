@@ -383,7 +383,7 @@ local function evalStep()
         local price, _, share = P.scanPrice(rows)
         -- Judge against history only, never this scan's own listings.
         local cheapest = rows[1].u
-        local limit, reason, worth = V.limitAt(V.of(id, day, key), rows, id)
+        local limit, reason, worth, cap = V.limitAt(V.of(id, day, key), rows, id)
         -- Sale speed: the cheap units of the last look that are gone now.
         local snap = realm.snap[key]
         if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
@@ -393,7 +393,7 @@ local function evalStep()
             local level = math.floor(price * P.CHEAP_LEVEL)
             realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
         end
-        if limit and cheapest <= limit and worth - cheapest >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
+        if V.mayPay(id, cheapest, limit, reason, worth, cap) then
             job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }
         end
         if price then
@@ -428,7 +428,8 @@ local function evalStep()
         end)
         local n = math.min(#job.cands, S.MAX_CANDIDATES)
         for c = 1, n do
-            ns.Deals.candidate(job.cands[c].id, job.cands[c].key, job.cands[c].price)
+            local cd = job.cands[c]
+            ns.Deals.candidate(cd.id, cd.key, cd.price, cd.est, "scan")
         end
         -- Versions whose suffix name came with more than one set of bonus IDs (/snipe status).
         local multi, keys, ex = 0, 0, {}

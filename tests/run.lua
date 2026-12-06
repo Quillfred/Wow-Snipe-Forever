@@ -362,7 +362,7 @@ _G.C_AuctionHouse = {
     end,
     GetItemSearchResultInfo = function(key, i)
         local r = searchResults[key.itemID].item[i]
-        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3], itemLink = r[4] }
+        return { buyoutAmount = r[1], quantity = r[2], auctionID = r[3], itemLink = r[4], bidAmount = r.bid }
     end,
     PlaceBid = protected("PlaceBid"),
     StartCommoditiesPurchase = protected("StartCommoditiesPurchase"),
@@ -1577,7 +1577,7 @@ do
     local w = 0
     repeat tick(1, 0.02); w = w + 1 until not ns.Browse.running() or w > 1000 -- in the gap between rounds
     local from = #calls
-    for _, id in ipairs(C) do ns.Deals.candidate(id) end
+    for _, id in ipairs(C) do ns.Deals.candidate(id, nil, 1, 1, "rare") end -- priority: from a Rare+ round
     local startedWith, k = nil, 0
     repeat
         tick(1); k = k + 1
@@ -1597,6 +1597,17 @@ do
         end
     end
     check(between, "candidates checked between a round's pages")
+    local run, most = 0, 0 -- the most candidate checks between two pages
+    for i = from + 1, #calls do
+        local c = calls[i]
+        if c.name == "RequestMoreBrowseResults" or c.name == "SendBrowseQuery" then
+            run = 0
+        elseif c.name == "SendSearchQuery" and c.args[1].itemID and c.args[1].itemID >= 12001 and c.args[1].itemID <= 12004 then
+            run = run + 1
+            most = math.max(most, run)
+        end
+    end
+    check(most == ns.Browse.PRIORITY_PER_PAGE, "priority candidates: up to 2 checks before the next page (" .. most .. ")")
     check(ns.Deals.waiting() == 0, "all candidates checked")
     ns.setRunning(false)
     browseAll = {}
@@ -1727,6 +1738,84 @@ do
     check(all:find("last deal check: %d+ ms, deal check of") and all:find("slowest deal check:"),
         "report: last and slowest deal check, with searches and waits")
     check(all:find("searches: %d+ sent %(browse pages included%)"), "report: searches count browse pages")
+end
+
+-- 0.2.31: candidates are judged as the check judges them; the queue puts priority first; failed
+-- checks are classed.
+do
+    local V, Dl, st = ns.Value, ns.Deals, ns.db.settings
+    -- a market value with no sale speed is no market deal at the check, so not a candidate either
+    local lim, reason = V.limit({ market = 1000000, vendor = 100 })
+    check(reason ~= "market" and lim == 99, "no sale speed: the limit falls to the vendor price, as in the check")
+    local l2, r2, w2, c2 = V.limit({ market = 1000000, vendor = 100, rate = 1 })
+    check(r2 == "market" and c2 == math.floor(st.sellDays), "with sale speed: market limit and its cap")
+    -- gear needs the full minimum profit from one copy
+    check(not V.mayPay(SFX, l2, l2, r2, l2 + st.minProfit - 1, c2) and V.mayPay(SFX, l2, l2, r2, l2 + st.minProfit, c2),
+        "gear candidate needs the full minimum profit")
+    check(V.mayPay(COMMODITY, 100, 200, "market", 100 + math.ceil(st.minProfit / math.min(st.maxUnits, 3)), 3)
+        and not V.mayPay(COMMODITY, 100, 200, "market", 100 + math.floor(st.minProfit / math.min(st.maxUnits, 3)) - 1, 3),
+        "commodity candidate: profit over the units its cap allows")
+    -- order: priority (Rare+/greenHigh round, or 2x minProfit expected) first, then by profit
+    Dl.clear()
+    Dl.candidate(VENDOR, nil, 100, 10, "scan")
+    Dl.candidate(GEAR, nil, 100, 20, "rare")
+    Dl.candidate(COMMODITY, nil, 100, 2 * st.minProfit, "goods")
+    Dl.candidate(SFX, nil, 100, 30, "goods")
+    local o = Dl.queueOrder()
+    check(o[1] == COMMODITY and o[2] == GEAR and o[3] == SFX and o[4] == VENDOR, "priority candidates first, then by profit")
+    Dl.candidate(VENDOR, nil, 100, 5 * st.minProfit, "scan")
+    check(Dl.queueOrder()[1] == VENDOR and #Dl.queueOrder() == 4, "a candidate seen again moves up, once")
+    -- a full-scan candidate waiting too long is dropped
+    Dl.clear()
+    Dl.candidate(VENDOR, VENDOR, 100, 10, "scan")
+    Dl.candidate(GEAR, nil, 100, 10, "goods")
+    local d0 = Dl.dropped
+    clock = clock + Dl.SCAN_MAX_AGE + 1
+    Dl.checkQuick(true)
+    check(Dl.dropped == d0 + 1 and Dl.waiting() == 1 and Dl.queueOrder()[1] == GEAR, "stale full-scan candidates dropped")
+    Dl.clear()
+    -- failed checks classed: a seen price that was a bid; a buyout over the limit
+    local function hist(price)
+        local h = {}
+        for d = today - 5, today - 1 do h[d] = { p = { price }, s = { 0.1 }, sold = 2, secs = 7200 } end
+        return h
+    end
+    ns.realm.items[SFX .. ":5"] = hist(1000000)
+    ns.Data.clearCache(); V.clear()
+    st.keyNames = 0
+    local k5 = { itemID = SFX, itemLevel = 40, itemSuffix = 105 }
+    searchResults[SFX] = { item = { { 800000, 1, 70, sfxLink(5) }, { nil, 1, 71, sfxLink(5), bid = 500000 } } }
+    local f0 = #Dl.fails
+    Dl.candidate(SFX, k5, 500000, 400000, "rare")
+    Dl.checkQuick()
+    tick(5)
+    local f = Dl.fails[1]
+    check(f and f.class == "seen price was a bid" and f.seen == 500000 and f.cheapest == 800000 and f.minBid == 500000
+        and f.src == "rare" and Dl.failWhy["seen price was a bid"] == 1, "a check classes a bid seen as a price")
+    searchResults[SFX] = { item = { { 800000, 1, 72, sfxLink(5) } } }
+    Dl.candidate(SFX, k5, 800000, 100000, "greenHigh")
+    Dl.checkQuick()
+    tick(5)
+    check(Dl.fails[1].class == "over the limit at check" and Dl.fails[1].limit < 800000, "a buyout over the check's limit")
+    searchResults[SFX] = { item = {} }
+    Dl.candidate(SFX, k5, 800000, 100000, "rare")
+    Dl.checkQuick()
+    tick(5)
+    check(Dl.fails[1].class == "not listed now" and #Dl.fails == f0 + 3, "not listed now")
+    check(Dl.bySrc.rare and Dl.bySrc.rare.checks >= 2 and Dl.bySrc.greenHigh.checks >= 1, "checks counted by source")
+    st.keyNames = 1
+    local lines = {}
+    ns.status(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("candidate checks with no deal, why: ") and all:find("seen price was a bid")
+        and all:find("lowest bid") and all:find("checks by source: "), "report: failed checks with their class")
+    check(all:find("before its first search"), "report: a check's wait before its first search")
+    -- greens below greenLowFrom are left to the full scan
+    st.greenLowFrom = 21
+    local lo, hi = ns.Browse.levelsOf("greenLow")
+    check(lo == 21 and hi == math.min(ns.Browse.level, ns.Browse.MID) - 1, "greenLowFrom sets greenLow's lowest level")
+    st.greenLowFrom = 1
+    check(ns.Browse.levelsOf("greenLow") == nil, "greenLowFrom 1: no lowest level")
 end
 
 -- Per cycle: requests by purpose, time idle and waiting, and how often each kind of round starts.

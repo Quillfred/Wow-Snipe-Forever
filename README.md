@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.30.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.31.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -89,6 +89,24 @@ hour that showed nothing worth buying at that cheapest price is not checked agai
 A browse candidate at the same price is already skipped for an hour (that also covers a minPrice that
 is really a bid).
 
+Candidates that are real deals (0.2.31): browse rounds and full scans now judge a candidate as the
+check does: a market value needs sale speed (at least one sale in sellDays), a disenchant value
+needs room left, gear needs the full minimum profit from one copy, and a commodity's profit counts
+only the units its cap allows. Before, about 9 in 10 checks found nothing ("no listing under the
+limit"), mostly market values with too little sale speed known. Checks go in this order: priority
+first (from a Rare+ or greenHigh round, or an expected profit of at least 2x minProfit), then by
+expected profit; up to 2 priority checks go ahead of each next browse page. A full-scan candidate
+still waiting after 3 minutes is dropped (the rounds see its listing again if it is still there).
+`/snipe report` lists why candidate checks found no deal (counts by class, and the last 20 with the
+price seen against the cheapest buyout found, the version seen and listed, the check's limit and any
+lowest bid), checks and deals by source, and how long the last and slowest check waited before its
+first search ("queued" adds up every search's wait, so a check over many versions counts its waits
+many times).
+
+Greens 1-20: `/snipe report` measures, for greenLow rounds, how many rows (of items whose level is
+known) are levels 1-20, and the rounds' pages and seconds. `/snipe set greenLowFrom 21` leaves them to
+the full scan.
+
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
 round time each starting level would give. The results print when done and show in `/snipe report`.
@@ -135,6 +153,7 @@ and how long the last purchase took to be answered.
 | lowEvery | 5 | every 5th big gear round browses greens below 41 (0: never) |
 | midEvery | 3 | every 3rd big gear round browses greens from 41 up to the greenHigh level, when that is above 41 (0: never) |
 | greenLevel | 0 | greenHigh rounds start at this required level (41, 46, 51 or 56 to fix it higher); 0 tunes it to ~10 s rounds, never above 41 |
+| greenLowFrom | 1 | greenLow rounds start at this required level; 21 leaves greens 1-20 to the full scan |
 
 ## How it values items
 

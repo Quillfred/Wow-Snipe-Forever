@@ -359,8 +359,55 @@ function V.of(id, day, pk)
 end
 
 -- The buy limit for an item from its valuation: limit, reason, worth.
+-- The buy limit for one valuation: limit, reason, worth, the most to buy, and for disenchanting
+-- the room left and the full room. A resale buys at most what sells in sellDays; a disenchant buy
+-- at most what its main material's sales take in deSellDays, less recent disenchant buys
+-- (no cap while the material's sale speed is unknown); vendor deals have no cap. A value whose
+-- cap is used up gives way to the next best one.
+function V.judge(v, s)
+    local market, de = v.market, v.de
+    while true do
+        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de)
+        if reason == "market" then
+            local cap = P.speedCap(v.rate, s.sellDays)
+            if cap >= 1 then
+                return limit, reason, worth, cap
+            end
+            market = nil
+        elseif reason == "disenchant" then
+            local room, full
+            if v.deMat then
+                room, full = V.deRoom(v.deMat, v.dePer, v.day)
+            end
+            if not room then
+                return limit, reason, worth, math.huge
+            end
+            if room >= 1 then
+                return limit, reason, worth, room, room, full
+            end
+            de = nil
+        else
+            return limit, reason, worth, math.huge
+        end
+    end
+end
+
+-- The limit the deal check will use (V.judge): browse rounds, full scans and /snipe price agree
+-- with it, so a candidate is not checked for a value the check would refuse (a market value with
+-- too little sale speed, a disenchant value with its room used up).
 function V.limit(v)
-    return P.buyLimit(v.market, v.vendor, ns.db.settings, v.de)
+    return V.judge(v, ns.db.settings)
+end
+
+-- Can a listing at `price` (the cheapest seen) be a deal at all? The most a check could make of
+-- it: gear one copy, a commodity up to maxUnits (and what its cap allows) all at that price.
+function V.mayPay(id, price, limit, reason, worth, cap)
+    local s = ns.db.settings
+    if not limit or price > limit or price > s.maxSpend then
+        return false
+    end
+    local units = V.isGear(id) and 1 or math.max(1, math.min(s.maxUnits, cap or s.maxUnits))
+    return (worth - price) * units >= P.minProfit(reason, s)
 end
 
 -- The buy limit for a full scan's cheapest listing (rows sorted cheapest first): a resale is
@@ -368,16 +415,16 @@ end
 -- step with the looser pick, so it never drops an item the deal check would take.
 function V.limitAt(v, rows, id)
     local s = ns.db.settings
-    local limit, reason, worth = V.limit(v)
+    local limit, reason, worth, cap = V.limit(v)
     if reason == "market" and limit then
         local most = V.isGear(id) and s.maxCopies or math.max(s.maxUnits, s.maxCopies)
         local qty = P.pickCommodity(rows, limit, most, s.maxSpend, math.huge)
         local nextU = qty > 0 and P.nextUnit(rows, qty)
         if nextU and nextU < v.market then
-            limit, reason, worth = V.limit(setmetatable({ market = nextU }, { __index = v }))
+            limit, reason, worth, cap = V.limit(setmetatable({ market = nextU }, { __index = v }))
         end
     end
-    return limit, reason, worth
+    return limit, reason, worth, cap
 end
 
 return V
