@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.58.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.59.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -485,6 +485,23 @@ checks guard this:
 - Saved data: up to 6 cheap price levels per item from the last scan, and auction first-seen times
   for 3 days.
 - Scan cost: about 0.01 ms more per item (evaluate 272 → 305 ms on a 250k-row test house).
+
+### Presses and the AH's pacing (0.2.59)
+
+The game answers one AH request at a time. Previously, a press sent while one of the sniper's own
+searches was out could be dropped, and after 2 s the addon said "not bought: still listed: press
+again". Now:
+
+- A Buy, Post next or Cancel next press sends nothing while the AH is still answering a search. It
+  says "the auction house is answering a search: press again in a moment" and holds other searches
+  for 3 s, so the next press goes through.
+- While the pointer is on a Buy button, only that deal's own re-check is sent. On Post next or
+  Cancel next, only their price checks are sent. Other searches wait (up to 10 s) until the pointer
+  leaves.
+- If the game drops a message while no search of ours is out, that was the press: it says so at once
+  ("the game dropped the press"), not after 2 s. If the press went through after all, the purchase
+  is still counted.
+  - A commodity confirm is left to its own answer, because pressing again there could buy twice.
 
 ## Not yet
 

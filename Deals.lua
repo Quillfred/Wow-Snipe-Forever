@@ -504,7 +504,7 @@ local function searchAll(id, keyList, cb, front, purpose, stat)
     local merged, kind, left = {}, nil, #keyList
     local failed, bids, minBid = nil, 0, nil
     for _, key in ipairs(keyList) do
-        A.request({ key = key, purpose = purpose, stat = stat, cb = function(res, why)
+        A.request({ key = key, purpose = purpose, stat = stat, tag = id, cb = function(res, why)
             if res then
                 kind = res.kind
                 bids = bids + (res.bids or 0)
@@ -790,7 +790,7 @@ function L.check(id, front, test, done)
         searchAll(id, list, f or finishWith, front, purpose, stat)
     end
     local function viaBrowse()
-        A.request({ browse = info.name, id = id, purpose = "name lookup", stat = stat, cb = function(res, why)
+        A.request({ browse = info.name, id = id, purpose = "name lookup", stat = stat, tag = id, cb = function(res, why)
             if not res then
                 return finishWith(nil, why or "no answer")
             end

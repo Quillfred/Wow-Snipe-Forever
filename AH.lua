@@ -15,6 +15,7 @@ A.ours = false
 local AH
 local queue, current = {}, nil
 local notReadySince
+
 A.stats = { sent = 0, answered = 0, timeouts = 0, totalWait = 0 }
 -- What the requests were for (req.purpose: browse, deal check, re-check, name lookup, test ...):
 -- per purpose, requests sent, seconds queued (waiting to be sent: the game's throttle, a search
@@ -48,6 +49,28 @@ A.suffixes = { learned = 0 } -- browse suffix numbers named from deal checks thi
 
 local function now()
     return GetTime()
+end
+
+-- The game answers one AH request at a time: a purchase, post or cancel sent while a search is
+-- still out can be held or dropped, and the press goes unanswered. So a press sends nothing unless
+-- the AH is ready, and searches are held (A.hold) while a press is coming: the pointer on a Buy,
+-- Post or Cancel button, or just after a press found the AH busy. Only requests of the held tag
+-- (that deal's own re-check, Post next's price check) and press probes are sent meanwhile.
+A.held = nil -- { tag, untilT }
+function A.hold(tag, secs)
+    A.held = { tag = tag, untilT = now() + secs }
+end
+
+function A.release()
+    A.held = nil
+end
+
+function A.ready()
+    if not AH or not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
+        return true
+    end
+    notReadySince = notReadySince or now()
+    return now() - notReadySince > A.STUCK
 end
 
 -- Call a C_AuctionHouse function as ours (the hooks below ignore our own calls).
@@ -192,6 +215,24 @@ function A.step()
         or (ns.Buy.busy() and queue[1].purpose ~= "press probe") then -- a probe asks about that purchase
         return
     end
+    local h = A.held
+    if h and now() >= h.untilT then
+        A.held, h = nil, nil
+    end
+    if h and queue[1].tag ~= h.tag and queue[1].purpose ~= "press probe" then
+        -- a press is coming: only the held tag's request goes (moved to the front), else nothing
+        local found
+        for i = 2, #queue do
+            if queue[i].tag == h.tag then
+                found = i
+                break
+            end
+        end
+        if not found then
+            return
+        end
+        table.insert(queue, 1, table.remove(queue, found))
+    end
     if not throttleOk() then
         return
     end
@@ -320,6 +361,8 @@ end
 function A.onDropped()
     local req = current
     if not req then
+        -- no search of ours was out: the message dropped was a press's
+        ns.Buy.onDropped()
         return
     end
     current = nil

@@ -11,6 +11,7 @@ ns.Buy = B
 B.PENDING_WAIT = 10 -- seconds a sent purchase blocks the next one while its answer is awaited
 B.QUOTE_LIFE = 30 -- seconds a commodity quote may be confirmed after it arrived
 B.PROBE_AFTER = 2 -- seconds without an answer before a gear press's auction is searched for
+B.PACE_HOLD = 3 -- seconds searches wait after a press found the AH busy, so the next press goes
 B.WIN_MSG = 10 -- seconds an answered purchase's own "You won" message may follow it
 B.LATE_KEEP = 3600 -- seconds an unanswered purchase can still be confirmed (chat message, mail)
 
@@ -100,6 +101,17 @@ local function send(name, ...)
     return ok
 end
 
+-- The AH is answering a search: a purchase sent now could be held or dropped (no answer). Nothing
+-- is sent; searches wait a moment (AH.hold) so the next press finds the AH free.
+local function paced(id)
+    if ns.AH.ready() then
+        return true
+    end
+    ns.AH.hold(id, B.PACE_HOLD)
+    say("the auction house is answering a search: press again in a moment")
+    return false
+end
+
 -- Confirm a quote that passed its checks (in a press, or when it arrives with onePress).
 local function confirm(q, name)
     quote = nil
@@ -162,7 +174,7 @@ function B.press(id)
         if not q.total then
             return say("waiting for the price quote")
         end
-        if settle(q, s) then
+        if paced(q.id) and settle(q, s) then
             confirm(q, d.name)
         end
         return
@@ -173,11 +185,15 @@ function B.press(id)
     end
     if ns.Deals.age(d) > s.recheckAge then
         ns.Deals.check(d.id, true)
+        ns.AH.hold(d.id, B.PACE_HOLD) -- its re-check goes first, then nothing until the next press
         return say("checking " .. d.name .. " again; press once more")
     end
     if d.kind == "commodity" then
         if d.total > GetMoney() then
             return say("not enough gold for " .. d.name)
+        end
+        if not paced(d.id) then
+            return
         end
         if send("StartCommoditiesPurchase", d.id, d.qty) then
             quote = { id = d.id, qty = d.qty, seenTotal = d.total, worth = d.worth, test = d.test, at = gt(),
@@ -190,6 +206,9 @@ function B.press(id)
     local a = d.auctions[1]
     if a.u > GetMoney() then
         return say("not enough gold for " .. d.name)
+    end
+    if not paced(d.id) then
+        return
     end
     if send("PlaceBid", a.auctionID, a.u) then
         dropLate(a.auctionID)
@@ -308,6 +327,20 @@ function B.confirmLate(i, how)
         ns.Deals.done(p.id)
     end
     say(("bought %s after all (%s)"):format(p.name or ("item " .. p.id), how))
+end
+
+-- The game dropped a message while no search of ours was out: a gear press just sent, unanswered,
+-- was it. Said at once (no 2 s wait for the probe); kept as late in case it went through after all.
+-- (A commodity confirm is left to its own answer: pressing again there could buy twice.)
+function B.onDropped()
+    local p = pending
+    if p and p.kind == "item" and not p.probing and gt() - p.at <= B.PROBE_AFTER then
+        pending = nil
+        late[#late + 1] = p
+        B.lastAnswer = { at = time(), what = "dropped by the game (AH busy)", ms = (gt() - p.at) * 1000 }
+        ns.Deals.touch(p.id)
+        say(("not bought: the game dropped the press on %s (the AH was busy): press again"):format(p.name or ("item " .. p.id)))
+    end
 end
 
 -- Two seconds without an answer to a gear press: is its auction still listed? Buying the same

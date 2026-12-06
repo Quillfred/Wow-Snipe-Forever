@@ -3440,5 +3440,122 @@ do
     ns.Data.clearCache(); ns.Value.clear()
 end
 
+-- 0.2.59: the game answers one AH request at a time. A press sent while a search is out can be
+-- dropped ("not bought: still listed" after 2 s): a press now sends nothing then, searches wait
+-- while a press is coming, and a dropped press is said at once.
+do
+    local Dl, Bu, A, U, S = ns.Deals, ns.Buy, ns.AH, ns.UI, ns.Sell
+    local AHs = C_AuctionHouse
+    local realReady = AHs.IsThrottledMessageSystemReady
+    local ready = true
+    AHs.IsThrottledMessageSystemReady = function() return ready end
+    local PC, OT = 13901, 13902
+    items[PC] = { name = "Paced Charm", vendor = 300000, classID = 15, quality = 1 }
+    items[OT] = { name = "Other Charm", vendor = 300000, classID = 15, quality = 1 }
+    searchResults[PC] = { item = { { 100000, 1, 9951 } } }
+    searchResults[OT] = { item = { { 100000, 1, 9961 } } }
+    Dl.clear()
+    clock = clock + 30
+    Dl.check(PC, true)
+    tick(10)
+    check(Dl.get(PC) ~= nil, "a deal to press")
+    -- the AH busy with a search: the press sends nothing and holds searches for this deal
+    ready = false
+    local b0 = #callsNamed("PlaceBid")
+    inPress = true; Bu.press(PC); inPress = false
+    check(#callsNamed("PlaceBid") == b0 and U.statusText():find("answering a search", 1, true)
+        and A.held and A.held.tag == PC, "AH busy: no purchase sent, searches held for the next press")
+    check(not Bu.busy(), "nothing pending after a press that sent nothing")
+    -- held: another deal's search waits; this deal's goes first even when queued behind it
+    ready = true
+    local function sentFor(id)
+        local n = 0
+        for _, c in ipairs(callsNamed("SendSearchQuery")) do
+            if c.args[1] and c.args[1].itemID == id then n = n + 1 end
+        end
+        return n
+    end
+    local o0, p0 = sentFor(OT), sentFor(PC)
+    Dl.check(OT, true)
+    Dl.check(PC, false)
+    tick(1)
+    check(sentFor(PC) == p0 + 1 and sentFor(OT) == o0, "held: this deal's search goes first, another waits")
+    tick(10)
+    check(sentFor(OT) == o0, "held: the other still waits")
+    clock = clock + Bu.PACE_HOLD
+    tick(10)
+    check(sentFor(OT) == o0 + 1 and A.held == nil, "the hold ends by itself: the other is sent")
+    -- the AH free: the press buys at once
+    clock = clock + 30
+    Dl.check(PC, true)
+    tick(10)
+    inPress = true; Bu.press(PC); inPress = false
+    check(#callsNamed("PlaceBid") == b0 + 1 and Bu.busy(), "AH free: the press buys")
+    -- the game drops a message while no search of ours is out: that was the press, said at once
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+    check(not Bu.busy() and U.statusText():find("dropped the press on Paced Charm", 1, true)
+        and Bu.lastAnswer.what:find("dropped", 1, true), "a dropped press is said at once, not after 2 s")
+    local bought0 = Bu.stats.bought
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 9951)
+    check(Bu.stats.bought == bought0 + 1 and U.statusText():find("after all", 1, true),
+        "if it went through after all, it is counted")
+    -- a drop while one of our searches is out is that search's: sent again, the press not touched
+    tick(10)
+    local realDropped, told = Bu.onDropped, 0
+    Bu.onDropped = function() told = told + 1 end
+    local answered
+    A.request({ key = A.plainKey(OT), purpose = "test", cb = function(res) answered = res ~= nil end })
+    A.step()
+    check(A.busy(), "a search out")
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+    check(told == 0 and not A.busy() and A.pending() == 1, "a drop with our search out: that search is sent again")
+    tick(10)
+    check(answered, "and answered")
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+    check(told == 1, "no search out: the drop is a press's")
+    Bu.onDropped = realDropped
+    -- a commodity confirm is left to its own answer: a second press could buy twice
+    local realC = searchResults[COMMODITY]
+    searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
+    ns.realm.snap[COMMODITY] = nil
+    Dl.check(COMMODITY, true)
+    tick(10)
+    if Dl.get(COMMODITY) then
+        ns.db.settings.onePress = 1
+        inPress = true; Bu.press(COMMODITY); inPress = false
+        fire("COMMODITY_PRICE_UPDATED", 8000, 160000)
+        check(Bu.busy(), "commodity confirmed on its quote")
+        fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+        check(Bu.busy(), "a drop does not clear a commodity confirm")
+        fire("COMMODITY_PURCHASE_SUCCEEDED")
+        check(not Bu.busy(), "its own answer does")
+    else
+        check(false, "commodity deal for the drop test")
+    end
+    searchResults[COMMODITY] = realC
+    -- the pointer on a Buy button holds other searches; leaving it ends the hold
+    local rows = U.rows()
+    Dl.check(PC, true)
+    tick(10)
+    U.fillRow(rows[1], Dl.get(PC) or { id = PC, name = "Paced Charm", kind = "item", unit = 1, profit = 1,
+        checkedAt = clock, auctions = { { u = 1 } } })
+    rows[1].buy.scripts.OnEnter(rows[1].buy)
+    check(A.held and A.held.tag == PC and A.held.untilT - clock == U.HOVER_HOLD, "on a Buy button: searches held for its deal")
+    rows[1].buy.scripts.OnLeave(rows[1].buy)
+    check(A.held == nil, "off the button: searches go again")
+    -- Post next and Cancel next: the same, for their own checks
+    ready = false
+    local realOpen = A.open
+    A.open = true
+    S.postPress()
+    check(U.statusText():find("answering a search", 1, true) and A.held and A.held.tag == "sell",
+        "Post next with the AH busy: nothing sent, the next press goes")
+    ready = true
+    A.release()
+    A.open = realOpen
+    AHs.IsThrottledMessageSystemReady = realReady
+    Dl.clear()
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

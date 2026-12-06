@@ -19,6 +19,7 @@ local COLS = {
 local frame, statusText, scanText, rows, startBtn, minSlider, minLabel, missedText
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
+U.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on a Buy button
 local lastStatus = ""
 
 -- Window positions live in the saved data (ns.db.windows), so they survive a /reload.
@@ -415,9 +416,13 @@ function U.makeRow(i, above)
         end
     end)
     row.buy:SetScript("OnEnter", function()
+        if row.deal then
+            ns.AH.hold(row.deal.id, U.HOVER_HOLD) -- a click is coming: only this deal's re-check is sent
+        end
         hover(row)
     end)
     row.buy:SetScript("OnLeave", function()
+        ns.AH.release()
         if GameTooltip then
             GameTooltip:Hide()
         end

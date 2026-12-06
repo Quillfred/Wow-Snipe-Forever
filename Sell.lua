@@ -25,6 +25,7 @@ S.HOLD = 300 -- seconds an item under its floor is passed over before its price 
 S.OWN_RECHECK = 300 -- seconds between undercut checks of one of your auctions
 S.MIN_LEFT = 1800 -- an auction with less time left than this isn't cancelled (it comes back soon)
 S.PENDING_WAIT = 10 -- seconds to wait for the game's answer to a post or cancel
+S.PACE_HOLD = 3 -- seconds searches wait after a press found the AH busy, so the next press goes
 S.DEPOSIT_SHARE = { 0.5, 1, 2 } -- 12 h, 24 h, 48 h deposits against depositRate's 24 h share
 
 S.next = nil -- the next post: { bag, slot, id, key, name, buy, qty, commodity, price, floor, ... }
@@ -249,7 +250,7 @@ function S.check(n, cb)
     local t0 = gt()
     S.stats.checks = S.stats.checks + 1
     n.checking = true
-    ns.AH.request({ key = searchKey(n), purpose = "post check", cb = function(res, why)
+    ns.AH.request({ key = searchKey(n), purpose = "post check", tag = "sell", cb = function(res, why)
         n.checking = false
         if res then
             S.price(n, res)
@@ -356,7 +357,7 @@ function S.checkOwned(o, cb)
     local a = o.info
     o.checking = true
     S.stats.checks = S.stats.checks + 1
-    ns.AH.request({ key = a.itemKey or ns.AH.plainKey(o.post.id), purpose = "own check", cb = function(res)
+    ns.AH.request({ key = a.itemKey or ns.AH.plainKey(o.post.id), purpose = "own check", tag = "sell", cb = function(res)
         o.checking = false
         if res then
             S.judgeOwned(o, res)
@@ -442,6 +443,11 @@ local function ready()
     end
     if ns.Buy.busy() then
         return say("waiting for the last purchase to finish")
+    end
+    if not ns.AH.ready() then
+        -- a search is out: sent now, the post or cancel could be dropped; searches wait for the next press
+        ns.AH.hold("sell", S.PACE_HOLD)
+        return say("the auction house is answering a search: press again in a moment")
     end
     return true
 end

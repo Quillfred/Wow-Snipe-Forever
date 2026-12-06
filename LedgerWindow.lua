@@ -9,6 +9,7 @@ ns.LedgerWindow = W
 
 W.ROWS, W.ROW_H = 10, 18
 W.WIDTH = 600
+W.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on Post next or Cancel next
 local COLS = {
     { key = "name", title = "Item", x = 24, w = 150, j = "LEFT" },
     { key = "bought", title = "Bought", x = 178, w = 38, j = "RIGHT" },
@@ -254,6 +255,13 @@ local function make()
         b:SetPoint("BOTTOMLEFT", x, 9)
         b:SetText(label)
         b:SetScript("OnClick", fn)
+        -- the pointer on the button: a press is coming, other searches wait (AH.hold)
+        b:SetScript("OnEnter", function()
+            ns.AH.hold("sell", W.HOVER_HOLD)
+        end)
+        b:SetScript("OnLeave", function()
+            ns.AH.release()
+        end)
         local t = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         t:SetPoint("LEFT", b, "RIGHT", 6, 0)
         t:SetWidth(tw)
