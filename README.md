@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.24.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.25.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -43,6 +43,11 @@ some time after "still there". Your own purchases, a new cheap auction in its pl
 that only stops it being a deal are not counted. Only deals checked again are covered: below the top
 of the list that happens when they reach the top. An item no longer listed at all now leaves the list
 at once (it used to stay for 3 tries).
+
+The window's top line shows `round X of N` (0.2.25): where the browse rounds are in their full
+cycle. The order repeats every 4 x lcm(vendorEvery, midEvery, lowEvery) rounds (60 with the
+defaults: each 4 rounds are two Rare+, one goods or vendor and one big gear round), so when it
+reaches N every kind of round has run.
 
 Both windows (the sniper window and the report) stay where you drag them, across `/reload` and logins.
 

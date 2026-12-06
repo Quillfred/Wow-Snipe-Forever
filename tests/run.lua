@@ -1229,6 +1229,18 @@ do
         if a == b then alternate = false end
     end
     check(rareFirst, "Rare+ round before every other round: " .. seq)
+    -- the full cycle: 4 x lcm(vendorEvery 3, midEvery 3, lowEvery 3) = 12 rounds here; the order
+    -- really repeats every 12, and the position is shown
+    local x, n = ns.Browse.cycle()
+    check(n == 12 and x >= 1 and x <= 12 and ns.UI.scanLine():find("round " .. x .. " of 12", 1, true),
+        "cycle position shown: round " .. tostring(x) .. " of " .. tostring(n))
+    local repeats = #kinds >= 2 * n + 1
+    for i = n + 1, #kinds - n do
+        if kinds[i] ~= kinds[i + n] then repeats = false end
+    end
+    check(repeats, "round order repeats every cycle (" .. #kinds .. " rounds seen)")
+    ns.db.settings.vendorEvery, ns.db.settings.midEvery, ns.db.settings.lowEvery = 5, 3, 5
+    check(select(2, ns.Browse.cycle()) == 60, "default settings: a 60-round cycle")
     check(alternate and seq:find("rare") and seq:find("greenHigh") and seq:find("greenLow") and seq:find("vendor"),
         "round cycle: " .. seq)
     check(ns.Browse.lastBy.rare and ns.Browse.lastBy.rare.items == 1 and ns.Browse.lastBy.greenHigh.items == 1

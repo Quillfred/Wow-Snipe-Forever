@@ -142,6 +142,10 @@ function U.scanLine()
     elseif ns.Browse.last then
         parts[#parts + 1] = ("browse %s %.0fs"):format(ns.Browse.last.kind, ns.Browse.last.secs)
     end
+    local x, n = ns.Browse.cycle()
+    if x then
+        parts[#parts + 1] = ("round %d of %d"):format(x, n)
+    end
     parts[#parts + 1] = ns.Deals.waiting() .. " to check"
     if ns.db.settings.disenchant == 1 and not ns.Value.api() then
         parts[#parts + 1] = "|cffff8040disenchant deals need SkillRoute|r"

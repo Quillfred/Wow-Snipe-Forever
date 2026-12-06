@@ -173,6 +173,32 @@ local function nextKind()
     return "greenHigh"
 end
 
+-- Where the current (or last) round is in the full cycle, and the cycle's length: the round
+-- order repeats every 4 x lcm(vendorEvery, midEvery, lowEvery) rounds (each 4: two Rare+, one
+-- goods or vendor, one big gear round), so every kind of round runs once a cycle. nil while
+-- the filters are off or no round has started.
+function B.cycle()
+    local s = ns.db.settings
+    if s.browseFilters ~= 1 or B.ignored or turn == 0 then
+        return nil
+    end
+    local function gcd(a, b)
+        while b > 0 do
+            a, b = b, a % b
+        end
+        return a
+    end
+    local n = 1
+    for _, k in ipairs({ s.vendorEvery, s.midEvery, s.lowEvery }) do
+        k = math.floor(k)
+        if k > 0 then
+            n = n / gcd(n, k) * k
+        end
+    end
+    n = 4 * n
+    return (turn - 1) % n + 1, n
+end
+
 -- After a full greenHigh round: keep it near 10 s by moving its lowest level 5 at a time
 -- (unless the greenLevel setting fixes it).
 local function tuneLevel(secs)
