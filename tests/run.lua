@@ -357,6 +357,7 @@ local function protected(name)
     end
 end
 local pendingAnswers = {}
+addedArgs, browseReads = true, 0 -- the ADDED event carries its rows; GetBrowseResults calls made
 browseAll, browseShown = {}, 0 -- the whole-house browse list (rows of { itemKey, minPrice }), 2 per page
 honourFilters = false -- true: the fake server applies browse quality and category filters
 local browseQuery
@@ -406,7 +407,7 @@ _G.C_AuctionHouse = {
     RequestMoreBrowseResults = function()
         calls[#calls + 1] = { name = "RequestMoreBrowseResults" }
         browseShown = browseShown + 2
-        pendingAnswers[#pendingAnswers + 1] = { browse = "" }
+        pendingAnswers[#pendingAnswers + 1] = { browse = "", more = true }
     end,
     SendBrowseQuery = function(q)
         browseShown = 2
@@ -415,6 +416,7 @@ _G.C_AuctionHouse = {
         pendingAnswers[#pendingAnswers + 1] = { browse = q.searchString }
     end,
     GetBrowseResults = function()
+        browseReads = browseReads + 1
         local out = {}
         if _G.lastBrowse == "" then
             local list = browseList()
@@ -464,7 +466,18 @@ local function serverTick()
     end
     if a.browse then
         _G.lastBrowse = a.browse
-        fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        if a.more and addedArgs then
+            -- the game's next page: AUCTION_HOUSE_BROWSE_RESULTS_ADDED with the rows it added
+            local all = C_AuctionHouse.GetBrowseResults()
+            local added = {}
+            for i = browseShown - 1, #all do added[#added + 1] = all[i] end
+            browseReads = browseReads - 1 -- that copy was the fake server's own, not the addon's
+            fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", added)
+        elseif a.more then
+            fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED") -- a client without the added rows
+        else
+            fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        end
     elseif not searchResults[a.itemID] then
         print("unexpected search for " .. tostring(a.itemID))
     elseif searchResults[a.itemID].commodity then
@@ -4909,6 +4922,269 @@ do
     check(not A.playerBrowse, "the AH closed: no player list on show")
     A.open, ns.running, _G.AuctionHouseFrame = realOpen, realRunning, realFrame
     A.pauseUntil = 0
+end
+
+-- 0.2.73: memory. Days two or more days old close into one flat list per item (a string in the
+-- saved file); the market value is the same from either form. Browse pages read only added rows.
+do
+    local P, D, A = ns.Pricing, ns.Data, ns.AH
+    local T = 20400
+    math.randomseed(73)
+    local function randDays()
+        local days = {}
+        for d = T - 16, T do
+            if math.random() < 0.8 then
+                local e = { p = {}, s = {} }
+                for i = 1, math.random(0, 5) do
+                    e.p[i] = math.random(100, 5000) * (math.random() < 0.2 and 1.5 or 1)
+                    e.s[i] = math.random(0, 1000) / 997
+                end
+                if math.random() < 0.6 then
+                    e.sold, e.secs = math.random(0, 9), math.random() < 0.1 and 0 or math.random(600, 30000)
+                    e.flips = math.random() < 0.4 and math.random(1, 3) or nil
+                end
+                if math.random() < 0.5 then
+                    e.gp, e.gn = {}, {}
+                    for i = 1, math.random(1, 4) do
+                        e.gp[i], e.gn[i] = math.random(100, 6000) + 0.5 * math.random(0, 1), math.random(1, 5)
+                    end
+                end
+                if #e.p > 0 or e.secs or e.gp then
+                    days[d] = e
+                end
+            end
+        end
+        return days
+    end
+    local function copy(t)
+        if type(t) ~= "table" then return t end
+        local o = {}
+        for k, v in pairs(t) do o[k] = copy(v) end
+        return o
+    end
+    local function same(a, b)
+        if a == nil or b == nil then return a == b end
+        for k, v in pairs(a) do if b[k] ~= v then return false, k end end
+        for k, v in pairs(b) do if a[k] ~= v then return false, k end end
+        return true
+    end
+    local allSame, tried, closedSome, why = true, 0, 0, nil
+    for _ = 1, 300 do
+        local days = randDays()
+        local m0 = P.marketValue(days, T)
+        local c1 = copy(days)
+        D.compact(c1, T)
+        for d in pairs(c1) do
+            if d ~= "c" and T - d >= P.CLOSE_AGE then allSame, why = false, "an old day left whole" end
+        end
+        if c1.c then closedSome = closedSome + 1 end
+        local m1 = P.marketValue(c1, T)
+        local c2 = copy(c1)
+        c2.c = c1.c and P.packClosed(c1.c)
+        local m2 = P.marketValue(c2, T)
+        local ok1, k1 = same(m0, m1)
+        local ok2, k2 = same(m0, m2)
+        if not (ok1 and ok2) then allSame, why = false, tostring(k1 or k2) end
+        -- a packed list closed further as text: the same as closing the list
+        local c3, c4 = copy(c1), copy(c1)
+        c3.c = c1.c and P.packClosed(c1.c)
+        c3[T + 1], c4[T + 1] = { p = { 77 }, s = { 0.5 } }, { p = { 77 }, s = { 0.5 } }
+        D.compact(c3, T + 6)
+        D.compact(c4, T + 6)
+        if (c3.c == nil) ~= (c4.c == nil) or (c3.c and (type(c3.c) ~= "string" or P.packClosed(c4.c) ~= c3.c)) then
+            allSame, why = false, "packed text"
+        end
+        if not same(P.marketValue(c3, T + 6), P.marketValue(c4, T + 6)) then allSame, why = false, "packed path" end
+        -- days later: the closed records age like whole days
+        local m3, m4 = P.marketValue(days, T + 5), P.marketValue(c1, T + 5)
+        if not same(m3, m4) then allSame, why = false, "5 days on" end
+        tried = tried + 1
+    end
+    check(allSame and closedSome > 200, ("closed days give the same market value (%d histories, %d with closed days): %s")
+        :format(tried, closedSome, tostring(why)))
+    -- the layout: today and yesterday whole; older closed in order; out of the window gone
+    local days = { [T] = { p = { 10 }, s = { 0.5 } }, [T - 1] = { p = { 11 }, s = { 0.5 } },
+        [T - 3] = { p = { 30, 10, 20 }, s = { 0.2, 0.4, 0.3 }, sold = 4, secs = 7200, flips = 1, gp = { 25 }, gn = { 2 } },
+        [T - 2] = { p = {}, s = {}, sold = 1, secs = 0 }, [T - 14] = { p = { 99 }, s = { 1 } } }
+    D.compact(days, T)
+    local c = days.c
+    check(days[T] and days[T - 1] and not days[T - 2] and not days[T - 3] and not days[T - 14],
+        "today and yesterday whole; older closed; out of the window gone")
+    check(c and #c == 8 + 10 and c[1] == T - 3 and c[2] == 20 and c[3] == 0.3 and c[4] == 3 and c[5] == 4 and c[6] == 7200
+        and c[7] == 1 and c[8] == 1 and c[9] == 25 and c[10] == 2 and c[11] == T - 2 and c[14] == 0 and c[15] == 1
+        and c[16] == 0 and c[17] == 0 and c[18] == 0, "closed records: oldest first, the fields the value reads")
+    local m = P.marketValue(days, T)
+    check(m.lastDay == T and m.lastMed == 10 and m.days == 3 and m.sold == 5 and m.watched == 7200 and m.flips == 1,
+        "value from closed and whole days; a day with sales and no scans counts its sales only")
+    -- the oldest record leaves the window: only it goes
+    local kept = c
+    D.compact(days, T + 11)
+    check(days.c and days.c[1] == T - 2 and days.c[9] == T - 1 and days.c[17] == T and #days.c == 24 and not days[T]
+        and days.c ~= kept,
+        "the oldest record out of the window goes; the rest close in turn")
+    D.compact(days, T + 40)
+    check(next(days) == nil, "all out of the window: nothing left")
+    -- packed: read only when needed; the string kept while the list is unchanged
+    local d2 = { [T] = { p = { 5 }, s = { 1 } }, [T - 4] = { p = { 7 }, s = { 1 } } }
+    D.compact(d2, T)
+    local str = P.packClosed(d2.c)
+    check(str == ("%d,7,1,1,0,-1,0,0"):format(T - 4), "packed: plain numbers: " .. str)
+    local d3 = { [T] = { p = { 5 }, s = { 1 } }, c = str }
+    D.compact(d3, T)
+    check(d3.c == str, "nothing to close or drop: the string is not read")
+    local list = P.closed(d3)
+    check(type(list) == "table" and d3.c == list and P.packClosed(list) == str and P.packedOf[list] == str,
+        "read on first use; unchanged, it packs back to the very same string")
+    d3[T - 2] = { p = { 8 }, s = { 1 } }
+    D.compact(d3, T)
+    check(P.packedOf[d3.c] == nil and P.packClosed(d3.c) ~= str, "changed: packed anew")
+    check(P.packClosed({ 1, 0.1 + 0.2 }) == "1,0.30000000000000004" and P.unpackClosed("x,1") == nil
+        and P.unpackClosed("5,1,0.5,1,0,-1,0,1,10") == nil and P.unpackClosed("5,1,0.5,1,0,-1,0,1,10,2")[10] == 2
+        and P.unpackClosed("5,1,2,1,0,-1,0,0") == nil, "exact numbers; malformed strings read as nothing")
+    check(P.unpackClosed("5,1,0.5,1,0,-1,0,-4") == nil and P.unpackClosed("5,1,0.5,1,0,-1,0,0.5,10") == nil and P.unpackClosed("5,1,0.5,1,0,-1,0,1,-10,2") == nil and P.unpackClosed("5,1,0.5,1,0,-1,0,1,10,0") == nil
+        and P.unpackClosed("5,1,0.5,1,0,-1,0,1,10,2,6") == nil and P.validClosed({ 5, 1, 0.5 }) == false,
+        "a bad sold price, units, or a short record: malformed")
+    local cached = P.unpackClosed("5,1,0.5,1,0,-1,0,0")
+    P.packedOf[cached] = "kept"
+    check(P.packClosed(cached) == "kept", "an unchanged list is not written anew (its string kept)")
+    local bad = { c = "5,1,2", [T] = { p = { 1 }, s = { 1 } } }
+    check(P.closed(bad) == nil and bad.c == nil and P.marketValue(bad, T).days == 1, "a malformed saved list is dropped")
+    -- the saved file: packed at logout, read back the same at login
+    ns.realm.items[777001] = { [T] = { p = { 50 }, s = { 0.5 } }, [T - 5] = { p = { 40 }, s = { 0.5 }, sold = 2, secs = 3600 } }
+    D.compact(ns.realm.items[777001], T)
+    local mBefore = P.marketValue(ns.realm.items[777001], T)
+    fire("PLAYER_LOGOUT")
+    check(type(ns.realm.items[777001].c) == "string", "logout: closed days saved as one string")
+    ns.realm.items[777009] = { [T] = { p = { 1 }, s = { 1 } }, c = {} }
+    fire("PLAYER_LOGOUT")
+    check(ns.realm.items[777009].c == nil, "logout: an empty list is not saved")
+    ns.realm.items[777009] = nil
+    local raw = { version = 1, realms = { R = { items = { [777001] = ns.realm.items[777001], ["9:x"] = { c = { 1, 2 } } } } } }
+    local db = D.load(raw, T)
+    local back = db.realms.R.items[777001]
+    check(back and type(back.c) == "string" and same(P.marketValue(back, T), mBefore) and db.realms.R.items["9:x"] == nil,
+        "login: read back the same; a malformed list dropped")
+    check(P.cleanDays({ c = {}, [T] = { p = { 1 }, s = { 1 } } }, T).c ~= nil
+        and select(2, P.cleanDays({ c = 5, [T] = { p = { 1 }, s = { 1 } } }, T)) == 1, "cleanDays keeps a closed list, drops a bad one")
+    -- days from before 0.2.73 close at login
+    local raw2 = { version = 1, realms = { R = { items = { [777002] = { [T] = { p = { 9 }, s = { 1 } }, [T - 6] = { p = { 8 }, s = { 1 } } } } } } }
+    local db2 = D.load(raw2, T)
+    local it2 = db2.realms.R.items[777002]
+    check(it2 and it2[T - 6] and it2.c == nil, "a login closes nothing (no extra work)")
+    D.prune(db2.realms.R, T)
+    check(it2[T] and not it2[T - 6] and type(it2.c) == "table" and it2.c[1] == T - 6, "the days before 0.2.73 close after a full scan")
+    local it3 = { [T - 1] = { p = { 3 }, s = { 1 } }, c = ("%d,7,1,1,0,-1,0,0"):format(T - 20) .. "," .. ("%d,8,1,1,0,-1,0,1,9,2"):format(T - 14)
+        .. "," .. ("%d,6,1,1,0,-1,0,0"):format(T - 5) }
+    it3[T - 15] = { p = { 1 }, s = { 1 } } -- out of the window: goes, not closed
+    D.record({ items = { x = it3 } }, "x", 4, 1, T + 1)
+    check(it3.c == ("%d,6,1,1,0,-1,0,0,%d,3,1,1,0,-1,0,0"):format(T - 5, T - 1) and it3[T + 1] and not it3[T - 1],
+        "a day's first price: a packed list trimmed and added to as text, never read: " .. tostring(it3.c))
+    ns.realm.items[777001] = nil
+    -- the material price's newest day, closed or whole
+    local mc = P.marketValue({ c = { T - 3, 70, 0.5, 2, 0, -1, 0, 0 } }, T)
+    check(mc.lastMed == 70 and mc.lastDay == T - 3, "the newest day's median from a closed record")
+    -- /snipe price lists closed days too
+    ns.realm.items[777003] = { [T] = { p = { 50 }, s = { 0.5 } }, [T - 20] = { p = { 33 }, s = { 0.5 } },
+        c = { T - 4, 40, 0.5, 3, 2, 3600, 0, 0 } }
+    local realToday = D.today
+    D.today = function() return T end
+    D.clearCache()
+    local printed = {}
+    local realPrint = ns.print
+    ns.print = function(t) printed[#printed + 1] = t end
+    SlashCmdList.FOREVERSNIPER("price 777003")
+    ns.print = realPrint
+    D.today = realToday
+    local txt = table.concat(printed, "\n")
+    check(txt:find(date("!%Y-%m-%d", (T - 4) * 86400) .. ": 40c, 3 scans; 2 gone in 1.0 h watched", 1, true)
+        and txt:find(date("!%Y-%m-%d", T * 86400) .. ": 50c, 1 scans", 1, true)
+        and not txt:find(date("!%Y-%m-%d", (T - 20) * 86400), 1, true), "/snipe price lists closed days, 14 at most: " .. txt)
+    ns.realm.items[777003] = nil
+    D.clearCache()
+    -- /snipe mem
+    printed = {}
+    ns.print = function(t) printed[#printed + 1] = t end
+    ns.realm.items[777004] = { c = "1,2,0.5,1,0,-1,0,0" }
+    ns.realm.items[777005] = { [T] = { p = { 1 }, s = { 1 } }, c = { 1, 2, 0.5, 1, 0, -1, 0, 1, 5, 1, 2, 3, 0.5, 1, 0, -1, 0, 0 } }
+    SlashCmdList.FOREVERSNIPER("mem")
+    ns.print = realPrint
+    txt = table.concat(printed, "\n")
+    local closedN, packedN = txt:match("(%d+) closed days, (%d+) items' closed days not read yet")
+    check(txt:find("after a full collect", 1, true) and tonumber(closedN or 0) >= 2 and tonumber(packedN or 0) >= 1
+        and txt:find("browse pages read: %d+ from the game's added rows"), "/snipe mem: " .. txt)
+    ns.realm.items[777004], ns.realm.items[777005] = nil, nil
+end
+
+-- 0.2.73: the census is built in gear rounds only, with a set only for an item listed under
+-- more than one level or suffix
+do
+    local Br = ns.Browse
+    check(Br.newCensus("goods") == nil and Br.newCensus("vendor") == nil and type(Br.newCensus("greenHigh")) == "table"
+        and type(Br.newCensus("rare")) == "table", "a census for gear rounds only")
+    Br.noteCensus({ kind = "goods" }, 1, { itemID = 1 }) -- no census: nothing (no error)
+    local r = { kind = "greenHigh", census = {} }
+    Br.noteCensus(r, 5, { itemID = 5, itemLevel = 40, itemSuffix = 0 })
+    Br.noteCensus(r, 5, { itemID = 5, itemLevel = 40, itemSuffix = 0 })
+    Br.noteCensus(r, 6, { itemID = 6, itemLevel = 40, itemSuffix = 7 })
+    Br.noteCensus(r, 6, { itemID = 6, itemLevel = 41, itemSuffix = 8 })
+    Br.noteCensus(r, 6, { itemID = 6, itemLevel = 42, itemSuffix = 8 })
+    local a, b = r.census[5], r.census[6]
+    check(a.rows == 2 and a.lv == 40 and a.levels == nil and a.suffixes == nil and a.green, "one level and suffix: no sets")
+    check(b.rows == 3 and b.levels[40] and b.levels[41] and b.levels[42] and b.suffixes[7] and b.suffixes[8],
+        "a second level or suffix: a set of all seen")
+    local realBy = Br.censusBy
+    Br.censusBy = { greenHigh = { rows = r.census, total = 5, pages = 1, secs = 1, at = 0 } }
+    local cen = {}
+    Br.censusReport(function(m) cen[#cen + 1] = m end)
+    Br.censusBy = realBy
+    local ctext = table.concat(cen, "\n")
+    check(ctext:find("1 of 2 items listed with several random suffixes, 1 with several item levels", 1, true)
+        and ctext:find("40/41/42", 1, true), "census report reads both forms: " .. ctext)
+end
+
+-- 0.2.73: a browse round's next page reads only the rows the game added (the whole list is copied
+-- once, for the first page); a client without them copies it as before.
+do
+    local A = ns.AH
+    local realOpen, realRunning = A.open, ns.running
+    A.open, ns.running = true, false
+    A.pauseUntil, A.playerBrowse = 0, false
+    tick(50)
+    local function round(id)
+        local got = {}
+        local function page(res)
+            if not res then return end
+            for _, r in ipairs(res.new) do got[#got + 1] = r.itemKey.itemID end
+            got.total = res.total
+            if not res.full then
+                A.request({ more = true, purpose = "test", round = id, seen = res.total, cb = page }, true)
+            end
+        end
+        A.request({ all = true, purpose = "test", round = id, seen = 0, filters = {}, cb = page })
+        tick(40)
+        return got
+    end
+    local realAll, realHonour = browseAll, honourFilters
+    browseAll, honourFilters = {}, false
+    for i = 1, 7 do browseAll[i] = { itemKey = { itemID = 773000 + i, itemLevel = 0, itemSuffix = 0 }, minPrice = 100 } end
+    local r0, w0, a0 = browseReads, A.pageReads.whole, A.pageReads.added
+    local got = round("r73")
+    local n = #browseList()
+    check(#got == n and n >= 5 and got.total == n, "every row read once, the count kept: " .. #got .. " of " .. n)
+    check(browseReads == r0 + 1 and A.pageReads.whole == w0 + 1 and A.pageReads.added == a0 + math.ceil(n / 2) - 1,
+        "the whole list copied once (first page); later pages from the added rows")
+    local seenIds = {}
+    for _, id in ipairs(got) do seenIds[id] = (seenIds[id] or 0) + 1 end
+    local dup = false
+    for _, k in pairs(seenIds) do if k > 1 then dup = true end end
+    check(not dup, "no row read twice")
+    addedArgs = false
+    r0 = browseReads
+    got = round("r73b")
+    check(#got == n and browseReads == r0 + math.ceil(n / 2), "no added rows: each page copies the list, as before")
+    addedArgs = true
+    browseAll, honourFilters = realAll, realHonour
+    A.open, ns.running = realOpen, realRunning
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

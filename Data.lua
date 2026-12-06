@@ -159,6 +159,8 @@ function D.load(raw, day)
                 local clean, bad = nil, 1
                 if P.validKey(id) then -- an item id, or "id:suffix" for a random-suffix version of gear
                     clean, bad = P.cleanDays(days, day)
+                    -- (old whole days close at the item's first price of a day, or after a full
+                    -- scan: D.record and D.prune, not here, so a login does no extra work)
                 end
                 dropped = dropped + bad
                 r.items[id] = clean
@@ -329,12 +331,7 @@ function D.record(realm, id, price, share, day)
     if not e then
         e = { p = {}, s = {} }
         days[day] = e
-        -- prune days that fell out of the window
-        for d in pairs(days) do
-            if day - d >= P.HISTORY_DAYS then
-                days[d] = nil
-            end
-        end
+        D.compact(days, day) -- a new day: older ones close, those out of the window go
     end
     if #e.p < D.SCANS_PER_DAY then
         e.p[#e.p + 1], e.s[#e.s + 1] = price, share
@@ -424,19 +421,90 @@ function D.clearCache()
     cache = {}
 end
 
--- Items whose newest data is older than the window (dropped after a scan finishes).
+-- One item's days: those CLOSE_AGE or more days old become closed records (Pricing.closeDay),
+-- oldest first; days and records out of the 14-day window go. A packed list is read only when it
+-- changes (a day to close, or its oldest record out of the window).
+function D.compact(days, today)
+    local old
+    for d in pairs(days) do
+        if d ~= "c" and today - d >= P.CLOSE_AGE then
+            old = old or {}
+            old[#old + 1] = d
+        end
+    end
+    local c = days.c
+    local first = P.closedFirst(c)
+    local trim = first and today - first >= P.HISTORY_DAYS
+    if not old and not trim then
+        return
+    end
+    if old then
+        table.sort(old)
+    end
+    if type(c) == "string" then
+        -- packed (not read yet): trimmed and added to as text, so it is never read for this
+        if trim then
+            c = P.trimPacked(c, today)
+        end
+        local parts = { c ~= "" and c or nil }
+        for _, d in ipairs(old or {}) do
+            if today - d < P.HISTORY_DAYS then
+                parts[#parts + 1] = P.packDay(d, days[d])
+            end
+            days[d] = nil
+        end
+        local str = table.concat(parts, ",")
+        days.c = str ~= "" and str or nil
+        return
+    end
+    if trim then
+        -- records out of the window go (each is checked)
+        local keep, i, n = {}, 1, #c
+        while i <= n do
+            local len = P.CLOSED_HEAD + 2 * c[i + 7]
+            if today - c[i] < P.HISTORY_DAYS then
+                for j = i, i + len - 1 do
+                    keep[#keep + 1] = c[j]
+                end
+            end
+            i = i + len
+        end
+        c = keep
+    end
+    for _, d in ipairs(old or {}) do
+        c = c or {}
+        if today - d < P.HISTORY_DAYS then
+            P.closeDay(c, d, days[d])
+        end
+        days[d] = nil
+    end
+    if c then
+        P.packedOf[c] = nil -- changed: packed again at logout
+    end
+    days.c = (c and #c > 0) and c or nil
+end
+
+-- Items whose newest data is older than the window (dropped after a scan finishes); old days close.
 function D.prune(realm, day)
     for id, days in pairs(realm.items) do
-        for d in pairs(days) do
-            if day - d >= P.HISTORY_DAYS then
-                days[d] = nil
-            end
-        end
+        D.compact(days, day)
         if not next(days) then
             realm.items[id] = nil
         end
     end
     cache = {}
+end
+
+-- Closed lists back to one string per item, for the saved file (PLAYER_LOGOUT). A list unchanged
+-- since it was read keeps the string it came from.
+function D.pack(db)
+    for _, r in pairs(db.realms or {}) do
+        for _, days in pairs(r.items or {}) do
+            if type(days.c) == "table" then
+                days.c = #days.c > 0 and P.packClosed(days.c) or nil
+            end
+        end
+    end
 end
 
 return D

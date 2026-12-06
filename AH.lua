@@ -437,16 +437,30 @@ function A.onItemResults(key)
     finish({ kind = "item", rows = rows, bids = bids, minBid = minBid })
 end
 
-function A.onBrowseResults()
+-- How browse pages were read (/snipe mem): from the game's added rows alone, or by copying the
+-- whole list (the first page, or an answer without its added rows).
+A.pageReads = { added = 0, whole = 0 }
+
+-- added: AUCTION_HOUSE_BROWSE_RESULTS_ADDED's own rows (0.2.73). GetBrowseResults builds a new
+-- table for every row of the whole list on each call, so a round's later pages read only the rows
+-- the game added; the whole list is copied only for the first page, or when an answer has none.
+function A.onBrowseResults(added)
     if current and (current.all or current.more) then
         -- A browse round's page: the rows after the ones it has already seen.
-        local all = AH.GetBrowseResults() or {}
-        local new = {}
-        for i = (current.seen or 0) + 1, #all do
-            new[#new + 1] = all[i]
+        local seen, new, total = current.seen or 0, nil, nil
+        if type(added) == "table" then -- (a first page's added rows would be all of them)
+            new, total = added, seen + #added
+            A.pageReads.added = A.pageReads.added + 1
+        else
+            local all = AH.GetBrowseResults() or {}
+            new, total = {}, #all
+            for i = seen + 1, #all do
+                new[#new + 1] = all[i]
+            end
+            A.pageReads.whole = A.pageReads.whole + 1
         end
         local full = not AH.HasFullBrowseResults or AH.HasFullBrowseResults()
-        return finish({ new = new, total = #all, full = full and true or false })
+        return finish({ new = new, total = total, full = full and true or false })
     end
     if not current or not current.browse then
         return

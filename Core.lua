@@ -214,7 +214,15 @@ handlers.COMMODITY_SEARCH_RESULTS_ADDED = handlers.COMMODITY_SEARCH_RESULTS_UPDA
 handlers.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = function()
     ns.AH.onBrowseResults()
 end
-handlers.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = handlers.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED
+handlers.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = function(added)
+    ns.AH.onBrowseResults(added) -- a round's next page: only the rows the game added
+end
+-- The saved file: closed days as one string per item (0.2.73).
+handlers.PLAYER_LOGOUT = function()
+    if ns.db then
+        ns.Data.pack(ns.db)
+    end
+end
 handlers.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = function()
     ns.AH.onDropped()
 end
@@ -427,19 +435,26 @@ local function priceReport(id, arg, out)
     else
         out(("  14-day value %s from %d days, %d scans (recent days weigh more: half every %d days)")
             :format(ns.money(m.value), m.days, m.scans, P.HALF_LIFE))
+        -- each day in the window, newest first: { day, median, scans, sold, seconds watched }
         local list = {}
-        for d in pairs(days) do
-            if day - d < P.HISTORY_DAYS then
-                list[#list + 1] = d
+        for d, e in pairs(days) do
+            if d ~= "c" and day - d < P.HISTORY_DAYS then
+                list[#list + 1] = { d, P.median(e.p), #e.p, e.sold, e.secs }
             end
         end
-        table.sort(list, function(a, b) return a > b end)
-        for _, d in ipairs(list) do
-            local e = days[d]
-            local med = P.median(e.p)
-            local sales = e.secs and ("; %d gone in %.1f h watched"):format(e.sold or 0, e.secs / 3600) or ""
-            out(("    %s: %s, %d scans%s"):format(date("!%Y-%m-%d", d * 86400), med and ns.money(med) or "-",
-                #e.p, sales))
+        local c = P.closed(days)
+        local i = 1
+        while c and i <= #c do
+            if day - c[i] < P.HISTORY_DAYS then
+                list[#list + 1] = { c[i], c[i + 3] > 0 and c[i + 1] or nil, c[i + 3], c[i + 4], c[i + 5] >= 0 and c[i + 5] or nil }
+            end
+            i = i + P.CLOSED_HEAD + 2 * c[i + 7]
+        end
+        table.sort(list, function(a, b) return a[1] > b[1] end)
+        for _, e in ipairs(list) do
+            local sales = e[5] and ("; %d gone in %.1f h watched"):format(e[4] or 0, e[5] / 3600) or ""
+            out(("    %s: %s, %d scans%s"):format(date("!%Y-%m-%d", e[1] * 86400), e[2] and ns.money(e[2]) or "-",
+                e[3], sales))
         end
         local h = (m.watched or 0) / 3600
         if m.rate then
@@ -511,6 +526,54 @@ end
 -- How the resale rules sort this realm's versions (0.2.68): those with a resale value from their
 -- listings and speed, how many of those have SOLD_MIN units of their own seen sold (the sales gate),
 -- and how many are held after a listing sat. Takes a few ms per thousand versions.
+-- /snipe mem (0.2.73): memory before and after a full garbage collect, this addon's own share (the
+-- game measures every addon for that, so only on this command), and what the saved data holds.
+function ns.memReport(out)
+    out = out or ns.print
+    local before = collectgarbage("count")
+    local t0 = debugprofilestop()
+    collectgarbage("collect")
+    local after, ms = collectgarbage("count"), debugprofilestop() - t0
+    out(("memory: all addons' Lua %.1f MB, %.1f MB after a full collect (%.0f ms): %.1f MB was garbage")
+        :format(before / 1024, after / 1024, ms, (before - after) / 1024))
+    local mine = UpdateAddOnMemoryUsage and GetAddOnMemoryUsage
+    if mine then
+        UpdateAddOnMemoryUsage()
+        out(("  Forever Sniper: %.1f MB"):format(GetAddOnMemoryUsage("ForeverSniper") / 1024))
+    end
+    local items, open, closed, packed = 0, 0, 0, 0
+    for _, days in pairs(ns.realm.items) do
+        items = items + 1
+        local c = days.c
+        if type(c) == "string" then
+            packed = packed + 1
+        elseif c then
+            local i = 1
+            while i <= #c do
+                closed = closed + 1
+                i = i + ns.Pricing.CLOSED_HEAD + 2 * c[i + 7]
+            end
+        end
+        for d in pairs(days) do
+            if d ~= "c" then
+                open = open + 1
+            end
+        end
+    end
+    local snaps, names = 0, 0
+    for _ in pairs(ns.realm.snap or {}) do
+        snaps = snaps + 1
+    end
+    for _ in pairs(ns.db.suffixNames) do
+        names = names + 1
+    end
+    out(("  this realm: %d items and versions; %d whole days (today and yesterday), %d closed days, %d items' closed days not read yet")
+        :format(items, open, closed, packed))
+    out(("  %d last-scan snapshots, %d suffix names"):format(snaps, names))
+    local pr = ns.AH.pageReads
+    out(("  browse pages read: %d from the game's added rows, %d by copying the whole list"):format(pr.added, pr.whole))
+end
+
 function ns.gateReport(out)
     out = out or ns.print
     local V, P = ns.Value, ns.Pricing
@@ -849,6 +912,8 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         status()
     elseif cmd == "gate" then
         ns.gateReport()
+    elseif cmd == "mem" then
+        ns.memReport()
     elseif cmd == "set" then
         local name, value = rest:match("^(%S*)%s*(%S*)$")
         settings(name ~= "" and name or nil, value)

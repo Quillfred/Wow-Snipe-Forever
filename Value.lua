@@ -33,8 +33,7 @@ local function matPrice(id, day)
     local v = (P.marketProblem(m, day, s) == nil) and m.value or nil
     if v then
         -- a falling material: its newest day's median, not the 14-day value that lags behind
-        local newest = ns.realm.items[id][m.lastDay]
-        local latest = newest and P.median(newest.p)
+        local latest = m.lastMed
         if latest and latest < v then
             v = latest
         end

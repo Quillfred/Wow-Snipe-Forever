@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.72.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.73.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -701,5 +701,55 @@ game's window (the pointer on it, or within 10 s of your own search, post or can
   until the next scan).
 
 If the error shows again, press Search in the game's window once more: the rows reload their info.
+
+### Your own search results stay on the game's AH window (0.2.72)
+
+The 0.2.71 error's locals showed the click was on the player's own result (Lil Timmy's
+Peashooter, item 13136, level 21). Later screens showed the game's window listing the sniper's
+round rows (Bandanas, Wrath gear, materials). The cause: a browse of ours (a round, its next page,
+a name lookup) replaces the game's browse results, the list the player is looking at. The row
+still drawn on screen then points at results that are gone, and the game's click errors.
+
+- After your own search in the game's window, browses of ours wait while your results are on show
+  and you used the window (pointer on it, or a search, post or cancel) in the last 60 s
+  (`BROWSE_KEEP`). Leave it alone for 60 s, or close the AH, and the rounds go on.
+- Deal checks (item searches) do not touch that list: they keep going, so deals are still checked
+  and bought while you browse.
+- 0.2.71's pauses stay (they cost nothing outside your own use of the window).
+
+### Memory (0.2.73)
+
+The memory list showed 352 MB, against a 30.7 MB saved file (about 512,000 tables loaded).
+
+- **Browse pages read only their new rows.** A round's later pages now use the rows the game
+  sends with `AUCTION_HOUSE_BROWSE_RESULTS_ADDED`. Before, every page copied the whole list again,
+  a new table per row and per item key. The whole list is still copied for the first page, or when
+  the event comes without its rows. `/snipe mem` says which happened.
+- **Past days are compact.** A day two or more days old keeps only what the market value reads:
+  median scan price, median seller share, scans, units sold, seconds watched, flips, and the
+  sold-price pairs. These go into one flat number list per item instead of a table per day with
+  four lists. Today and yesterday stay whole, because the early price uses their scan prices. The
+  market value is exactly the same either way (tested on 300 random histories).
+- **The saved file holds one string per item** for those days, written at logout. An item's
+  string is read only when its value is first needed. A day closes into the string as text, so
+  logging in reads nothing extra. Unchanged lists are written back as the same string.
+- **The census keeps less.** Browse rounds keep a census only for gear rounds (the others' was
+  thrown away), and one table less per item when it has a single level and suffix.
+- **Already in place:** days older than 14 are dropped after each full scan, and last-scan
+  snapshots hold only items in the latest full scan. Suffix names stay: dropping them would send
+  the AH name lookups again.
+- `/snipe mem` shows Lua memory before and after a full collect and Forever Sniper's own share.
+  The game measures every addon for that, so it runs only on this command. It also counts this
+  realm's items, whole and closed days, items not read yet, snapshots, suffix names, and how
+  browse pages were read.
+
+Measured outside the game (30,000 items with 10 days each):
+- the price history took 242 MB as before, 103 MB as lists, and 63 MB with strings not yet read;
+- the saved text for closed days was 11.4 MB;
+- the market value for all items took 1.07 s, against 1.90 s as before;
+- closing a day as text took 0.87 s for all 30,000 at once (a scan spreads it across its frames);
+- writing the strings at logout took 1.2 s the first time, and 0.04 s when nothing changed.
+
+## Not yet
 
 Nothing planned beyond these; tell me what's missing in game.

@@ -231,40 +231,206 @@ function P.earlyPrice(m, today, s)
     return m.low
 end
 
+-- Closed days (0.2.73). A day CLOSE_AGE or more days old keeps only what the market value reads
+-- from it, as one flat record in the item's closed list (days.c) instead of a table per day with
+-- 4 lists: day, median scan price, median seller share, scans, units sold, seconds watched (-1:
+-- none), flips, k, then k pairs (sold price, units). Today and yesterday stay whole: their scan
+-- prices make the early price. Saved as one string per item (Core: PLAYER_LOGOUT), unpacked when
+-- first used. The market value is the same from either form.
+P.CLOSE_AGE = 2
+P.CLOSED_HEAD = 8
+
+function P.closeDay(c, d, e)
+    local n, k = #c, e.gp and #e.gp or 0
+    c[n + 1], c[n + 2], c[n + 3], c[n + 4] = d, P.median(e.p) or 0, P.median(e.s) or 0, #e.p
+    c[n + 5], c[n + 6], c[n + 7], c[n + 8] = e.sold or 0, e.secs or -1, e.flips or 0, k
+    for i = 1, k do
+        c[n + 7 + 2 * i], c[n + 8 + 2 * i] = e.gp[i], e.gn[i]
+    end
+end
+
+-- Whether a closed list is well formed (saved data).
+function P.validClosed(c)
+    local i, n = 1, #c
+    while i <= n do
+        local d, med, sh, sc, sd, secs, fl, k = c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5], c[i + 6], c[i + 7]
+        if not (finite(d) and d == floor(d) and finite(med) and med >= 0 and med < P.MAX_PRICE and finite(sh)
+            and sh >= 0 and sh <= 1 and finite(sc) and sc >= 0 and sc == floor(sc) and finite(sd) and sd >= 0
+            and sd < 1e9 and finite(secs) and (secs == -1 or (secs >= 0 and secs < 1e8)) and finite(fl) and fl >= 0
+            and finite(k) and k >= 0 and k == floor(k)) then -- (a short list: a field reads nil)
+            return false
+        end
+        for j = 1, k do
+            local gp, gn = c[i + 6 + 2 * j], c[i + 7 + 2 * j]
+            if not (finite(gp) and gp > 0 and gp < P.MAX_PRICE and finite(gn) and gn > 0) then
+                return false
+            end
+        end
+        i = i + 8 + 2 * k
+    end
+    return true
+end
+
+local fmt = string.format
+local function numText(x)
+    if x == floor(x) and abs(x) < 1e15 then
+        return fmt("%d", x)
+    end
+    return fmt("%.17g", x) -- exact: a share read back is the same number
+end
+
+-- The saved string of a closed list, and back (nil: malformed).
+P.packedOf = setmetatable({}, { __mode = "k" }) -- [list] = the string it was read from, while unchanged
+function P.packClosed(c)
+    local str = P.packedOf[c]
+    if str then
+        return str
+    end
+    local t = {}
+    for i = 1, #c do
+        t[i] = numText(c[i])
+    end
+    return table.concat(t, ",")
+end
+
+function P.unpackClosed(str)
+    local c, n = {}, 0
+    for x in str:gmatch("[^,]+") do
+        n = n + 1
+        c[n] = tonumber(x)
+        if not c[n] then
+            return nil
+        end
+    end
+    if not P.validClosed(c) then
+        return nil
+    end
+    P.packedOf[c] = str
+    return c
+end
+
+-- An item's closed list (unpacked on first use); nil when it has none.
+function P.closed(days)
+    local c = days.c
+    if type(c) == "string" then
+        c = P.unpackClosed(c)
+        days.c = c -- malformed: dropped
+    end
+    return c
+end
+
+-- One day's record as text (to add to a packed list without reading it).
+function P.packDay(d, e)
+    local c = {}
+    P.closeDay(c, d, e)
+    for i = 1, #c do
+        c[i] = numText(c[i])
+    end
+    return table.concat(c, ",")
+end
+
+-- A packed list without its records older than the window, read record by record from the
+-- front (records are oldest first); "" when none is left.
+function P.trimPacked(str, today)
+    local pos = 1
+    while pos <= #str do
+        local d = tonumber(str:match("^[^,]+", pos))
+        if not d or today - d < P.HISTORY_DAYS then
+            break
+        end
+        -- the record's k (8th number) gives its length: 8 + 2k numbers
+        local e8 = pos
+        for _ = 1, 7 do
+            e8 = str:find(",", e8, true)
+            if not e8 then
+                return ""
+            end
+            e8 = e8 + 1
+        end
+        local k = tonumber(str:match("^[^,]+", e8))
+        if not k then
+            return ""
+        end
+        local nextPos = e8
+        for _ = 1, 1 + 2 * k do
+            nextPos = str:find(",", nextPos, true)
+            if not nextPos then
+                return ""
+            end
+            nextPos = nextPos + 1
+        end
+        pos = nextPos
+    end
+    return str:sub(pos)
+end
+
+-- The first (oldest) day of a closed list, packed or not.
+function P.closedFirst(c)
+    if type(c) == "string" then
+        return tonumber(c:match("^[^,]+"))
+    end
+    return c and c[1]
+end
+
 function P.marketValue(days, today)
     local vals, wts, shares = {}, {}, {}
-    local nDays, nScans, last = 0, 0, nil
+    local nDays, nScans, last, lastMed = 0, 0, nil, nil
     local recent = {} -- every scan price of today and yesterday, for the early (cautious) value
     local sold, secs, flips = 0, 0, 0
     local sold2, secs2 = 0, 0 -- the last two days (today and yesterday)
     local gp, gw, gn = {}, {}, 0 -- prices units sold for, weights (units x day weight), units
-    for d, e in pairs(days) do
+    -- one day, whole or closed: what the value reads from it
+    local function addDay(d, med, sh, n, dSold, dSecs, dFlips)
         local age = today - d
-        if age >= 0 and age < P.SALES_DAYS and e.secs then
-            sold, secs, flips = sold + e.sold, secs + e.secs, flips + (e.flips or 0)
+        if age < 0 then
+            return nil
+        end
+        if age < P.SALES_DAYS and dSecs then
+            sold, secs, flips = sold + dSold, secs + dSecs, flips + dFlips
             if age < P.RECENT_DAYS then
-                sold2, secs2 = sold2 + e.sold, secs2 + e.secs
+                sold2, secs2 = sold2 + dSold, secs2 + dSecs
             end
         end
-        if age >= 0 and age < P.HISTORY_DAYS and e.gp then
-            local w = 0.5 ^ (age / P.HALF_LIFE)
-            for i, price in ipairs(e.gp) do
-                gp[#gp + 1], gw[#gw + 1], gn = price, e.gn[i] * w, gn + e.gn[i]
+        if age >= P.HISTORY_DAYS then
+            return nil
+        end
+        local w = 0.5 ^ (age / P.HALF_LIFE)
+        if n > 0 then
+            vals[#vals + 1], wts[#wts + 1], shares[#shares + 1] = med, w, sh
+            nDays, nScans = nDays + 1, nScans + n
+            if not last or d > last then
+                last, lastMed = d, med
             end
         end
-        if age >= 0 and age < P.HISTORY_DAYS and #e.p > 0 then
-            local w = 0.5 ^ (age / P.HALF_LIFE)
-            vals[#vals + 1] = P.median(e.p)
-            wts[#wts + 1] = w
-            shares[#shares + 1] = P.median(e.s) or 0
-            nDays, nScans = nDays + 1, nScans + #e.p
-            if age <= 1 then
+        return w
+    end
+    local c = P.closed(days)
+    local i, nc = 1, c and #c or 0
+    while i <= nc do
+        local k, dSecs = c[i + 7], c[i + 5]
+        local w = addDay(c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], dSecs >= 0 and dSecs or nil, c[i + 6])
+        if w then
+            for j = 1, k do
+                local units = c[i + 7 + 2 * j]
+                gp[#gp + 1], gw[#gw + 1], gn = c[i + 6 + 2 * j], units * w, gn + units
+            end
+        end
+        i = i + 8 + 2 * k
+    end
+    for d, e in pairs(days) do
+        if d ~= "c" then
+            local n = #e.p
+            local w = addDay(d, n > 0 and P.median(e.p) or 0, n > 0 and (P.median(e.s) or 0) or 0, n, e.sold,
+                e.secs, e.flips or 0)
+            if w and e.gp then
+                for j, price in ipairs(e.gp) do
+                    gp[#gp + 1], gw[#gw + 1], gn = price, e.gn[j] * w, gn + e.gn[j]
+                end
+            end
+            if w and n > 0 and today - d <= 1 then
                 for _, x in ipairs(e.p) do
                     recent[#recent + 1] = x
                 end
-            end
-            if not last or d > last then
-                last = d
             end
         end
     end
@@ -276,6 +442,7 @@ function P.marketValue(days, today)
         days = nDays,
         scans = nScans,
         lastDay = last,
+        lastMed = lastMed, -- the newest day's median scan price
         share = P.weightedMedian(shares, wts),
         -- before minDays: the lower quartile of the last two days' scan prices, and how many
         low = P.quantile(recent, 0.25),
@@ -679,6 +846,14 @@ function P.cleanDays(days, today)
         return nil, 1
     end
     local out, dropped, any = {}, 0, false
+    -- closed days: a packed string is checked when first read (P.closed); a list now
+    local c = days.c
+    days.c = nil
+    if type(c) == "string" or (type(c) == "table" and P.validClosed(c)) then
+        out.c, any = c, true
+    elseif c ~= nil then
+        dropped = dropped + 1
+    end
     for d, e in pairs(days) do
         local ok = type(d) == "number" and d == floor(d) and today - d >= 0
             and type(e) == "table" and type(e.p) == "table" and type(e.s) == "table"

@@ -265,6 +265,44 @@ local function classOf(id)
     end
 end
 
+-- The gear census (/snipe census): rows per item and the versions it is listed under. Gear rounds
+-- only (the others' census is never kept). One level and one suffix are kept as plain fields, a set
+-- only once a second shows up (0.2.73: a table less per item).
+local function noteCensus(round, id, key)
+    local census = round.census
+    if not census then
+        return
+    end
+    local c = census[id]
+    local lv, sf = key.itemLevel or 0, key.itemSuffix or 0
+    if not c then
+        -- a green round's rows are Uncommon and within its level range, loaded or not
+        c = { rows = 0, lv = lv, sf = sf, key = key,
+            green = round.kind == "greenHigh" or round.kind == "greenMid" or round.kind == "greenLow"
+                or round.kind == "greens",
+            rareUp = round.kind == "rare", -- the rare round's filter: Rare and above
+            range = (round.minLv or round.maxLv) and ((round.minLv or 1) .. "-" .. (round.maxLv or 60)) or nil }
+        census[id] = c
+    end
+    c.rows = c.rows + 1
+    if c.levels then
+        c.levels[lv] = true
+    elseif lv ~= c.lv then
+        c.levels = { [c.lv] = true, [lv] = true }
+    end
+    if c.suffixes then
+        c.suffixes[sf] = true
+    elseif sf ~= c.sf then
+        c.suffixes = { [c.sf] = true, [sf] = true }
+    end
+end
+B.noteCensus = noteCensus
+
+-- A new round's census: gear rounds only.
+function B.newCensus(kind)
+    return B.KINDS[kind].gear and {} or nil
+end
+
 -- Quality from the item cache, else the AH's own item key cache; nil when not loaded yet.
 -- The AH's cache is asked only when the item cache has nothing, and never while the player uses
 -- the game's AH window (0.2.71: its row clicks read that cache).
@@ -524,19 +562,7 @@ local function onPage(res, why, req)
                 round.vq[b] = round.vq[b] + 1
             end
             -- The gear census (/snipe census): rows per item and the versions it is listed under.
-            local c = round.census[id]
-            if not c then
-                -- a green round's rows are Uncommon and within its level range, loaded or not
-                c = { rows = 0, levels = {}, suffixes = {}, key = key,
-                    green = round.kind == "greenHigh" or round.kind == "greenMid" or round.kind == "greenLow"
-                        or round.kind == "greens",
-                    rareUp = round.kind == "rare", -- the rare round's filter: Rare and above
-                    range = (round.minLv or round.maxLv) and ((round.minLv or 1) .. "-" .. (round.maxLv or 60)) or nil }
-                round.census[id] = c
-            end
-            c.rows = c.rows + 1
-            c.levels[key.itemLevel or 0] = true
-            c.suffixes[key.itemSuffix or 0] = true
+            noteCensus(round, id, key)
             if round.minLv or round.maxLv then
                 -- Is the server honouring the level filter? Only items already in the client's
                 -- cache: asking about any other item would send a request to the server.
@@ -692,7 +718,8 @@ function B.step()
     end
     local minLv, maxLv = levelsOf(kind)
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
-        nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {},
+        nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0,
+        census = B.newCensus(kind),
         keyAt = V.lookups.key, keyMissAt = V.lookups.keyMiss, loadsAt = ns.loads.asked,
         minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv, startup = startup,
         cycleAfter = after }
@@ -785,6 +812,11 @@ function B.filterTest(report)
     nextTest()
 end
 
+-- A census entry's levels or suffixes as a set (one is kept as a plain field: see the round).
+local function setOf(e, one, many)
+    return e[many] or { [e[one]] = true }
+end
+
 -- /snipe census: the last gear round's rows by quality and, for greens, by required level,
 -- with each group's page count and time at the round's own pace, and the median disenchant
 -- value of the greens in each level range. Also how one item's versions differ (item level,
@@ -806,10 +838,10 @@ function B.mergedCensus()
                     c.rows[id] = m
                 end
                 m.rows = m.rows + e.rows
-                for l in pairs(e.levels) do
+                for l in pairs(setOf(e, "lv", "levels")) do
                     m.levels[l] = true
                 end
-                for x in pairs(e.suffixes) do
+                for x in pairs(setOf(e, "sf", "suffixes")) do
                     m.suffixes[x] = true
                 end
             end
@@ -850,10 +882,10 @@ function B.censusReport(report)
     for id, e in pairs(c.rows) do
         items = items + 1
         local nl, ns_ = 0, 0
-        for _ in pairs(e.levels) do
+        for _ in pairs(setOf(e, "lv", "levels")) do
             nl = nl + 1
         end
-        for _ in pairs(e.suffixes) do
+        for _ in pairs(setOf(e, "sf", "suffixes")) do
             ns_ = ns_ + 1
         end
         if ns_ > 1 then
@@ -866,7 +898,7 @@ function B.censusReport(report)
             multiLevel = multiLevel + 1
             if #examples < 3 then
                 local lv = {}
-                for l in pairs(e.levels) do
+                for l in pairs(setOf(e, "lv", "levels")) do
                     lv[#lv + 1] = l
                 end
                 table.sort(lv)
