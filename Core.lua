@@ -150,6 +150,9 @@ handlers.ADDON_LOADED = function(name)
             db.noSell[id] = nil
         end
     end
+    if db.tipSellLine ~= true then
+        db.tipSellLine = nil
+    end
     if type(db.poor) ~= "table" then
         db.poor = {}
     end
@@ -276,6 +279,39 @@ local function loaded(id, ok)
         end
     end
 end
+-- Does a merchant buy it? Forever's own tooltip leaves the sell price out for items no merchant
+-- buys, though their item data has one: true (a sell price line), false (none), nil (not known:
+-- no tooltip data, the item not loaded, or no sell price line seen on any item yet, so this
+-- client's tooltip data may not carry one at all: db.tipSellLine notes that it does).
+local tipSells = {} -- item id -> true / false, this session
+ns.tipSells = tipSells
+function ns.gameSells(id)
+    if tipSells[id] ~= nil then
+        return tipSells[id]
+    end
+    local TI = C_TooltipInfo
+    local data = TI and TI.GetItemByID and (C_Item and C_Item.GetItemInfo or GetItemInfo)(id) and TI.GetItemByID(id)
+    if not (data and type(data.lines) == "table" and #data.lines > 1) then
+        return nil -- not loaded yet: asked again next time
+    end
+    local lineType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice
+    local sells = false
+    for _, line in ipairs(data.lines) do
+        if (lineType and line.type == lineType) or (type(line.leftText) == "string" and SELL_PRICE
+            and line.leftText:find(SELL_PRICE, 1, true)) then
+            sells = true
+            break
+        end
+    end
+    if sells then
+        ns.db.tipSellLine = true
+    elseif not ns.db.tipSellLine then
+        return nil -- no sell price line seen anywhere yet: proves nothing
+    end
+    tipSells[id] = sells
+    return sells
+end
+
 -- Items with a sell price that no merchant buys (Blinding Powder): the bags say so
 -- (hasNoValue), the item data doesn't. Noted once per item (noSell): its vendor price is 0 from
 -- then on, so no vendor deal for it and Post next offers the ones bought as vendor deals.
@@ -564,7 +600,10 @@ local function priceReport(id, arg, out)
         end
     end
     local v = V.of(id, day, key ~= id and key or nil)
-    out(("  vendor %s, disenchant %s"):format(ns.money(v.vendor or 0), v.de and ns.money(v.de) or "-"))
+    local gs = ns.gameSells(id)
+    out(("  vendor %s%s, disenchant %s"):format(ns.money(v.vendor or 0), (ns.db.noSell[id] or gs == false)
+        and " (no merchant buys it)" or gs == nil and v.vendor and v.vendor > 0 and " (game tooltip: not known)" or "",
+        v.de and ns.money(v.de) or "-"))
     local limit, reason, worth = V.limit(v)
     if limit then
         out(("  buys at %s or less (%s value %s); a resale is also capped at the next listing left"):format(

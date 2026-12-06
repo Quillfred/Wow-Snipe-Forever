@@ -462,7 +462,7 @@ function V.of(id, day, pk)
         or (vendor > 0 and m and m.scans >= P.NOSELL_SCANS and m.value < vendor and "listed under") or nil
     -- market: what a resale is worth (nil: no resale deals, `why`); relist: what a post of it is
     -- worth when nothing is listed (Post next; the buying holds don't apply to selling what you have)
-    return { market = market, why = why, relist = relist, held = why == "held" and held or nil,
+    return { id = id, market = market, why = why, relist = relist, held = why == "held" and held or nil,
         m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired,
         sellThrough = st, vendor = vendor, noVendor = noVendor, de = de,
         deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
@@ -497,12 +497,18 @@ end
 -- (no cap while the material's sale speed is unknown); vendor deals have no cap. A value whose
 -- cap is used up gives way to the next best one.
 function V.judge(v, s)
-    local market, de = v.market, v.de
+    local market, de, noVendor = v.market, v.de, v.noVendor
     if v.poor then
         market, de = nil, nil -- a grey is a vendor flip or nothing
     end
     while true do
-        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de, v.noVendor)
+        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de, noVendor)
+        -- a vendor deal only for what a merchant buys: the game's tooltip says (ns.gameSells),
+        -- asked only here, once an item per session
+        if reason == "vendor" and v.id and ns.gameSells(v.id) == false then
+            noVendor = true
+            limit, reason, worth = P.buyLimit(market, v.vendor, s, de, true)
+        end
         if reason == "market" then
             local cap = P.speedCap(v.rate, s.sellDays)
             if cap >= 1 then

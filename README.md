@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.77.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.78.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -806,6 +806,21 @@ listed, unsellable). The game's item data doesn't say so, so vendor deals were o
   floored at their cost (not the vendor price no merchant pays). The AH deposit is still the
   game's own, worked out from the item's listed sell price, so a deposit can still keep a cheap
   post under its floor.
+
+### The game's tooltip says what a merchant buys (0.2.78)
+
+Forever's own item tooltip leaves the sell price out for items no merchant buys (a "no vendor
+value" flag on about 300 items, Blinding Powder among them), though GetItemInfo still gives them
+one. Before a vendor deal, the sniper reads that tooltip data (C_TooltipInfo) for the item, once
+an item per session: no sell price line, no vendor deal (its resale is still judged). No item
+list is built in; it asks the game.
+
+- It trusts a missing line only after it has seen a sell price line on some item, so a client
+  whose tooltip data never carries one can't turn every vendor deal off. An item not loaded yet,
+  or a tooltip not filled in yet, is asked again later.
+- `/snipe price <item>` shows "vendor 25s 00c (no merchant buys it)", or "(game tooltip: not
+  known)" when it can't tell yet. Check it on Blinding Powder and on a normal item.
+- The bags (0.2.77) and AH prices held under the vendor price stay as further checks.
 
 ## Not yet
 

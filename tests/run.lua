@@ -3566,6 +3566,64 @@ do
     ns.db.noSell[ID], ns.db.vendor[ID] = nil, nil
 end
 
+-- 0.2.78: the game's tooltip leaves the sell price out for items no merchant buys: no vendor deal.
+do
+    local V, P = ns.Value, ns.Pricing
+    local POW, OK = 14700, 14701
+    items[POW] = { name = "Powder", vendor = 2500 }
+    items[OK] = { name = "Trinket", vendor = 2500 }
+    local tips = { [POW] = { { leftText = "Powder" }, { leftText = "Reagent" } },
+        [OK] = { { leftText = "Trinket" }, { type = 11, leftText = "" } } }
+    local asked = 0
+    local realEnum = _G.Enum
+    _G.Enum = setmetatable({ TooltipDataLineType = { SellPrice = 11 } }, { __index = realEnum or {} })
+    _G.C_TooltipInfo = { GetItemByID = function(id) asked = asked + 1 return tips[id] and { lines = tips[id] } end }
+    ns.db.tipSellLine = nil
+    for k in pairs(ns.tipSells) do ns.tipSells[k] = nil end
+    -- no sell price line seen on any item yet: a tooltip without one proves nothing
+    check(ns.gameSells(POW) == nil and ns.gameSells(POW) == nil, "no sell price line seen anywhere yet: not known")
+    check(ns.gameSells(OK) == true and ns.db.tipSellLine == true, "a sell price line: merchants buy it (and lines are shown)")
+    check(ns.gameSells(POW) == false, "then a tooltip without one: no merchant buys it")
+    local n = asked
+    check(ns.gameSells(POW) == false and ns.gameSells(OK) == true and asked == n, "asked once an item per session")
+    check(ns.gameSells(99999) == nil, "an item not loaded: not known")
+    tips[14702] = { { leftText = "Half" } }
+    items[14702] = { name = "Half", vendor = 100 }
+    tips[14703] = { { leftText = "Ghost" }, { leftText = "x" } } -- tooltip data, but the item isn't loaded
+    check(ns.gameSells(14702) == nil and ns.gameSells(14703) == nil, "a tooltip of one line, or an item not loaded: not known")
+    -- the deal check: no vendor deal for it, the trinket still one
+    local s = ns.db.settings
+    local function judged(id)
+        local v = setmetatable({ id = id, vendor = 2500 }, { __index = function() return nil end })
+        return select(2, V.judge(v, s))
+    end
+    check(judged(POW) == nil and judged(OK) == "vendor", "the tooltip's word: a vendor deal only for the trinket")
+    check(V.of(POW, today).id == POW, "a valuation names its item")
+    -- with a market value too: the resale still counts
+    local v = setmetatable({ id = POW, vendor = 9000, market = 10000, rate = 100 }, { __index = function() return nil end })
+    check(select(2, V.judge(v, s)) == "market", "no vendor value: its resale still judged")
+    -- the leftText form (a client without the line type)
+    _G.Enum = realEnum
+    ns.tipSells[OK] = nil
+    tips[OK][2] = { leftText = (SELL_PRICE or "Sell Price") .. ":" }
+    _G.SELL_PRICE = _G.SELL_PRICE or "Sell Price"
+    check(ns.gameSells(OK) == true, "a \"Sell Price\" text line counts too")
+    ns.tipSells[POW] = nil
+    check(ns.gameSells(POW) == false, "and without one, still none")
+    local out, add = {}, DEFAULT_CHAT_FRAME.AddMessage
+    DEFAULT_CHAT_FRAME.AddMessage = function(_, m) out[#out + 1] = m end
+    SlashCmdList.FOREVERSNIPER("price " .. POW)
+    ns.tipSells[OK] = nil
+    _G.C_TooltipInfo = nil
+    SlashCmdList.FOREVERSNIPER("price " .. OK)
+    DEFAULT_CHAT_FRAME.AddMessage = add
+    local text = table.concat(out, "\n")
+    check(text:find("vendor 25s 00c (no merchant buys it)", 1, true) and text:find("vendor 25s 00c (game tooltip: not known)", 1, true),
+        "/snipe price says whether a merchant buys it")
+    for k in pairs(ns.tipSells) do ns.tipSells[k] = nil end
+    ns.db.tipSellLine = nil
+end
+
 -- 0.2.52: a resale is one listing, the cheapest copy, against the next listing: a bulk is no deal.
 do
     local Dl, U = ns.Deals, ns.UI
