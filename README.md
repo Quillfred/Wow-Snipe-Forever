@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.73.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.74.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -749,6 +749,15 @@ Measured outside the game (30,000 items with 10 days each):
 - the market value for all items took 1.07 s, against 1.90 s as before;
 - closing a day as text took 0.87 s for all 30,000 at once (a scan spreads it across its frames);
 - writing the strings at logout took 1.2 s the first time, and 0.04 s when nothing changed.
+
+### The sell bar's texts in full (0.2.74)
+
+- Cancel next's text now runs to the window's right edge, and its idle wording is shorter
+  ("nothing to cancel (1 post watched)").
+- The pointer on Post next, Cancel next or their texts shows the whole text in a tooltip, so a
+  long one cut off on the bar can still be read.
+- `/snipe mem` says what its whole days are: today, yesterday, and older days that no full scan
+  has closed yet (they close at the next full scan).
 
 ## Not yet
 

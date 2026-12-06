@@ -256,12 +256,6 @@ local function make()
         b:SetText(label)
         b:SetScript("OnClick", fn)
         -- the pointer on the button: a press is coming, other searches wait (AH.hold)
-        b:SetScript("OnEnter", function()
-            ns.AH.hold("sell", W.HOVER_HOLD)
-        end)
-        b:SetScript("OnLeave", function()
-            ns.AH.release()
-        end)
         local t = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         t:SetPoint("LEFT", b, "RIGHT", 6, 0)
         t:SetWidth(tw)
@@ -269,14 +263,44 @@ local function make()
         if t.SetWordWrap then
             t:SetWordWrap(false)
         end
-        return b, t
+        -- 0.2.74: the whole text in a tooltip (a long one is cut off on the bar), from the button
+        -- or the text itself
+        local function tip(owner)
+            if GameTooltip then
+                GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+                GameTooltip:SetText(label, 1, 1, 1)
+                GameTooltip:AddLine(t:GetText() or "", nil, nil, nil, true)
+                GameTooltip:Show()
+            end
+        end
+        local function untip()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
+        end
+        b:SetScript("OnEnter", function(self)
+            ns.AH.hold("sell", W.HOVER_HOLD)
+            tip(self)
+        end)
+        b:SetScript("OnLeave", function()
+            ns.AH.release()
+            untip()
+        end)
+        local hit = CreateFrame("Frame", nil, frame)
+        hit:SetAllPoints(t)
+        hit:EnableMouse(true)
+        hit:SetScript("OnEnter", tip)
+        hit:SetScript("OnLeave", untip)
+        return b, t, hit
     end
-    W.postButton, postText = bar("Post next", 10, 80, 196, function()
+    W.postButton, postText, W.postHit = bar("Post next", 10, 80, 196, function()
         ns.Sell.postPress() -- a click is a hardware event, like the key binding
     end)
-    W.cancelButton, cancelText = bar("Cancel next", 300, 90, 196, function()
+    -- Cancel next's text runs to the window's right edge
+    W.cancelButton, cancelText, W.cancelHit = bar("Cancel next", 300, 90, W.WIDTH - 396 - 12, function()
         ns.Sell.cancelPress()
     end)
+    W.postLabel, W.cancelLabel = postText, cancelText
     -- Disenchant next covers Post next while there is something to disenchant (DE.place)
     local function place()
         ns.DE.place()

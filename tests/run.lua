@@ -5187,5 +5187,45 @@ do
     A.open, ns.running = realOpen, realRunning
 end
 
+-- 0.2.74: the sell bar's texts are cut off when long: the whole text in a tooltip, from the button
+-- or the text; Cancel next's text runs to the window's right edge
+do
+    local W, S = ns.LedgerWindow, ns.Sell
+    local own, saved, realCancel = S.owned(), {}, S.cancel
+    S.cancel = nil
+    for k, v in pairs(own) do saved[k] = v; own[k] = nil end
+    own.a = true
+    check(S.cancelText():find("nothing to cancel (1 post watched)", 1, true), "shorter wording, one: " .. S.cancelText())
+    own.b = true
+    check(S.cancelText():find("nothing to cancel (2 posts watched)", 1, true), "and more: " .. S.cancelText())
+    own.a, own.b = nil, nil
+    for k, v in pairs(saved) do own[k] = v end
+    S.cancel = realCancel
+    if W and W.cancelHit then
+        local said, shown = {}, nil
+        local realTip = _G.GameTooltip
+        _G.GameTooltip = setmetatable({ SetText = function(_, t) said[#said + 1] = t end,
+            AddLine = function(_, t, _, _, _, wrap) said[#said + 1] = t; said.wrap = wrap end,
+            Show = function() shown = true end, Hide = function() shown = false end },
+            { __index = function() return function() end end })
+        local long = "Thorium Bar: undercut to 1g 23s 45c, repost 1g 23s 44c gains 12s 34c and more words"
+        W.cancelLabel.GetText = function() return long end
+        W.cancelHit.scripts.OnEnter(W.cancelHit)
+        check(said[1] == "Cancel next" and said[2] == long and said.wrap and shown, "the text's tooltip: the whole text, wrapped")
+        W.cancelHit.scripts.OnLeave(W.cancelHit)
+        check(shown == false, "and it goes")
+        said = {}
+        W.postLabel.GetText = function() return "a post" end
+        W.postButton.scripts.OnEnter(W.postButton)
+        check(said[1] == "Post next" and said[2] == "a post" and ns.AH.held and ns.AH.held.tag == "sell",
+            "the button's tooltip too, and searches still held for the press")
+        W.postButton.scripts.OnLeave(W.postButton)
+        check(shown == false and ns.AH.held == nil, "off the button: tooltip gone, hold ended")
+        _G.GameTooltip = realTip
+    else
+        check(false, "sell bar frames reachable")
+    end
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

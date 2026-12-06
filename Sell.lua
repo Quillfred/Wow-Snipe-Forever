@@ -655,7 +655,7 @@ function S.cancelText()
         for _ in pairs(owned) do
             n = n + 1
         end
-        return ("|cff888888nothing to cancel (%d of your posts watched)|r"):format(n)
+        return ("|cff888888nothing to cancel (%d post%s watched)|r"):format(n, n == 1 and "" or "s")
     end
     return ("%s: undercut to %s, repost %s gains %s"):format(c.name, ns.money(c.lowest), ns.money(c.price),
         ns.money(c.gain))

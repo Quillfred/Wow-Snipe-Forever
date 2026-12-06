@@ -567,7 +567,7 @@ function ns.memReport(out)
     for _ in pairs(ns.db.suffixNames) do
         names = names + 1
     end
-    out(("  this realm: %d items and versions; %d whole days (today and yesterday), %d closed days, %d items' closed days not read yet")
+    out(("  this realm: %d items and versions; %d whole days (today, yesterday, and older ones no full scan has closed yet), %d closed days, %d items' closed days not read yet")
         :format(items, open, closed, packed))
     out(("  %d last-scan snapshots, %d suffix names"):format(snaps, names))
     local pr = ns.AH.pageReads
