@@ -291,6 +291,7 @@ local function frameStub()
     local f = { events = {}, scripts = {} }
     function f:RegisterEvent(e) self.events[e] = true end
     function f:SetScript(k, fn) self.scripts[k] = fn end
+    function f:HookScript(k, fn) local h = rawget(self, "hooks") or {}; self.hooks = h; h[k] = fn end
     f.shown = true -- WoW frames start shown
     function f:Show() self.shown = true end
     function f:Hide() self.shown = false end
@@ -503,7 +504,7 @@ local function callsNamed(name)
 end
 
 ns = {}
-for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "Sell.lua", "UI.lua", "LedgerWindow.lua", "Core.lua" }) do
+for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "Sell.lua", "UI.lua", "Sounds.lua", "LedgerWindow.lua", "Core.lua" }) do
     load(f)
 end
 check(ForeverSniper == ns, "global entry for the key binding")
@@ -4548,6 +4549,119 @@ do
     check(table.concat(st, "\n"):find("blamed on this addon): C_AuctionHouse.PlaceBid() x1, SetPreferredGamepadInteractTarget() x2", 1, true),
         "the report lists the blocked calls")
     ns.print = realPrint
+end
+
+-- 0.2.69: a sound for each type of deal, picked in a window the bell beside the X opens.
+do
+    local N = ns.Sounds
+    local played = {}
+    local realPlay = PlaySound
+    _G.PlaySound = function(id, ch) played[#played + 1] = { id, ch } end
+    ns.db.sounds = {}
+    check(N.choice("disenchant") == "raid" and N.choice("vendor") == "raid" and N.choice("market") == "raid",
+        "every type starts with the raid warning (the one sound before)")
+    -- the alert plays its type's sound
+    ns.db.sounds.vendor, ns.db.sounds.disenchant = "coin", "none"
+    ns.db.settings.sound = 1
+    local realNotice = _G.RaidNotice_AddMessage
+    ns.UI.alert({ id = 1, name = "x", profit = 1, reason = "vendor" })
+    check(#played == 1 and played[1][1] == 120 and played[1][2] == "Master", "a vendor deal: its sound (coins)")
+    ns.UI.alert({ id = 1, name = "x", profit = 1, reason = "disenchant" })
+    check(#played == 1, "None: no sound")
+    ns.db.sounds.market = "ping"
+    ns.UI.alert({ id = 1, name = "x", profit = 1, reason = "market" })
+    ns.UI.alert({ id = 1, name = "x", profit = 1, reason = "test" })
+    check(#played == 3 and played[2][1] == 3175 and played[3][1] == 3175, "resale, and a test deal: Resale's sound")
+    ns.db.sounds.market = nil
+    ns.db.settings.sound = 0
+    ns.UI.alert({ id = 1, name = "x", profit = 1, reason = "vendor" })
+    check(#played == 3, "sound 0: none at all")
+    ns.db.settings.sound = 1
+    _G.SOUNDKIT = { LOOT_WINDOW_COIN_SOUND = 777 }
+    check(N.forDeal("vendor") == 777 and played[#played][1] == 777, "the client's own SOUNDKIT id when it has one")
+    _G.SOUNDKIT = nil
+    check(N.play("nope") == nil and N.play("ping") == 3175, "an unknown sound plays nothing")
+    -- the bell, left of the X, opens and closes the window
+    local bell = N.bell
+    check(bell and bell.scripts.OnClick and N.bellTexture == N.BELL, "the bell button, with the bell icon")
+    check(not N.isShown(), "the window starts closed")
+    bell.scripts.OnClick(bell)
+    local win, list, pickers = N.frames()
+    check(N.isShown() and win and pickers.disenchant and pickers.vendor and pickers.market, "the bell opens it: three types")
+    local function listed()
+        local t = {}
+        for _, b in ipairs(list.items) do t[#t + 1] = b.key end
+        return #t
+    end
+    check(listed() == #N.LIST and #N.LIST >= 10, "a choice of sounds, None included")
+    -- a picker opens the list; the current one shows yellow; a pick saves, plays and closes it
+    local function textOf(b) return rawget(b, "_text") end
+    for _, b in pairs(pickers) do b.SetText = function(self, t) rawset(self, "_text", t) end end
+    for _, b in ipairs(list.items) do b.text.SetText = function(self, t) rawset(self, "_text", t) end end
+    N.refresh()
+    check(textOf(pickers.vendor) == "Coins" and textOf(pickers.disenchant) == "None" and textOf(pickers.market) == "Raid warning",
+        "each picker names its sound")
+    pickers.market.scripts.OnClick(pickers.market)
+    check(list:IsShown() and list.kind == "market", "a picker opens the list")
+    local raidItem, alarmItem
+    for _, b in ipairs(list.items) do
+        if b.key == "raid" then raidItem = b end
+        if b.key == "alarm" then alarmItem = b end
+    end
+    check(rawget(raidItem.text, "_text") == "|cffffd100Raid warning|r" and rawget(alarmItem.text, "_text") == "|cffffffffAlarm clock|r",
+        "the current sound marked")
+    local n0 = #played
+    alarmItem.scripts.OnClick(alarmItem)
+    check(ns.db.sounds.market == "alarm" and not list:IsShown() and #played == n0 + 1 and played[#played][1] == 12889
+        and textOf(pickers.market) == "Alarm clock", "picked: saved, played once, list closed, picker updated")
+    pickers.vendor.scripts.OnClick(pickers.vendor)
+    pickers.vendor.scripts.OnClick(pickers.vendor)
+    check(not list:IsShown(), "the same picker again closes the list")
+    pickers.vendor.scripts.OnClick(pickers.vendor)
+    pickers.market.scripts.OnClick(pickers.market)
+    check(list:IsShown() and list.kind == "market", "another picker moves the list")
+    N.set("market", "bogus")
+    N.set("bogus", "coin")
+    check(ns.db.sounds.market == "alarm" and ns.db.sounds.bogus == nil, "only known types and sounds are saved")
+    -- closing: the bell again, the window's own hide (its X) closes the list, the AH closing
+    bell.scripts.OnClick(bell)
+    check(not N.isShown(), "the bell again closes it")
+    win.scripts.OnHide(win)
+    check(not list:IsShown(), "hidden: its list goes too")
+    bell.scripts.OnClick(bell)
+    fire("AUCTION_HOUSE_CLOSED")
+    check(not N.isShown(), "the AH closing closes it")
+    fire("AUCTION_HOUSE_SHOW")
+    check(not N.isShown(), "it stays closed when the AH opens again")
+    bell.scripts.OnClick(bell)
+    local mainF
+    for _, f in ipairs(frames) do
+        if rawget(f, "hooks") and f.hooks.OnHide then mainF = f end
+    end
+    mainF.hooks.OnHide(mainF)
+    check(not N.isShown(), "the sniper window closing (its X) closes it")
+    local esc = false
+    for _, name in ipairs(UISpecialFrames) do esc = esc or name == "ForeverSniperSounds" end
+    check(esc, "Escape closes it")
+    -- saved: its spot and the sounds survive a reload; bad entries dropped
+    win.GetPoint = function() return "TOPLEFT", UIParent, "TOPLEFT", 40, -50 end
+    win.scripts.OnDragStop(win)
+    local sw = ns.db.windows.sounds
+    check(sw and sw[1] == "TOPLEFT" and sw[3] == 40 and sw[4] == -50, "a drag saves its spot")
+    local db = ns.Data.load({ version = 1, windows = { sounds = { "TOPLEFT", "TOPLEFT", 40, -50 } },
+        sounds = { vendor = "coin", market = "alarm", disenchant = "nosuch", other = "coin" } }, 100)
+    check(db.windows.sounds and db.windows.sounds[3] == 40 and db.sounds.vendor == "coin" and db.sounds.market == "alarm"
+        and db.sounds.disenchant == nil and db.sounds.other == nil, "spot and sounds kept on load; unknown ones dropped")
+    check(type(ns.Data.load({ version = 1, sounds = "x" }, 100).sounds) == "table", "a bad sounds table reset")
+    -- a client without the bell icon: a speaker instead
+    _G.GetFileIDFromPath = function(path) return path ~= N.BELL and 1 or nil end
+    N.addBell(frameStub())
+    check(N.bellTexture == N.BELL_FALLBACK, "no bell icon in the client: the speaker icon")
+    _G.GetFileIDFromPath = function() return 1 end
+    N.addBell(frameStub())
+    check(N.bellTexture == N.BELL, "the bell icon when the client has it")
+    _G.GetFileIDFromPath = nil
+    _G.PlaySound, _G.RaidNotice_AddMessage = realPlay, realNotice
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

@@ -111,7 +111,7 @@ function D.load(raw, day)
     end
     for k, w in pairs(raw.windows) do
         -- an old "de" spot (the floating Disenchant button before 0.2.67) is dropped
-        if (k ~= "main" and k ~= "report") or type(w) ~= "table" or not ANCHORS[w[1]]
+        if (k ~= "main" and k ~= "report" and k ~= "sounds") or type(w) ~= "table" or not ANCHORS[w[1]]
             or not ANCHORS[w[2]] or not P.finite(w[3]) or not P.finite(w[4]) then
             raw.windows[k] = nil
         end
@@ -120,6 +120,7 @@ function D.load(raw, day)
         raw.ledgerOpen = nil -- the ledger window was open: open it with the sniper window
     end
     -- Window sizes {width, height} (the report window is resizable); a bad entry gets the default.
+    ns.Sounds.clean(raw) -- 0.2.69: a sound per deal type
     if type(raw.sizes) ~= "table" then
         raw.sizes = {}
     end

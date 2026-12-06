@@ -59,6 +59,10 @@ local function make()
     title:SetPoint("TOP", 0, -5)
     title:SetText("Forever Sniper")
     tinsert(UISpecialFrames, "ForeverSniperFrame")
+    ns.Sounds.addBell(frame) -- left of the X: the deal sounds window
+    frame:HookScript("OnHide", function() -- closed with the sniper window (its X, the AH closing)
+        ns.Sounds.show(false)
+    end)
 
     scanText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     scanText:SetPoint("TOPLEFT", 12, -30)
@@ -700,7 +704,7 @@ end
 
 function U.alert(d)
     if ns.db.settings.sound == 1 then
-        PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
+        ns.Sounds.forDeal(d.reason) -- the sound picked for its type (bell button)
     end
     local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 1
     local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (%d copies)"):format(n) or "")

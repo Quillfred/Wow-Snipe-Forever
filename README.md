@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.68.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.69.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -652,6 +652,20 @@ alone. The rules now ask for evidence of sales.
 - **Post next** prices a post by its listings' value when nothing is listed, even while buying
   holds apply (an expired post, a held version, too few sales). Before, an item whose own post
   had expired couldn't be priced when nothing else was listed.
+
+### Deal sounds (0.2.69)
+
+A bell button sits left of the sniper window's X. It opens a small "Deal sounds" window with
+Disenchant, Vendor and Resale, each with a dropdown of sounds (raid warning, ready check, alarm
+clock, coins, quest complete, level up, auction house, whisper, party invite, map ping, or None).
+A new deal plays the sound picked for its type; picking one plays it once so you hear it. A test
+deal uses Resale's sound. Every type starts on the raid warning, the one sound before.
+
+- The choices and the window's spot are saved, so they survive a `/reload`.
+- The window closes with its X, the bell again, Escape, the sniper window closing, or the AH
+  closing.
+- `/snipe set sound 0` still turns every alert sound off.
+- Without a bell icon in the client, the button shows the speaker icon instead.
 
 ## Not yet
 
