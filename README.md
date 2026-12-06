@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.29.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.30.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -70,6 +70,24 @@ disenchant value, and its buy limit.
 
 `/snipe report` opens a window with everything `/snipe status` and `/snipe census` print, for one
 screenshot (the census counts again by itself while the game loads items); its text can also be copied (click in it, Ctrl+A, Ctrl+C) and pasted as text.
+
+Where the searches go (0.2.30): `/snipe report` shows, for the last full cycle (round 1 of N to the
+next round 1) and the cycle so far, the requests by purpose — browse (round pages), deal check,
+re-check (the top deal, about every 5 s), name lookup (a gear item's versions by name), filter test,
+test — each with the seconds spent queued (the game's throttle, a search ahead) and waiting for
+answers; the time with nothing to send (idle) and waiting on the full scan; full scans called, key
+names asked, item loads asked (the census in the report itself asks these; they are not AH
+searches) and scan candidates skipped. Below that: the last and the slowest deal check (ms, searches,
+queued and answer seconds), and how often each kind of round starts since Start. "searches: N sent"
+counts every request, browse pages included.
+
+Fewer searches (0.2.30): a gear item is listed under one key per version (random suffix and level),
+and a check used to search all of them. Now a re-check searches only the keys its deal's auctions are
+under; a browse candidate searches just the row's own key (no name lookup); a full-scan candidate
+searches its version's keys (plus versions not named yet). A full-scan candidate checked within the
+hour that showed nothing worth buying at that cheapest price is not checked again at the same price.
+A browse candidate at the same price is already skipped for an hour (that also covers a minPrice that
+is really a bid).
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh

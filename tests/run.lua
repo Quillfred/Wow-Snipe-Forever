@@ -1642,5 +1642,127 @@ do
     check(type(ns.Data.load({ version = 1, sizes = "x" }, 100).sizes) == "table", "bad sizes table reset")
 end
 
+-- Deal checks search only the keys they need (0.2.30): a full-scan candidate its version's keys,
+-- a browse candidate the row's own key, a re-check the keys its auctions are under.
+do
+    local function hist(price)
+        local h = {}
+        for d = today - 5, today - 1 do h[d] = { p = { price }, s = { 0.1 }, sold = 2, secs = 7200 } end
+        return h
+    end
+    ns.realm.items[SFX .. ":5"], ns.realm.items[SFX .. ":6"] = hist(1000000), hist(100000)
+    ns.Data.clearCache(); ns.Value.clear(); ns.Deals.clear()
+    ns.db.settings.keyNames = 0 -- no name lookups here: unnamed keys stay unnamed
+    ns.db.suffixNames[SFX .. ":105"], ns.db.suffixNames[SFX .. ":106"] = SFX .. ":5", SFX .. ":6"
+    local k5 = { itemID = SFX, itemLevel = 40, itemSuffix = 105 }
+    local k6 = { itemID = SFX, itemLevel = 40, itemSuffix = 106 }
+    local k7 = { itemID = SFX, itemLevel = 40, itemSuffix = 107 } -- not named yet
+    ns.Deals.learnKey(SFX, k5); ns.Deals.learnKey(SFX, k6); ns.Deals.learnKey(SFX, k7)
+    local realNum = C_AuctionHouse.GetNumItemSearchResults
+    C_AuctionHouse.GetNumItemSearchResults = function(key) -- the cheap one is listed under k5 only
+        if key.itemID == SFX and key.itemSuffix ~= 105 then return 0 end
+        return realNum(key)
+    end
+    searchResults[SFX] = { item = { { 500000, 1, 62, sfxLink(5) } } }
+    local function searches(f)
+        local before = #calls
+        f()
+        tick(10)
+        local n, b = 0, 0
+        for i = before + 1, #calls do
+            local c = calls[i]
+            if c.name == "SendSearchQuery" and c.args[1].itemID == SFX then n = n + 1 end
+            if c.name == "SendBrowseQuery" and c.args[1].searchString ~= "" then b = b + 1 end
+        end
+        return n, b
+    end
+    local function dealOf(id)
+        for _, d in ipairs(ns.Deals.list) do if d.id == id then return d end end
+    end
+    local n, b = searches(function()
+        ns.Deals.candidate(SFX, SFX .. ":5", 500000)
+        ns.Deals.checkQuick()
+    end)
+    local d = dealOf(SFX)
+    check(n == 2 and b == 0, "full-scan candidate: its version's key and the unnamed one, not every version")
+    check(d and d.keys and #d.keys == 1 and d.keys[1].itemSuffix == 105, "a deal keeps the keys its auctions are under")
+    check(ns.Deals.lastCheck and ns.Deals.lastCheck.purpose == "deal check" and ns.Deals.lastCheck.stat.searches == 2,
+        "a check counts its own searches")
+    local r0 = (ns.AH.uses["re-check"] or { n = 0 }).n
+    n = searches(function() ns.Deals.check(SFX, true) end)
+    check(n == 1 and ns.Deals.lastCheck.purpose == "re-check" and ns.AH.uses["re-check"].n == r0 + 1,
+        "a re-check searches only the deal's own keys")
+    -- a browse candidate: just the row's key, no name browse
+    ns.Deals.clear()
+    searchResults[SFX] = { item = {} }
+    n, b = searches(function()
+        ns.Deals.candidate(SFX, k6)
+        ns.Deals.checkQuick()
+    end)
+    check(n == 1 and b == 0, "browse candidate: one search for the row's own key")
+    -- nothing worth buying at that price: the next scan's same price is not checked again
+    ns.Deals.clear()
+    searchResults[SFX] = { item = { { 2000000, 1, 63, sfxLink(5) } } }
+    n = searches(function()
+        ns.Deals.candidate(SFX, SFX .. ":5", 2000000)
+        ns.Deals.checkQuick()
+    end)
+    local sk = ns.Deals.skipped
+    ns.Deals.candidate(SFX, SFX .. ":5", 2000000)
+    check(n == 2 and not dealOf(SFX) and ns.Deals.skipped == sk + 1 and ns.Deals.waiting() == 0,
+        "a scan candidate with nothing at that price is not checked again at that price")
+    ns.Deals.candidate(SFX, SFX .. ":5", 1900000)
+    check(ns.Deals.waiting() == 1, "a new price is checked")
+    clock = clock + ns.Deals.NOTHING_KEEP + 1
+    ns.Deals.clear()
+    ns.Deals.candidate(SFX, SFX .. ":5", 2000000)
+    check(ns.Deals.waiting() == 1, "the same price is checked again after an hour")
+    ns.Deals.clear()
+    C_AuctionHouse.GetNumItemSearchResults = realNum
+    ns.db.settings.keyNames = 1
+    -- the report: what the searches were for, the last and slowest check, rounds seen
+    local lines = {}
+    ns.status(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("last deal check: %d+ ms, deal check of") and all:find("slowest deal check:"),
+        "report: last and slowest deal check, with searches and waits")
+    check(all:find("searches: %d+ sent %(browse pages included%)"), "report: searches count browse pages")
+end
+
+-- Per cycle: requests by purpose, time idle and waiting, and how often each kind of round starts.
+do
+    local B = ns.Browse
+    local A = ns.AH
+    check(A.uses.browse and A.uses.browse.n > 0, "browse pages counted as browse")
+    local st = ns.db.settings
+    local ve, me, le = st.vendorEvery, st.midEvery, st.lowEvery
+    st.vendorEvery, st.midEvery, st.lowEvery = 1, 1, 1 -- a 4-round cycle
+    B.lastCycle = nil
+    ns.setRunning(true)
+    local guard = 0
+    repeat
+        tick(1, 0.5)
+        guard = guard + 1
+    until (B.lastCycle and B.lastCycle.rounds == 4) or guard > 4000
+    local lc = B.lastCycle
+    check(lc and lc.rounds == 4 and (lc.sum["browse|n"] or 0) >= 4 and lc.secs > 0
+        and (lc.sum.idle or 0) + (lc.sum.busy or 0) + (lc.sum.scanWait or 0) <= lc.secs + 0.01,
+        "a full cycle's requests and time are summed from its round 1 to the next")
+    ns.setRunning(false)
+    st.vendorEvery, st.midEvery, st.lowEvery = ve, me, le
+    B.kindSeen = { rare = { n = 3, first = 100, last = 120 }, greenHigh = { n = 1, first = 105, last = 105 } }
+    B.lastCycle = { secs = 480, rounds = 60, sum = { ["browse|n"] = 300, ["browse|queue"] = 40, ["browse|answer"] = 150,
+        ["re-check|n"] = 12, ["re-check|queue"] = 3, ["re-check|answer"] = 6, idle = 20, busy = 400, scanWait = 60,
+        fullScans = 1, keyNames = 5, loads = 9, skipped = 2 } }
+    local lines = {}
+    ns.status(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("last full cycle: 60 rounds in 8m 00s: browse 300 %(queued 40s, answers 150s%); re%-check 12"),
+        "report: last cycle's searches by purpose")
+    check(all:find("idle %(nothing to send%) 20s, waiting on the full scan 60s; full scans called 1"),
+        "report: cycle's idle and scan-wait time")
+    check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -18,6 +18,9 @@ local byId = {}
 local waiting, queued = {}, {} -- candidate ids to check, and a set of them
 local checking = {} -- ids with a check in flight
 local keys = {} -- learned item keys per gear item id (this session)
+-- Where a candidate was seen: the browse row's item key, or the full scan's price key ("id:of
+-- the X"). Its check searches just that key (or that version's keys), not every version.
+local hints = {}
 local copiesBought = {} -- gear copies bought per item id this session
 
 local function gt()
@@ -81,7 +84,25 @@ local function noteMissed(old)
         date("%H:%M:%S", m.goneAt)))
 end
 
-function L.candidate(id)
+-- A full-scan candidate checked lately that showed no deal at that cheapest price is not
+-- checked again for that price (the next scans list the same auction until it sells).
+L.NOTHING_KEEP = 3600
+local nothing = {} -- [id|price key] = { price, at }
+local hintPrice = {}
+L.skipped = 0
+
+function L.candidate(id, hint, price)
+    if price and hint and type(hint) ~= "table" then
+        local n = nothing[id .. "|" .. hint]
+        if n and n.price == price and gt() - n.at < L.NOTHING_KEEP then
+            L.skipped = L.skipped + 1
+            return
+        end
+        hintPrice[id] = price
+    end
+    if hint then
+        hints[id] = hint
+    end
     if not queued[id] and not checking[id] then
         queued[id] = true
         waiting[#waiting + 1] = id
@@ -100,7 +121,7 @@ end
 -- a plain search, never a name browse (that would replace the round's results). nil if none.
 function L.checkQuick()
     for i, id in ipairs(waiting) do
-        if keys[id] or not L.isGear(id) then
+        if keys[id] or type(hints[id]) == "table" or not L.isGear(id) then
             table.remove(waiting, i)
             queued[id] = nil
             L.check(id, true)
@@ -249,7 +270,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                 perKey[key] = (perKey[key] or 0) + 1
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
                     market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
-                    dePer = v.dePer, room = deRoom, full = deFull, key = key, row = r }
+                    dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r }
             end
         end
         local picked, tightened = {}, false
@@ -308,14 +329,15 @@ function L.isGear(id)
 end
 
 -- Search every key of the item (gear can have several), merging the rows.
-local function searchAll(id, keyList, cb, front)
+local function searchAll(id, keyList, cb, front, purpose, stat)
     local merged, kind, left = {}, nil, #keyList
     local failed
     for _, key in ipairs(keyList) do
-        A.request({ key = key, cb = function(res, why)
+        A.request({ key = key, purpose = purpose, stat = stat, cb = function(res, why)
             if res then
                 kind = res.kind
                 for _, r in ipairs(res.rows) do
+                    r.itemKey = key -- a deal remembers the keys its auctions are under
                     merged[#merged + 1] = r
                 end
             else
@@ -346,9 +368,21 @@ function L.check(id, front, test, done)
     end
     checking[id] = true
     local started = gt()
+    local hint, hp = hints[id], hintPrice[id]
+    hints[id], hintPrice[id] = nil, nil
+    local old0 = byId[id]
+    local purpose = test and "test" or (old0 and "re-check" or "deal check")
+    local stat = { searches = 0, queue = 0, answer = 0, timeouts = 0 }
+    local nKeys = 0
     local function finishWith(res, why)
         checking[id] = nil
         L.lastCheckMs = (gt() - started) * 1000
+        -- What one check cost (/snipe report): searches, time queued, time waiting for answers.
+        L.lastCheck = { ms = L.lastCheckMs, name = info.name, purpose = purpose, keys = nKeys, stat = stat,
+            why = why }
+        if not L.slowCheck or L.lastCheckMs > L.slowCheck.ms then
+            L.slowCheck = L.lastCheck
+        end
         local old = byId[id]
         local deal
         if res and #res.rows == 0 then
@@ -377,8 +411,26 @@ function L.check(id, front, test, done)
             deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test),
                 valOf)
         end
+        if hp and not test and type(hint) ~= "table" then
+            if deal then
+                nothing[id .. "|" .. hint] = nil
+            elseif res then -- answered, and nothing worth buying at that price
+                nothing[id .. "|" .. hint] = { price = hp, at = gt() }
+            end
+        end
         if deal then
             deal.name, deal.icon, deal.checkedAt = info.name, info.icon, gt()
+            if deal.auctions then
+                -- the keys its auctions are under: a re-check searches only these
+                local seen, list = {}, {}
+                for _, a in ipairs(deal.auctions) do
+                    if a.itemKey and not seen[a.itemKey] then
+                        seen[a.itemKey] = true
+                        list[#list + 1] = a.itemKey
+                    end
+                end
+                deal.keys = #list > 0 and list or nil
+            end
             deal.firstAt, deal.seenAt = old and old.firstAt or time(), time()
             if old then
                 for i, x in ipairs(L.list) do
@@ -416,8 +468,29 @@ function L.check(id, front, test, done)
         end
         ns.UI.refresh()
     end
+    -- The keys to search: a listed deal's own keys; the key a browse row showed; a full-scan
+    -- version's keys (plus keys whose suffix isn't named yet); otherwise all.
+    local function narrow(list)
+        if type(hint) == "string" and hint ~= id then
+            local out = {}
+            for _, k in ipairs(list) do
+                local pk = ns.Value.browseKey(k)
+                if pk == nil or pk == hint then
+                    out[#out + 1] = k
+                end
+            end
+            if #out > 0 then
+                return out
+            end
+        end
+        return list
+    end
+    local function search(list, f)
+        nKeys = nKeys + #list
+        searchAll(id, list, f or finishWith, front, purpose, stat)
+    end
     local function viaBrowse()
-        A.request({ browse = info.name, id = id, cb = function(res, why)
+        A.request({ browse = info.name, id = id, purpose = "name lookup", stat = stat, cb = function(res, why)
             if not res then
                 return finishWith(nil, why or "no answer")
             end
@@ -425,15 +498,19 @@ function L.check(id, front, test, done)
                 return finishWith({ kind = "item", rows = {} }) -- answered: not listed at all
             end
             keys[id] = res.keys
-            searchAll(id, res.keys, finishWith, true)
+            search(narrow(res.keys))
         end }, front)
     end
-    if keys[id] then
-        searchAll(id, keys[id], finishWith, front)
+    if not test and old0 and old0.keys then
+        search(old0.keys)
+    elseif type(hint) == "table" then
+        search({ hint })
+    elseif keys[id] then
+        search(narrow(keys[id]))
     elseif L.isGear(id) then
         viaBrowse() -- gear is listed under keys with its item level: learn them by name first
     else
-        searchAll(id, { A.plainKey(id) }, function(res, why)
+        search({ A.plainKey(id) }, function(res, why)
             if res and #res.rows > 0 then
                 finishWith(res, why)
             elseif not res or res.kind == "item" then
@@ -441,7 +518,7 @@ function L.check(id, front, test, done)
             else
                 finishWith(res, why)
             end
-        end, front)
+        end)
     end
 end
 
@@ -509,7 +586,7 @@ function L.done(id)
 end
 
 function L.clear()
-    L.list, byId, waiting, queued = {}, {}, {}, {}
+    L.list, byId, waiting, queued, hints, hintPrice = {}, {}, {}, {}, {}, {}
 end
 
 -- Called every frame: keep the top deal fresh first, then check new candidates.

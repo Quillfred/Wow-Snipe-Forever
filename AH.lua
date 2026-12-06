@@ -16,6 +16,34 @@ local AH
 local queue, current = {}, nil
 local notReadySince
 A.stats = { sent = 0, answered = 0, timeouts = 0, totalWait = 0 }
+-- What the requests were for (req.purpose: browse, deal check, re-check, name lookup, test ...):
+-- per purpose, requests sent, seconds queued (waiting to be sent: the game's throttle, a search
+-- ahead) and seconds waiting for answers, and timeouts. req.stat, when given, adds up the same
+-- for one deal check.
+A.uses = {}
+A.PURPOSES = { "browse", "deal check", "re-check", "name lookup", "filter test", "test", "other" }
+-- Seconds while running at the open AH: nothing sent or queued (idle), waiting for a full scan's
+-- answer (scanWait: everything holds), and with a request out or queued (busy).
+A.time = { idle = 0, scanWait = 0, busy = 0 }
+local function use(purpose)
+    local u = A.uses[purpose]
+    if not u then
+        u = { n = 0, queue = 0, answer = 0, timeouts = 0 }
+        A.uses[purpose] = u
+    end
+    return u
+end
+
+-- Every counter as one flat table (for per-cycle differences).
+function A.counters()
+    local c = { idle = A.time.idle, scanWait = A.time.scanWait, busy = A.time.busy }
+    for p, u in pairs(A.uses) do
+        for k, v in pairs(u) do
+            c[p .. "|" .. k] = v
+        end
+    end
+    return c
+end
 A.suffixes = { learned = 0 } -- browse suffix numbers named from deal checks this session
 
 local function now()
@@ -99,6 +127,15 @@ local function finish(result, why)
         A.stats.answered = A.stats.answered + 1
         A.stats.totalWait = A.stats.totalWait + (now() - req.sentAt)
     end
+    local u = use(req.purpose or "other")
+    u.answer = u.answer + (now() - req.sentAt)
+    if why == "no answer" then
+        u.timeouts = u.timeouts + 1
+    end
+    if req.stat then
+        req.stat.answer = req.stat.answer + (now() - req.sentAt)
+        req.stat.timeouts = req.stat.timeouts + (why == "no answer" and 1 or 0)
+    end
     req.answeredAt = now()
     req.cb(result, why, req)
 end
@@ -130,7 +167,20 @@ local function throttleOk()
 end
 
 -- Called every frame by Core.
+local lastStep
 function A.step()
+    local t = now()
+    if lastStep and ns.running and A.open then
+        local dt = t - lastStep
+        if ns.Scan.state == "waiting" then
+            A.time.scanWait = A.time.scanWait + dt
+        elseif current or #queue > 0 then
+            A.time.busy = A.time.busy + dt
+        else
+            A.time.idle = A.time.idle + dt
+        end
+    end
+    lastStep = t
     if current then
         if now() - current.sentAt > A.TIMEOUT then
             A.stats.timeouts = A.stats.timeouts + 1
@@ -173,6 +223,12 @@ function A.step()
     req.sentAt = now()
     current = req
     A.stats.sent = A.stats.sent + 1
+    local u = use(req.purpose or "other")
+    u.n, u.queue = u.n + 1, u.queue + (req.sentAt - req.queuedAt)
+    if req.stat then
+        req.stat.searches = req.stat.searches + 1
+        req.stat.queue = req.stat.queue + (req.sentAt - req.queuedAt)
+    end
 end
 
 -- Events ---------------------------------------------------------------------------------------

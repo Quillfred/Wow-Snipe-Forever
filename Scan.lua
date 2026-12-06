@@ -104,6 +104,7 @@ local function start()
         return
     end
     S.state = "waiting"
+    S.calls = (S.calls or 0) + 1
     ns.startupMark("scan called")
     ns.print("full scan called; waiting for the server's answer (can take minutes)")
 end
@@ -393,7 +394,7 @@ local function evalStep()
             realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
         end
         if limit and cheapest <= limit and worth - cheapest >= P.minProfit(reason, s) / math.max(1, s.maxUnits) then
-            job.cands[#job.cands + 1] = { id = id, est = worth - cheapest }
+            job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }
         end
         if price then
             D.record(realm, key, price, share, day)
@@ -427,7 +428,7 @@ local function evalStep()
         end)
         local n = math.min(#job.cands, S.MAX_CANDIDATES)
         for c = 1, n do
-            ns.Deals.candidate(job.cands[c].id)
+            ns.Deals.candidate(job.cands[c].id, job.cands[c].key, job.cands[c].price)
         end
         -- Versions whose suffix name came with more than one set of bonus IDs (/snipe status).
         local multi, keys, ex = 0, 0, {}

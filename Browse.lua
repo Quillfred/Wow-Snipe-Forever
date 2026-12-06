@@ -42,6 +42,7 @@ local GEAR = { 2, 4 }
 
 -- name -> { classes = { classID, ... } or nil, quality = { filter names } or nil,
 --   levels = "high" | "low" (required level from / below B.level), vendorOnly, gear }
+B.KIND_ORDER = { "rare", "goods", "vendor", "greenHigh", "greenMid", "greenLow", "greens", "band", "all" }
 B.KINDS = {
     rare = { classes = GEAR, quality = RARE_UP, gear = true },
     greenHigh = { classes = GEAR, quality = UNCOMMON, levels = "high", gear = true },
@@ -84,6 +85,8 @@ local startupKinds, startupLeft, startupAt = {}, 0, 0
 local roundsSinceStart = 0
 function B.onStart()
     roundsSinceStart = 0
+    -- round frequency and the cycle in progress count from Start (a stop would pad them)
+    B.kindSeen, B.cycleNow = {}, nil
     startupAt = gt()
     if ns.db.settings.browseFilters == 1 and not B.ignored then
         startupKinds, startupLeft = { "rare", "greenHigh" }, 2
@@ -453,7 +456,7 @@ local function onPage(res, why, req)
                 if not last or last.price ~= price or time() - last.at > B.RECHECK then
                     recent[id] = { price = price, at = time() }
                     round.found = round.found + 1
-                    ns.Deals.candidate(id)
+                    ns.Deals.candidate(id, key) -- check just this row's key
                 end
             end
         end
@@ -474,7 +477,7 @@ local function onPage(res, why, req)
     if res.full then
         return stop(nil, true)
     end
-    A.request({ more = true, round = round.id, seen = round.seen, cb = onPage }, true)
+    A.request({ more = true, purpose = "browse", round = round.id, seen = round.seen, cb = onPage }, true)
     -- A round can outlast the top deal's freshness (recheckAge): its re-check goes in before the
     -- next page, so a Buy next press never waits for one.
     -- Otherwise one waiting candidate from the full scan, best profit first.
@@ -483,6 +486,57 @@ local function onPage(res, why, req)
         ns.Deals.check(due.id, true)
     else
         ns.Deals.checkQuick()
+    end
+end
+
+-- How often each kind of round actually starts: [kind] = { n, first, last } (GetTime).
+B.kindSeen = {}
+-- The request counters at the start of this cycle (round 1 of N) and the last full cycle's totals.
+B.cycleNow, B.lastCycle = nil, nil
+
+local function counters()
+    local c = A.counters()
+    c.keyNames = V.lookups.key
+    c.loads = ns.loads.asked
+    c.fullScans = ns.Scan.calls or 0
+    c.skipped = ns.Deals.skipped or 0
+    return c
+end
+
+local function minus(a, b)
+    local d = {}
+    for k, v in pairs(a) do
+        d[k] = v - (b[k] or 0)
+    end
+    return d
+end
+
+-- What a cycle cost: { at, rounds, sum } (sum: counter differences), now or for the last one.
+function B.cycleCost()
+    local now
+    if B.cycleNow then
+        now = { secs = gt() - B.cycleNow.at, rounds = B.cycleNow.rounds, sum = minus(counters(), B.cycleNow.c) }
+    end
+    return B.lastCycle, now
+end
+
+local function noteRound(kind, startup)
+    local ks = B.kindSeen[kind]
+    if not ks then
+        ks = { n = 0, first = gt() }
+        B.kindSeen[kind] = ks
+    end
+    ks.n, ks.last = ks.n + 1, gt()
+    local pos = not startup and B.cycle()
+    if pos == 1 then
+        local c = counters()
+        if B.cycleNow then
+            B.lastCycle = { secs = gt() - B.cycleNow.at, rounds = B.cycleNow.rounds, sum = minus(c, B.cycleNow.c) }
+        end
+        B.cycleNow = { at = gt(), c = c, rounds = 0 }
+    end
+    if B.cycleNow then
+        B.cycleNow.rounds = B.cycleNow.rounds + 1
     end
 end
 
@@ -503,7 +557,8 @@ function B.step()
         keyAt = V.lookups.key, keyMissAt = V.lookups.keyMiss, loadsAt = ns.loads.asked,
         minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv, startup = startup }
     ns.startupMark("round 1 started", kind)
-    A.request({ all = true, round = round.id, seen = 0, filters = qualityFilters(k.quality),
+    noteRound(kind, startup)
+    A.request({ all = true, purpose = "browse", round = round.id, seen = 0, filters = qualityFilters(k.quality),
         classes = classFilters(k.classes), minLevel = minLv, maxLevel = maxLv, cb = onPage })
 end
 
@@ -527,7 +582,7 @@ function B.filterTest(report)
         if not t then
             return
         end
-        A.request({ all = true, round = "filtertest", seen = 0, filters = t.filters or {},
+        A.request({ all = true, purpose = "filter test", round = "filtertest", seen = 0, filters = t.filters or {},
             classes = classFilters(t.classes), cb = function(res, why)
                 if not res then
                     report(("filter test, %s: %s"):format(t.name, tostring(why)))

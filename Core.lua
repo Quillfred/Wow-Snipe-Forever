@@ -454,9 +454,52 @@ local function status(out)
         C_Item and C_Item.RequestLoadItemDataByID and "RequestLoadItemDataByID" or "via GetItemInfo",
         L.answered, L.answered > 0 and L.waitSum / L.answered or 0, L.failed, pend))
     local st = A.stats
-    out(("searches: %d sent, %d answered (avg %.2fs), %d timed out; last deal check %s")
-        :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts,
-            ns.Deals.lastCheckMs and ("%.0f ms"):format(ns.Deals.lastCheckMs) or "-"))
+    out(("searches: %d sent (browse pages included), %d answered (avg %.2fs), %d timed out")
+        :format(st.sent, st.answered, st.answered > 0 and st.totalWait / st.answered or 0, st.timeouts))
+    -- Per cycle: what the searches were for, and where the time went.
+    local function cost(label, c)
+        local s = c.sum
+        local parts = {}
+        for _, p in ipairs(A.PURPOSES) do
+            local n = s[p .. "|n"] or 0
+            if n > 0 then
+                parts[#parts + 1] = ("%s %d (queued %.0fs, answers %.0fs%s)"):format(p, n, s[p .. "|queue"] or 0,
+                    s[p .. "|answer"] or 0, (s[p .. "|timeouts"] or 0) > 0 and (", %d timed out"):format(s[p .. "|timeouts"]) or "")
+            end
+        end
+        out(("%s: %d rounds in %s: %s"):format(label, c.rounds, ns.ago(c.secs),
+            #parts > 0 and table.concat(parts, "; ") or "no searches"))
+        out(("  time: busy %.0fs, idle (nothing to send) %.0fs, waiting on the full scan %.0fs; full scans called %d; key names asked %d; item loads %d; scan candidates skipped (nothing at that price lately) %d")
+            :format(s.busy or 0, s.idle or 0, s.scanWait or 0, s.fullScans or 0, s.keyNames or 0, s.loads or 0, s.skipped or 0))
+    end
+    local last, now = ns.Browse.cycleCost()
+    if last then
+        cost("last full cycle", last)
+    end
+    if now then
+        cost("this cycle so far", now)
+    end
+    local function check(label, c)
+        if c then
+            out(("%s: %.0f ms, %s of %s, %d keys: %d searches, queued %.1fs, answers %.1fs%s%s"):format(label, c.ms,
+                c.purpose, c.name or "?", c.keys, c.stat.searches, c.stat.queue, c.stat.answer,
+                c.stat.timeouts > 0 and (", %d timed out"):format(c.stat.timeouts) or "", c.why and (" (" .. c.why .. ")") or ""))
+        end
+    end
+    check("last deal check", ns.Deals.lastCheck)
+    check("slowest deal check", ns.Deals.slowCheck)
+    -- How often each kind of round starts (since Start).
+    local seen = {}
+    for _, k in ipairs(ns.Browse.KIND_ORDER) do
+        local ks = ns.Browse.kindSeen[k]
+        if ks then
+            seen[#seen + 1] = ks.n > 1 and ("%s every %.0fs (%d)"):format(k, (ks.last - ks.first) / (ks.n - 1), ks.n)
+                or ("%s once"):format(k)
+        end
+    end
+    if #seen > 0 then
+        out("rounds since Start: " .. table.concat(seen, ", "))
+    end
     out(("bought %d for %s; last purchase answered in %s"):format(B.stats.bought, ns.money(B.stats.spent),
         B.stats.lastMs and ("%.0f ms"):format(B.stats.lastMs) or "-"))
 end
