@@ -160,6 +160,30 @@ end
 
 local gearCache = {}
 -- Weapons and armour (instant: no item load).
+-- Items sold one per auction (not commodities): gear, an item a deal check found listed as items,
+-- or one whose stack is 1 (recipes, librams, patterns). The check holds each such auction to the
+-- full minimum profit, so candidates are judged on one copy too. Unknown: judged as a commodity.
+local kindOf = {} -- item id -> "item" | "commodity", as the AH answered a deal check
+function V.noteKind(id, kind)
+    if kind == "item" or kind == "commodity" then
+        kindOf[id] = kind
+    end
+end
+
+function V.single(id)
+    if V.isGear(id) or kindOf[id] == "item" then
+        return true
+    end
+    if kindOf[id] == "commodity" then
+        return false
+    end
+    local maxStack = C_Item and C_Item.GetItemMaxStackByID and C_Item.GetItemMaxStackByID(id)
+    if not maxStack then
+        maxStack = select(8, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
+    end
+    return maxStack == 1
+end
+
 function V.isGear(id)
     local g = gearCache[id]
     if g == nil then
@@ -419,7 +443,7 @@ function V.scanMay(id, rows, limit, reason, worth, cap)
     if not rows[1] or not V.mayPay(id, rows[1].u, limit, reason, worth, cap) then
         return false
     end
-    if V.isGear(id) then
+    if V.single(id) then
         return true
     end
     local s = ns.db.settings
@@ -462,7 +486,7 @@ function V.mayPay(id, price, limit, reason, worth, cap, listed)
         return false
     end
     local units = 1
-    if not V.isGear(id) then
+    if not V.single(id) then
         units = math.min(s.maxUnits, cap or s.maxUnits, math.floor(math.min(s.maxSpend, money) / price),
             listed or math.huge)
     end
@@ -476,7 +500,7 @@ function V.limitAt(v, rows, id)
     local s = ns.db.settings
     local limit, reason, worth, cap = V.limit(v)
     if reason == "market" and limit then
-        local most = V.isGear(id) and s.maxCopies or math.max(s.maxUnits, s.maxCopies)
+        local most = V.single(id) and s.maxCopies or math.max(s.maxUnits, s.maxCopies)
         local qty = P.pickCommodity(rows, limit, most, s.maxSpend, math.huge)
         local nextU = qty > 0 and P.nextUnit(rows, qty)
         if nextU and nextU < v.market then

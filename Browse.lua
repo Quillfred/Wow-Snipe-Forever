@@ -97,7 +97,7 @@ local function judgeRow(id, key, pk, price, kindName, day, listed)
     local limit, reason, worth, cap = V.limit(val)
     if (reason == "vendor" or not B.KINDS[kindName].vendorOnly)
         and V.mayPay(id, price, limit, reason, worth, cap, listed)
-        and (V.isGear(id) or not V.depthTooThin(id, price, listed, limit, reason, worth, cap)) then
+        and (V.single(id) or not V.depthTooThin(id, price, listed, limit, reason, worth, cap)) then
         if B.fresh(id, price) then
             B.remember(id, price)
             ns.Deals.candidate(id, key, price, worth - price, kindName) -- just this row's key

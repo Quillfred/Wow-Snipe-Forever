@@ -570,6 +570,9 @@ function L.check(id, front, test, done)
                     return v, key
                 end
             end
+            if #res.rows > 0 then
+                ns.Value.noteKind(id, res.kind) -- one per auction, or a commodity (Value.single)
+            end
             deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test),
                 valOf)
             if not deal and purpose == "deal check" then

@@ -261,7 +261,7 @@ end
 _G.GetItemInfo = function(id)
     local it = items[id]
     if it and not it.unloaded then
-        return it.name, nil, it.quality or 1, nil, it.reqLevel or 0, nil, nil, nil, nil, "icon", it.vendor
+        return it.name, nil, it.quality or 1, nil, it.reqLevel or 0, nil, nil, it.stack, nil, "icon", it.vendor
     end
 end
 _G.GetItemInfoInstant = function(id)
@@ -2165,6 +2165,38 @@ do
     check(all:find("idle %(nothing to send%) 20s, waiting on the full scan 60s; full scans called 1"),
         "report: cycle's idle and scan-wait time")
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
+end
+
+-- 0.2.42: items sold one per auction (recipes, librams: stack 1) are judged on one copy, like gear.
+do
+    local V, st = ns.Value, ns.db.settings
+    local RECIPE, ORE, NEW = 14001, 14002, 14003
+    items[RECIPE] = { name = "Libram of Speed", vendor = 0, stack = 1, classID = 9 }
+    items[ORE] = { name = "Some Ore", vendor = 0, stack = 20, classID = 7 }
+    items[NEW] = { name = "Odd Thing", vendor = 0, classID = 15 } -- stack unknown
+    local per = math.ceil(st.minProfit / 4)
+    check(V.single(RECIPE) and not V.single(ORE) and not V.single(NEW) and V.single(GEAR), "one per auction: gear and stack 1")
+    check(not V.mayPay(RECIPE, 100, 200, "market", 100 + per, 10, 20)
+        and V.mayPay(RECIPE, 100, st.minProfit + 200, "market", 100 + st.minProfit, 10, 20),
+        "a stack-1 item needs the full minimum from one copy")
+    check(V.mayPay(ORE, 100, 200, "market", 100 + per, 10, 20), "a stackable good keeps the multi-unit allowance")
+    local rows = {}
+    for i = 1, 20 do rows[i] = { u = 100, c = 1 } end
+    check(not V.scanMay(RECIPE, rows, 200, "market", 100 + per, 20) and V.scanMay(ORE, rows, 200, "market", 100 + per, 20),
+        "full scan: stack-1 items judged on one copy too")
+    V.noteKind(NEW, "item")
+    V.noteKind(ORE, "commodity")
+    check(V.single(NEW) and not V.single(ORE), "the AH's answer to a check decides when known")
+    V.noteKind(NEW, nil)
+    check(V.single(NEW), "an empty answer changes nothing")
+    local NEW2 = 14004
+    items[NEW2] = { name = "Odd Pattern", vendor = 0, classID = 9 }
+    check(not V.single(NEW2), "stack unknown: judged as a commodity")
+    searchResults[NEW2] = { item = { { 5000, 1, 4401 } } }
+    ns.Deals.check(NEW2, true)
+    tick(10)
+    check(V.single(NEW2), "a deal check that finds it listed as items teaches it")
+    ns.Deals.clear()
 end
 
 -- 0.2.41: a gear press the game doesn't answer: its auction is searched for after 2 s; late

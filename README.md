@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.41.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.42.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -155,6 +155,14 @@ counts the checks this saved (each item at each price once).
 Gold (0.2.40): a check that failed only because the price was over the spend cap or your gold
 ("spend cap or money") is not remembered for the hour: a browse row at that price is taken again
 after 5 minutes, or at once when your gold has risen; a full-scan candidate is checked again.
+
+One copy per auction (0.2.42): recipes, patterns, librams, formulas and other items that stack to 1
+are listed one per auction, and the deal check holds each such auction to the full minimum profit.
+Candidates are now judged the same way (like gear): one copy must reach the minimum. An item counts
+as one per auction when it is gear, its stack size is 1, or a deal check found it listed as items;
+if the stack size isn't known yet, it is judged as a commodity (several units), as before. In a
+0.2.39 run, 56 checks of such items failed "profit under the minimum"; they are no longer sent.
+(They'd make 30s-2g each: to take them, lower `minProfit`.)
 
 Unanswered presses (0.2.41): if the game sends no answer to a gear press within 2 s, the sniper
 searches that auction's item key once (this search may go out while the purchase waits):
