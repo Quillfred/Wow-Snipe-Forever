@@ -16,10 +16,10 @@ W.TILES_TOP, W.TILES_H = -(32 + 1), 58
 local COLS = {
     { key = "name", title = "Item", x = 30, w = 188, j = "LEFT" },
     { key = "bought", title = "Bought", x = 222, w = 48, j = "RIGHT" },
-    { key = "ah", title = "AH", x = 274, w = 30, j = "RIGHT" },
-    { key = "vendor", title = "Vendor", x = 308, w = 48, j = "RIGHT" },
-    { key = "de", title = "DE", x = 360, w = 30, j = "RIGHT" },
-    { key = "left", title = "Unsold", x = 394, w = 46, j = "RIGHT" },
+    { key = "ah", title = "AH", x = 274, w = 26, j = "RIGHT" },
+    { key = "vendor", title = "Vendor", x = 304, w = 48, j = "RIGHT", tag = "vendor" },
+    { key = "de", title = "DE'd", x = 356, w = 38, j = "RIGHT", tag = "de" },
+    { key = "left", title = "Unsold", x = 398, w = 42, j = "RIGHT" },
     { key = "spent", title = "Spent", x = 444, w = 62, j = "RIGHT" },
     { key = "net", title = "Sales net", x = 510, w = 70, j = "RIGHT" },
     { key = "profit", title = "Profit", x = 584, w = 72, j = "RIGHT" },
@@ -486,12 +486,22 @@ local function make()
     K.edge(head, "TOP")
     K.edge(head, "BOTTOM")
     heads = {}
+    W.heads = heads
     for _, c in ipairs(COLS) do
         local b = CreateFrame("Button", nil, head)
         b:SetSize(c.w, 20)
         b:SetPoint("LEFT", c.x, 0)
         local t = K.label(b, c.title, c.j)
-        t:SetAllPoints()
+        if c.tag then
+            -- a coloured tag, like the rows' deal types; the sort arrow to its left
+            local tag, colour = K.tag(b), K.TAGS[c.tag]
+            tag:SetPoint("RIGHT", 0, 0)
+            K.setTag(tag, c.title, colour[2], colour[3])
+            b.tag = tag
+            t:SetPoint("RIGHT", tag, "LEFT", -2, 0)
+        else
+            t:SetAllPoints()
+        end
         b.label = t
         b:SetScript("OnClick", function()
             W.sortBy(c.key)
@@ -732,7 +742,7 @@ function W.refresh()
     end
     for _, c in ipairs(COLS) do
         local mark = c.key == W.sortKey and (W.sortDesc and " \226\150\188" or " \226\150\178") or ""
-        heads[c.key].label:SetText(c.title:upper() .. mark)
+        heads[c.key].label:SetText(c.tag and mark or c.title:upper() .. mark)
     end
     local empty = #list == 0
         and "|cff9aa3adnothing yet: buys show here as you make them, sales and expiries when you open the mailbox|r"

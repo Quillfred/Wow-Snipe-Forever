@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.86.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.87.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -928,6 +928,11 @@ their cost.
 - A material with nothing of its own left is folded: not in All, still in Disenchanted.
 - A disenchanted item with no materials recorded (disenchanted before 0.2.63, or its loot
   wasn't seen within a minute) says "not recorded" under Sales net, instead of a blank.
+
+### Tag headers (0.2.87)
+
+The ledger's DE'd and Vendor column titles are coloured tags, like the deal types in the sniper
+window: DE'd in purple, Vendor in amber. Click either to sort; the arrow shows beside the tag.
 
 ## Not yet
 

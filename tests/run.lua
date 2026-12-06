@@ -3215,6 +3215,19 @@ do
     check(c.profit:find("+20g 00s", 1, true) and c.rate == "40%" and c.left == "1" and c.name:find("[Gilded Cuirass]", 1, true),
         "item row: profit, sell-through, unsold")
     local gl = W.cells(l[4])
+    local hd = W.heads
+    for _, k in ipairs({ "de", "vendor", "ah" }) do
+        hd[k].label.SetText = function(self, x) rawset(self, "_text", x) end
+    end
+    W.refresh()
+    check(hd.de.tag and hd.de.tag.shown and hd.vendor.tag and hd.vendor.tag.shown and not rawget(hd.ah, "tag")
+        and hd.de.label._text == "" and hd.vendor.label._text == "" and hd.ah.label._text == "AH",
+        "DE'd and Vendor headers: coloured tags, no plain title beside them")
+    local sk0, sd0 = W.sortKey, W.sortDesc
+    W.sortBy("de")
+    check(hd.de.label._text == " \226\150\188" and hd.ah.label._text == "AH", "sorted by DE'd: the arrow beside its tag")
+    W.sortKey, W.sortDesc = sk0, sd0
+    W.sort(); W.filter(); W.refresh()
     check(W.cells(l[3]).profit:find("-", 1, true) and gl.de:find("1", 1, true) and gl.de:find("|cff", 1, true) and gl.left:find("-", 1, true),
         "other sale: no profit; disenchanted shown in DE, not as unsold")
     check(W.summary(t):find("Profit |cff40ff40+22g 00s|r  (7 days |cff40ff40+20g 00s|r)", 1, true)
