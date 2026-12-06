@@ -309,7 +309,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             return nil, "no listing under the limit"
         end
         local profit = P.profit(worth, qty, total)
-        if profit < P.minProfit(reason, s) then
+        if profit < ns.Value.minProfit(reason, s, id) then
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
@@ -349,7 +349,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             local limit, reason, worth, cap, deRoom, deFull = judge(v, s)
             valued = valued or limit ~= nil
             if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and r.u <= money
-                and worth - r.u >= P.minProfit(reason, s)
+                and worth - r.u >= ns.Value.minProfit(reason, s, id)
                 and (perKey[key] or 0) + (copiesBought[id] or 0) < cap then
                 perKey[key] = (perKey[key] or 0) + 1
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
@@ -511,7 +511,7 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         cls = (lim0 and r.u <= lim0) and "sale speed or disenchant room cap" or "over the limit at check"
     elseif r.u > s.maxSpend or r.u > GetMoney() then
         cls = "spend cap or money"
-    elseif worth - r.u < P.minProfit(reason, s) then
+    elseif worth - r.u < ns.Value.minProfit(reason, s, id) then
         cls = "profit under the minimum"
     else
         cls = "next listing caps the resale"
@@ -638,7 +638,7 @@ function L.check(id, front, test, done)
                 -- Did it need several units to reach the minimum? (would a per-unit rule lose it)
                 local u = L.unitDeals
                 u.deals = u.deals + 1
-                if deal.worth - deal.unit < P.minProfit(deal.reason, ns.db.settings) then
+                if deal.worth - deal.unit < ns.Value.minProfit(deal.reason, ns.db.settings, deal.id) then
                     u.several = u.several + 1
                 end
             end
@@ -909,7 +909,7 @@ function L.minChanged(lowered)
     local s = ns.db.settings
     for i = #L.list, 1, -1 do
         local d = L.list[i]
-        if not d.test and d.profit and d.profit < P.minProfit(d.reason, s) then
+        if not d.test and d.profit and d.profit < ns.Value.minProfit(d.reason, s, d.id) then
             remove(d.id)
         end
     end

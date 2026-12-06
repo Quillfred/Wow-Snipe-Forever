@@ -687,7 +687,7 @@ end
 -- After a setting changed (here or in the window): a minimum profit takes effect at once.
 function ns.settingChanged(name, old)
     local v = ns.db.settings[name]
-    if name == "minProfit" or name == "vendorMinProfit" or name == "deMinProfit" then
+    if name == "minProfit" or name == "greenMinProfit" or name == "vendorMinProfit" or name == "deMinProfit" then
         if old and v < old then
             ns.Browse.forgetAll()
         end

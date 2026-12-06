@@ -99,6 +99,18 @@ local function make()
     minSlider:SetScript("OnMouseWheel", function(self, delta)
         self:SetValue(self:GetValue() + delta * U.MIN_STEP)
     end)
+    minSlider:SetScript("OnEnter", function(self)
+        if GameTooltip and self.tooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(self.tooltip, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+    end)
+    minSlider:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
     minSlider:SetScript("OnValueChanged", function(_, value)
         U.setMinProfit(value)
     end)
@@ -139,6 +151,8 @@ function U.syncSettings()
     minSlider:SetValue(v)
     syncing = false
     minLabel:SetText("min profit " .. ns.money(v))
+    minSlider.tooltip = ("Minimum resale profit for everything except Uncommon weapons and armour (those: %s, /snipe set greenMinProfit)")
+        :format(ns.money(ns.db.settings.greenMinProfit))
 end
 
 function U.show(on)

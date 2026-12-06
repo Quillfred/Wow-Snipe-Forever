@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.46.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.47.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -161,6 +161,9 @@ resale minimum) from 0 to 20g in 50s steps (drag it or use the mouse wheel; `/sn
 can go higher, and the slider follows). A new minimum takes effect at once: raised, the listed deals
 under it leave the window; lowered, items held back for the hour ("same price, checked lately")
 are checked again. Vendor and disenchant minimums (`vendorMinProfit`, `deMinProfit`) stay as set.
+Uncommon (green) weapons and armour keep their own resale minimum (0.2.47): `greenMinProfit`, 5g,
+which the slider doesn't move (`/snipe set greenMinProfit` does); gear whose quality isn't loaded
+yet is held to the higher of the two. The slider's tooltip says so.
 
 Buckets (0.2.45): the AH lists identical auctions of a one-per-auction item as one row with a
 quantity ("6" at 5g 20s). A press buys one copy; the other copies stay listed at that price, so the

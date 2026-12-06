@@ -2196,7 +2196,7 @@ do
     slider.SetMinMaxValues = function(_, lo, hi) shown.lo, shown.hi = lo, hi end
     local m0 = st.minProfit
     local MG = 13108
-    items[MG] = { name = "Middling Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    items[MG] = { name = "Middling Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 3 }
     local h = {}
     for d = today - 5, today - 1 do h[d] = { p = { 100000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
     ns.realm.items[MG] = h
@@ -2218,10 +2218,35 @@ do
         "/snipe set moves the slider (its range grows past 20g)")
     SlashCmdList.FOREVERSNIPER("set minProfit 20000")
     check(shown.value == 20000 and shown.hi == ns.UI.MIN_TOP, "back under 20g: the usual range")
+    -- Uncommon weapons and armour keep their own minimum (greenMinProfit, 5g); the slider sets the rest
+    local V = ns.Value
+    st.minProfit = 10000
+    items[MG + 1] = { name = "Green Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    items[MG + 2] = { name = "Unloaded Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2, unloaded = true }
+    check(V.minProfit("market", st, MG + 1) == 50000 and V.minProfit("market", st, MG) == 10000
+        and V.minProfit("market", st, COMMODITY) == 10000 and V.minProfit("market", st, VENDOR) == 10000,
+        "greens: 5g; blues, goods and whites: the slider's minimum")
+    check(V.minProfit("market", st, MG + 2) == 50000, "gear of unknown quality: the higher minimum")
+    check(V.minProfit("vendor", st, MG + 1) == st.vendorMinProfit and V.minProfit("disenchant", st, MG + 1) == st.deMinProfit,
+        "vendor and disenchant minimums unchanged for greens")
+    ns.realm.items[MG + 1] = h
+    ns.Data.clearCache(); ns.Value.clear()
+    searchResults[MG + 1] = { item = { { 60000, 1, 9802 } } }
+    Dl.check(MG + 1, true)
+    tick(10)
+    check(not Dl.get(MG + 1), "a green at 3g49 profit is no deal under a 1g slider")
+    check(not V.mayPay(MG + 1, 60000, 70000, "market", 94940, 3) and V.mayPay(MG, 60000, 70000, "market", 94940, 3),
+        "the pre-check uses the same minimums")
+    SlashCmdList.FOREVERSNIPER("set greenMinProfit 30000")
+    Dl.check(MG + 1, true)
+    tick(10)
+    check(Dl.get(MG + 1), "greenMinProfit can be set (3g): now a deal")
+    SlashCmdList.FOREVERSNIPER("set greenMinProfit 50000")
+    check(not Dl.get(MG + 1), "raised again: the green deal leaves at once")
     st.minProfit = m0
     ns.UI.syncSettings()
     Dl.clear()
-    ns.realm.items[MG] = nil
+    ns.realm.items[MG], ns.realm.items[MG + 1] = nil, nil
 end
 
 -- 0.2.44: Disenchant next: the sniper's unsold gear in the bags whose disenchant value beats resale.

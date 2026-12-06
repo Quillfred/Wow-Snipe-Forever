@@ -189,6 +189,26 @@ function V.maxStack(id)
     return maxStack
 end
 
+-- The minimum profit for a deal of this item: Uncommon weapons and armour resell under
+-- greenMinProfit, everything else under the deal type's minimum (minProfit for resale). Gear whose
+-- quality isn't known yet gets the higher of the two.
+function V.minProfit(reason, s, id)
+    local m = P.minProfit(reason, s)
+    if reason ~= "market" or not id or not V.isGear(id) then
+        return m
+    end
+    local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+    if q == nil then
+        q = select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
+    end
+    if q == 2 then
+        return s.greenMinProfit
+    elseif q == nil then
+        return math.max(m, s.greenMinProfit)
+    end
+    return m
+end
+
 function V.isGear(id)
     local g = gearCache[id]
     if g == nil then
@@ -454,7 +474,7 @@ function V.scanMay(id, rows, limit, reason, worth, cap)
     local s = ns.db.settings
     local money = GetMoney and GetMoney() or math.huge
     local qty, total = P.pickCommodity(rows, limit, math.min(s.maxUnits, cap or s.maxUnits), s.maxSpend, money)
-    return qty > 0 and P.profit(worth, qty, total) >= P.minProfit(reason, s)
+    return qty > 0 and P.profit(worth, qty, total) >= V.minProfit(reason, s, id)
 end
 
 -- A browse commodity candidate the last full scan already shows can't reach the minimum profit:
@@ -474,7 +494,7 @@ function V.depthTooThin(id, price, listed, limit, reason, worth, cap)
         return false
     end
     local qty, total = P.pickCommodity(d.rows, limit, units, s.maxSpend, GetMoney and GetMoney() or math.huge)
-    if qty > 0 and P.profit(worth, qty, total) >= P.minProfit(reason, s) then
+    if qty > 0 and P.profit(worth, qty, total) >= V.minProfit(reason, s, id) then
         return false
     end
     if V.depthSeen[id] ~= price then
@@ -495,7 +515,7 @@ function V.mayPay(id, price, limit, reason, worth, cap, listed)
         units = math.min(s.maxUnits, cap or s.maxUnits, math.floor(math.min(s.maxSpend, money) / price),
             listed or math.huge)
     end
-    return units >= 1 and (worth - price) * units >= P.minProfit(reason, s)
+    return units >= 1 and (worth - price) * units >= V.minProfit(reason, s, id)
 end
 
 -- The buy limit for a full scan's cheapest listing (rows sorted cheapest first): a resale is
