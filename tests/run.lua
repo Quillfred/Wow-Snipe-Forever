@@ -2156,7 +2156,7 @@ do
     B.kindSeen = { rare = { n = 3, first = 100, last = 120 }, greenHigh = { n = 1, first = 105, last = 105 } }
     B.lastCycle = { secs = 480, rounds = 60, sum = { ["browse|n"] = 300, ["browse|queue"] = 40, ["browse|answer"] = 150,
         ["re-check|n"] = 12, ["re-check|queue"] = 3, ["re-check|answer"] = 6, idle = 20, busy = 400, scanWait = 60,
-        fullScans = 1, keyNames = 5, loads = 9, skipped = 2 } }
+        fullScans = 1, keyNames = 5, loads = 9, skipped = 2, topChecks = 7 } }
     local lines = {}
     ns.status(function(l) lines[#lines + 1] = l end)
     local all = table.concat(lines, "\n")
@@ -2164,7 +2164,58 @@ do
         "report: last cycle's searches by purpose")
     check(all:find("idle %(nothing to send%) 20s, waiting on the full scan 60s; full scans called 1"),
         "report: cycle's idle and scan-wait time")
+    check(all:find("top%-deal re%-checks this cycle: 7"), "report: top-deal re-checks per cycle")
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
+end
+
+-- 0.2.43: the same deal staying on top is re-checked less often: 3 s, then 6, 12 and 30 s.
+do
+    local Dl = ns.Deals
+    local MG = 13106
+    items[MG] = { name = "Idle Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    items[MG + 1] = { name = "Other Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[MG], ns.realm.items[MG + 1] = h, h
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    searchResults[MG] = { item = { { 200000, 1, 991 } } }
+    Dl.check(MG, true)
+    tick(10)
+    check(Dl.top() and Dl.top().id == MG and Dl.topInterval() == 3, "a new top deal: every 3 s")
+    -- three minutes on top, unbought: count the re-checks
+    local n0, t0 = Dl.topChecks, clock
+    local cyc0 = ns.Browse.cycleNow
+    ns.Browse.cycleNow = { at = clock, rounds = 1, c = { topChecks = Dl.topChecks } }
+    local steps = {}
+    while clock - t0 < 180 do
+        local due = Dl.topDue()
+        if due then
+            Dl.checkTop(due)
+            steps[#steps + 1] = Dl.topInterval()
+        end
+        tick(5) -- 0.5 s
+    end
+    local n = Dl.topChecks - n0
+    print(("top deal 3 min on top, unbought: %d re-checks (fixed 3 s: about 50)"):format(n))
+    check(n >= 18 and n <= 26, "3 min on top: about 22 re-checks, not 60 (" .. n .. ")")
+    local _, cnow = ns.Browse.cycleCost()
+    check(cnow.sum.topChecks == n, "the cycle counts its top-deal re-checks")
+    ns.Browse.cycleNow = cyc0
+    local every, on = Dl.topInterval()
+    check(every == 30 and on >= 179, "after 2 min on top: every 30 s")
+    check(steps[1] == 3 and steps[#steps] == 30, "the interval steps up while the same deal stays on top")
+    -- another deal on top: back to 3 s
+    searchResults[MG + 1] = { item = { { 100000, 1, 992 } } }
+    Dl.check(MG + 1, true)
+    tick(10)
+    check(Dl.top().id == MG + 1 and Dl.topInterval() == 3, "a different top deal: every 3 s again")
+    -- the report counts them per cycle
+    local lines = {}
+    ns.status(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("top deal: Other Bracers, on top .-, re%-checked every 3s"), "report: the top deal's re-check interval")
+    Dl.clear()
+    ns.realm.items[MG], ns.realm.items[MG + 1] = nil, nil
 end
 
 -- 0.2.42: items sold one per auction (recipes, librams: stack 1) are judged on one copy, like gear.

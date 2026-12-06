@@ -392,7 +392,7 @@ local function canStart()
         return false
     end
     local top = ns.Deals.top()
-    return not top or ns.Deals.age(top) <= ns.Deals.TOP_RECHECK
+    return not top or ns.Deals.age(top) <= ns.Deals.topInterval()
 end
 
 local function stop(why, full)
@@ -606,7 +606,7 @@ local function onPage(res, why, req)
     -- page, up to PRIORITY_PER_PAGE of them; otherwise one candidate, best profit first.
     local due = ns.Deals.topDue()
     if due then
-        ns.Deals.check(due.id, true)
+        ns.Deals.checkTop(due)
     end
     local n = 0
     while n < B.PRIORITY_PER_PAGE and ns.Deals.checkQuick(true) do
@@ -628,6 +628,7 @@ local function counters()
     c.loads = ns.loads.asked
     c.fullScans = ns.Scan.calls or 0
     c.skipped = ns.Deals.skipped or 0
+    c.topChecks = ns.Deals.topChecks
     return c
 end
 

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.42.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.43.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -176,9 +176,13 @@ searches that auction's item key once (this search may go out while the purchase
   5 minutes of an unanswered press, that no recorded purchase accounts for. A message that
   belongs to a purchase already answered (within 10 s) is not taken as proof of an older one.
 
-The top deal is re-checked every 3 s after its last check while it waits for a press
-(`TOP_RECHECK`; it was 0.6 x recheckAge, about 5 s), so a deal that is gone leaves the window before
-you press. While a deal waits, this costs one search about every 3.5-4 s, taken between browse pages.
+The top deal is re-checked every 3 s after its last check for its first 30 s on top, so a deal that
+is gone leaves the window before you press. If the same deal stays on top unbought (you're away, or
+it's over the spend cap), this backs off (0.2.43): every 6 s up to 1 minute on top, 12 s up to
+2 minutes, then every 30 s; a different top deal starts again at 3 s. Three minutes on top costs
+about 20 searches instead of about 50. A press on a deal older than `recheckAge` (8 s) still
+re-checks it first ("press once more"). `/snipe report` shows the top deal's interval and the
+top-deal re-checks per cycle.
 
 Sale speed notice (0.2.40): until 6 hours of close full-scan pairs (at most 2 h apart) have been
 watched in the last 7 days, the window says "resale deals need 6 h of watched scans (X h so far):

@@ -760,14 +760,43 @@ function L.top()
     return L.list[1]
 end
 
--- The top deal when its re-check is due: every TOP_RECHECK seconds while it waits for a press
--- (cheap items go in 0-6 s), so a gone deal leaves the window before the press.
-L.TOP_RECHECK = 3
+-- The top deal's re-check: every 3 s for its first 30 s on top (cheap items go in 0-6 s, so a gone
+-- deal leaves the window before the press), then backing off while the same deal stays on top
+-- unbought (player away, over the spend cap): { seconds on top up to, re-check every }.
+L.TOP_STEPS = { { 30, 3 }, { 60, 6 }, { 120, 12 }, { math.huge, 30 } }
+L.TOP_RECHECK = L.TOP_STEPS[1][2]
+L.topChecks = 0 -- top-deal re-checks sent (per cycle in /snipe report)
+local topId, topSince
+
+-- Seconds between the top deal's re-checks now, and how long it has been on top.
+function L.topInterval()
+    local top = L.list[1]
+    if not top then
+        topId = nil
+        return L.TOP_RECHECK, 0
+    end
+    if top.id ~= topId then
+        topId, topSince = top.id, gt()
+    end
+    local on = gt() - topSince
+    for _, st in ipairs(L.TOP_STEPS) do
+        if on < st[1] then
+            return st[2], on
+        end
+    end
+end
+
 function L.topDue()
     local top = L.list[1]
-    if top and not checking[top.id] and gt() - top.checkedAt > L.TOP_RECHECK then
+    if top and not checking[top.id] and gt() - top.checkedAt > L.topInterval() then
         return top
     end
+end
+
+-- Re-check the top deal (between browse pages, or when nothing else is out).
+function L.checkTop(top)
+    L.topChecks = L.topChecks + 1
+    L.check(top.id, true)
 end
 
 function L.age(d)
@@ -884,7 +913,7 @@ function L.step()
         return -- stopped: no background searches (a Buy next press still re-checks)
     end
     if L.topDue() then
-        L.check(top.id)
+        L.checkTop(top)
         return
     end
     -- Drop deals no one re-checked for 10 minutes.

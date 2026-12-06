@@ -528,6 +528,7 @@ local function status(out)
             #parts > 0 and table.concat(parts, "; ") or "no searches"))
         out(("  time: busy %.0fs, idle (nothing to send) %.0fs, waiting on the full scan %.0fs; full scans called %d; key names asked %d; item loads %d; scan candidates skipped (nothing at that price lately) %d")
             :format(s.busy or 0, s.idle or 0, s.scanWait or 0, s.fullScans or 0, s.keyNames or 0, s.loads or 0, s.skipped or 0))
+        out(("  top-deal re-checks this cycle: %d"):format(s.topChecks or 0))
     end
     local last, now = ns.Browse.cycleCost()
     if last then
@@ -535,6 +536,11 @@ local function status(out)
     end
     if now then
         cost("this cycle so far", now)
+    end
+    local top = ns.Deals.top()
+    if top then
+        local every, on = ns.Deals.topInterval()
+        out(("top deal: %s, on top %s, re-checked every %ds"):format(top.name or "?", ns.ago(on), every))
     end
     local function check(label, c)
         if c then
