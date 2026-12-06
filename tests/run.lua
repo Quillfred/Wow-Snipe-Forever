@@ -1955,6 +1955,52 @@ do
     st.vendorEvery, st.midEvery, st.lowEvery = ve, me, le
 end
 
+-- A bought copy leaves its deal at once; copies someone else took are what a missed note counts.
+do
+    local Dl = ns.Deals
+    local MG = 13101
+    items[MG] = { name = "Triple Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[MG] = h
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    searchResults[MG] = { item = { { 200000, 1, 901 }, { 210000, 1, 902 }, { 220000, 1, 903 } } }
+    Dl.check(MG, true)
+    tick(10)
+    local d = Dl.get(MG)
+    check(d and #d.auctions == 3 and Dl.top() == d, "a gear deal holds up to maxCopies copies")
+    local m0 = Dl.missedCount
+    press()
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 901)
+    d = Dl.get(MG)
+    check(d and #d.auctions == 2 and d.unit == 210000 and d.auctions[1].auctionID == 902 and d.bought == 1
+        and d.profit == d.worth - 210000, "a bought copy leaves the deal at once; the next copy shows")
+    searchResults[MG] = { item = { { 210000, 1, 902 } } } -- one of the two left is gone
+    Dl.check(MG, true)
+    tick(10)
+    d = Dl.get(MG)
+    check(d and #d.auctions == 1 and Dl.missedCount == m0, "a copy still listed keeps the deal")
+    searchResults[MG] = { item = {} } -- someone took the last one
+    Dl.check(MG, true)
+    tick(10)
+    local m = Dl.missed[1]
+    check(not Dl.get(MG) and Dl.missedCount == m0 + 1 and m.copies == 1 and m.bought == 1
+        and m.profit == d.worth - 210000 and Dl.copiesText(m) == ", 1 copy, after you bought 1",
+        "missed: only the copies someone else took, after ours")
+    -- buying the only copy: the deal goes, nothing is missed
+    searchResults[MG] = { item = { { 200000, 1, 904 } } }
+    Dl.clear()
+    Dl.check(MG, true)
+    tick(10)
+    press()
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 904)
+    searchResults[MG] = { item = {} }
+    tick(30)
+    check(not Dl.get(MG) and Dl.missedCount == m0 + 1, "buying the only copy: the deal goes, nothing missed")
+    Dl.clear()
+    ns.realm.items[MG] = nil
+end
+
 -- Per cycle: requests by purpose, time idle and waiting, and how often each kind of round starts.
 do
     local B = ns.Browse

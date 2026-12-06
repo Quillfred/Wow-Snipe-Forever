@@ -60,28 +60,49 @@ local function listingsGone(old, res)
             listed[r.auctionID] = true
         end
     end
-    local gone = false
+    local gone = {}
     for _, a in ipairs(old.auctions or {}) do
         if listed[a.auctionID] then
             return false -- still there: no longer a deal for another reason
         end
         if not ownAuctions[a.auctionID] then
-            gone = true
+            gone[#gone + 1] = a
         end
     end
-    return gone
+    return #gone > 0, gone
 end
 
-local function noteMissed(old)
+-- gone (gear): the deal's auctions someone else took; its profit is theirs, not the deal's first.
+-- ", 2 copies" / ", 1 copy, after you bought 1" for a missed note.
+function L.copiesText(m)
+    local t = ""
+    if m.copies and (m.copies > 1 or m.bought) then
+        t = (", %d %s"):format(m.copies, m.copies == 1 and "copy" or "copies")
+    end
+    if m.bought then
+        t = t .. (", after you bought %d"):format(m.bought)
+    end
+    return t
+end
+
+local function noteMissed(old, gone)
     local now = time()
-    local m = { id = old.id, name = old.name or ("item " .. old.id), profit = old.profit, reason = old.reason,
-        firstAt = old.firstAt or now, seenAt = old.seenAt or now, goneAt = now }
+    local profit = old.profit
+    if gone then
+        profit = 0
+        for _, a in ipairs(gone) do
+            profit = profit + (a.worth or 0) - a.u
+        end
+    end
+    local m = { id = old.id, name = old.name or ("item " .. old.id), profit = profit, reason = old.reason,
+        firstAt = old.firstAt or now, seenAt = old.seenAt or now, goneAt = now,
+        copies = gone and #gone or nil, bought = old.bought }
     table.insert(L.missed, 1, m)
     L.missed[L.MISSED_KEEP + 1] = nil
     L.missedCount = L.missedCount + 1
-    ns.print(("|cffff8040missed:|r %s (+%s %s): listed %s, still there %s, gone by %s"):format(m.name,
-        ns.money(m.profit or 0), m.reason or "?", date("%H:%M:%S", m.firstAt), date("%H:%M:%S", m.seenAt),
-        date("%H:%M:%S", m.goneAt)))
+    ns.print(("|cffff8040missed:|r %s (+%s %s%s): listed %s, still there %s, gone by %s"):format(m.name,
+        ns.money(m.profit or 0), m.reason or "?", L.copiesText(m), date("%H:%M:%S", m.firstAt),
+        date("%H:%M:%S", m.seenAt), date("%H:%M:%S", m.goneAt)))
 end
 
 -- A full-scan candidate checked lately that showed no deal at that cheapest price is not
@@ -589,6 +610,7 @@ function L.check(id, front, test, done)
                 deal.keys = #list > 0 and list or nil
             end
             deal.firstAt, deal.seenAt = old and old.firstAt or time(), time()
+            deal.bought = old and old.bought
             if old then
                 for i, x in ipairs(L.list) do
                     if x == old then
@@ -611,8 +633,9 @@ function L.check(id, front, test, done)
             end
         elseif old then
             remove(id) -- the search answered and it is no longer a deal
-            if listingsGone(old, res) then
-                noteMissed(old)
+            local gone, list = listingsGone(old, res)
+            if gone then
+                noteMissed(old, list)
             end
         end
         if not deal then
@@ -724,14 +747,30 @@ end
 
 -- After a gear purchase: the deal is searched again before the next press (the bucket's
 -- auction id may have changed), which the background refresh does at once.
-function L.boughtAuction(id)
+-- A gear auction we bought: it leaves the deal at once. The next copy (if any) shows and is
+-- bought by the next press; with none left the deal goes and the item is checked again (more may
+-- be listed than the deal held).
+function L.boughtAuction(id, auctionID)
     copiesBought[id] = (copiesBought[id] or 0) + 1
     local d = byId[id]
     if d then
-        if d.test then
+        for i, a in ipairs(d.auctions or {}) do
+            if a.auctionID == auctionID then
+                table.remove(d.auctions, i)
+                break
+            end
+        end
+        d.bought = (d.bought or 0) + 1
+        local a = d.auctions and d.auctions[1]
+        if d.test or not a then
             remove(id)
+            if not d.test then
+                L.candidate(id)
+            end
         else
-            d.checkedAt = -1e9
+            d.unit, d.worth, d.profit, d.reason = a.u, a.worth, a.worth - a.u, a.reason
+            d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
+            sortList()
         end
     end
     ns.UI.refresh()

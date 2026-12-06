@@ -225,7 +225,8 @@ end
 
 function B.onItemBought(auctionID)
     if pending and pending.kind == "item" and (auctionID == nil or auctionID == pending.auctionID) then
-        ns.Deals.boughtAuction(bought().id)
+        local p = bought()
+        ns.Deals.boughtAuction(p.id, p.auctionID)
     end
 end
 

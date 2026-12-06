@@ -452,8 +452,8 @@ local function status(out)
     out(("missed deals: %d this session (in the list, then gone when re-checked: bought by someone, cancelled or expired)")
         :format(D_.missedCount))
     for _, m in ipairs(D_.missed) do
-        out(("  %s +%s %s: listed %s, still there %s, gone by %s (up %s to %s)"):format(m.name, ns.money(m.profit or 0),
-            m.reason or "?", date("%H:%M:%S", m.firstAt), date("%H:%M:%S", m.seenAt), date("%H:%M:%S", m.goneAt),
+        out(("  %s +%s %s%s: listed %s, still there %s, gone by %s (up %s to %s)"):format(m.name, ns.money(m.profit or 0),
+            m.reason or "?", D_.copiesText(m), date("%H:%M:%S", m.firstAt), date("%H:%M:%S", m.seenAt), date("%H:%M:%S", m.goneAt),
             ns.ago(m.seenAt - m.firstAt), ns.ago(m.goneAt - m.firstAt)))
     end
     local pb = {}

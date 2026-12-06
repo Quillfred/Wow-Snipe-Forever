@@ -195,8 +195,8 @@ function U.refresh()
     -- The last missed deal, on the bottom row while the list leaves it free.
     local m = ns.Deals.missed[1]
     if m and #list < ROWS then
-        rows[ROWS]:SetText(("|cffff8040missed %d|r, last: %s +%s, gone by %s (up %s+)"):format(
-            ns.Deals.missedCount, m.name, ns.money(m.profit or 0), date("%H:%M:%S", m.goneAt),
+        rows[ROWS]:SetText(("|cffff8040missed %d|r, last: %s +%s%s, gone by %s (up %s+)"):format(
+            ns.Deals.missedCount, m.name, ns.money(m.profit or 0), ns.Deals.copiesText(m), date("%H:%M:%S", m.goneAt),
             ns.ago(m.seenAt - m.firstAt)))
     end
     statusText:SetText(lastStatus)

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.35.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.36.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -123,6 +123,11 @@ expired.
 The round cycle survives a reload (0.2.35): its position is saved as each round ends, so after a
 /reload or relog the cycle goes on where it was (after the two start-up rounds) instead of starting
 again at round 1. A round cut off by the reload runs again.
+
+Several copies (0.2.36): a gear deal holds up to maxCopies auctions; the window shows the next one,
+which a press buys. A bought copy leaves the deal at once, so the next copy shows (or the deal goes
+and the item is checked again). A missed note counts only the copies someone else took, with their
+profit, and says when it came after your purchase ("1 copy, after you bought 1").
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
