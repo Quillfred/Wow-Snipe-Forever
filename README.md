@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.67.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.68.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -263,6 +263,7 @@ and how long the last purchase took to be answered.
 | testCap | 50000 | the buy test never spends more (5g) |
 | sound | 1 | 0 turns the alert sound off |
 | minSales / sellDays | 1 / 3 | market deals only for items selling this many a day; buy at most what sells in this many days |
+| resaleNeedsSales | 1 | a resale deal needs 5 units of its own version seen sold in 14 days (0.2.68); 0: listings and sale speed alone, as before |
 | disenchant / dePct | 1 / 0.85 | value gear by disenchanting (needs SkillRoute); buy at most at this share of that value |
 | deSellDays | 2 | buy for disenchanting at most what the main material's AH sales take in this many days, less what recent disenchant buys will yield (no cap while the material's sale speed is unknown); a disenchant deal shows "room/full" |
 | onePress | 1 | a commodity is confirmed as soon as its quote arrives, if it passes the same checks; 0: press again to confirm |
@@ -470,8 +471,8 @@ checks guard this:
 
 - **Sold price.** Between two full scans at most 2 h apart, the units gone from each cheap price
   level show what buyers actually paid. Each item keeps a 14-day median of those prices, with recent
-  days weighing more. Once 5 or more units have been seen sold, and if that price is under 85% of
-  the listed value, a resale is valued at the sold price.
+  days weighing more. Once 5 or more units have been seen sold, a resale is valued at the lower of
+  that price and the listed value (from 0.2.68; before, only when under 85% of the listed value).
   - Example: an item listed at 5g whose units go at 2g is worth 2g, so a 2g listing is no deal.
   - The count errs low: a new listing at the same price hides a sale. It never errs on the price.
 - **Sitting listing.** A cheapest listing seen unsold for 3x the item's time between sales (4 h
@@ -614,6 +615,43 @@ done, Post next shows again. With the ledger window closed nothing shows, and th
 (bought gear)" key binding still disenchants. During combat the button can't show, hide or move,
 so a ledger window closed in combat leaves it in place until combat ends. Its old saved spot is
 dropped from saved data.
+
+### Resale needs its own sales; stale listings hold a version (0.2.68)
+
+Resale deals that sat on the list for dozens of rounds had a market value from their listings
+alone. The rules now ask for evidence of sales.
+
+- **Sales gate.** A resale deal needs 5 or more units of its own version (its suffix) seen sold in
+  14 days. Without them there's no resale deal; disenchant and vendor values apply as before.
+  `/snipe set resaleNeedsSales 0` turns the gate off to compare. Misses list class: "too few of
+  its own sales seen". `/snipe gate` counts this realm's versions with a resale value from their
+  listings, how many of them pass the gate, and how many are held (next point).
+- **Valued at what it sells for.** With 5 or more units seen sold, a resale is worth the lower of
+  the sold price and the listed value.
+- **A sitting listing holds its version.** When a version's cheapest listing has sat unsold for
+  its sitting time (3x its time between sales, 4-12 h, as in 0.2.66), that version gets no resale
+  deals until a unit is seen selling under that price, or 14 days pass. A newer, cheaper listing
+  of it is no deal meanwhile. Misses list class: "held: its listing sat unsold"; `/snipe price`
+  says which price. A sale only lifts the hold when nothing in that scan pair was listed again
+  by its seller (the cheap unit might have been the relisted one).
+- **Units that weren't sold.**
+  - Time left: the full scan now reads each auction's time left (when the client offers it).
+    Units gone that had Short time left (under 30 minutes) at the last look likely expired, so
+    they don't count as sold.
+  - Reposts a scan later: a seller who cancelled and reposted within one scan already netted out.
+    Now a pair's sales are held until the next look; units their seller has listed again by then
+    are not counted. A seller restocking counts as a relist too, so this errs toward fewer sales.
+    Sales are counted one scan later than before (about 15 minutes).
+  - A cancel without a relist still looks like a sale; nothing in the scan tells them apart.
+  - `/snipe status` shows, for gear versions in the last full scan: units counted as sold,
+    units not counted (Short time left, listed again), and how many versions' counts changed.
+- **Seen column.** Each resale row shows its evidence: units of its version seen sold, how long
+  its listing has been seen unbought, and the sales expected in that time ("9 sold · 3h, ~2
+  due"), amber once one was due. The tooltip says the same in words. Both windows are 720 wide
+  to fit it.
+- **Post next** prices a post by its listings' value when nothing is listed, even while buying
+  holds apply (an expired post, a held version, too few sales). Before, an item whose own post
+  had expired couldn't be priced when nothing else was listed.
 
 ## Not yet
 

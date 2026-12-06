@@ -241,8 +241,8 @@ function S.price(n, res)
         price, c.lowest, c.own = silverDown(r.u - 1), r.u, false
     else
         local v = V.of(n.id, ns.Data.today(), n.key ~= n.id and n.key or nil)
-        if v.market then
-            price, c.lowest = silverDown(v.market), nil
+        if v.relist then -- its value as a post, whatever holds keep it from being bought (Value.of)
+            price, c.lowest = silverDown(v.relist), nil
         else
             why = "nothing listed and no market value"
         end

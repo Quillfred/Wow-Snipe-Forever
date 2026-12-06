@@ -8,7 +8,7 @@ local W = {}
 ns.LedgerWindow = W
 
 W.ROWS, W.ROW_H = 10, 18
-W.WIDTH = 600
+W.WIDTH = 720
 W.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on Post next or Cancel next
 local COLS = {
     { key = "name", title = "Item", x = 24, w = 150, j = "LEFT" },

@@ -18,6 +18,7 @@ D.SETTINGS = {
     maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
     postDuration = { 2, 1, 3 }, -- Post next: 1 = 12 h, 2 = 24 h, 3 = 48 h
     sittingHours = { 12, 1, 72 }, -- a cheapest listing seen unsold this long is no resale deal
+    resaleNeedsSales = { 1, 0, 1 }, -- 1: a resale needs P.SOLD_MIN units of its own version seen sold (14 days)
     cancelMinProfit = { 2000, 0, P.MAX_PRICE }, -- Cancel next: a repost must still make this after both deposits (20s)
     minDays = { 3, 1, 14 }, -- days of data before market deals are offered
     staleDays = { 2, 0, 13 }, -- newest data must be at most this many days old
@@ -199,6 +200,13 @@ function D.load(raw, day)
                         and f.n > 0 and P.finite(f.at)) then
                         sn.flip = nil
                     end
+                    -- 0.2.68: Short time left per entry, and a pair's sales held for the relist check
+                    if not D.validShort(sn.short, sn.levels) then
+                        sn.short = nil
+                    end
+                    if not D.validPend(sn.pend) then
+                        sn.pend = nil
+                    end
                 end
             end
             -- 0.2.56: when each gear auction a deal check saw was first seen (auctionID -> time)
@@ -208,6 +216,16 @@ function D.load(raw, day)
             for aid, at in pairs(r.seenAuctions) do
                 if not P.finite(aid) or not P.finite(at) or time() - at > ns.Deals.SEEN_KEEP then
                     r.seenAuctions[aid] = nil
+                end
+            end
+            -- 0.2.68: versions held from resale after a listing sat: key -> { u = its price, at }
+            if type(r.sitHold) ~= "table" then
+                r.sitHold = {}
+            end
+            for k, h in pairs(r.sitHold) do
+                if not P.validKey(k) or type(h) ~= "table" or not P.finite(h.u) or not P.finite(h.at)
+                    or time() - h.at > P.HOLD_SECS then
+                    r.sitHold[k] = nil
                 end
             end
             -- purchases for disenchanting, per material: { { time, units it will yield }, ... }
@@ -265,7 +283,7 @@ end
 function D.realm(db, key)
     local r = db.realms[key]
     if not r then
-        r = { items = {}, snap = {}, deBuys = {}, watch = {}, seenAuctions = {}, ledger = ns.Ledger.clean(nil, time()) }
+        r = { items = {}, snap = {}, deBuys = {}, watch = {}, seenAuctions = {}, sitHold = {}, ledger = ns.Ledger.clean(nil, time()) }
         db.realms[key] = r
     end
     return r
@@ -323,6 +341,39 @@ function D.record(realm, id, price, share, day)
         e.p[i], e.s[i] = price, share
     end
     cache[id] = nil
+end
+
+-- A snapshot's Short units per entry: { [entry's first index] = units }, within the entry's units.
+function D.validShort(short, levels)
+    if short == nil then
+        return true
+    end
+    if type(short) ~= "table" or type(levels) ~= "table" then
+        return false
+    end
+    for i, n in pairs(short) do
+        if not (P.finite(i) and i % 3 == 1 and P.finite(n) and n > 0 and P.finite(levels[i + 1]) and n <= levels[i + 1]) then
+            return false
+        end
+    end
+    return true
+end
+
+-- A held pair's sales: { sold, gp, low, by = { [seller] = { units, total } } }.
+function D.validPend(p)
+    if p == nil then
+        return true
+    end
+    if not (type(p) == "table" and P.finite(p.sold) and p.sold > 0 and P.finite(p.gp) and type(p.by) == "table"
+        and (p.low == nil or P.finite(p.low))) then
+        return false
+    end
+    for name, b in pairs(p.by) do
+        if type(name) ~= "string" or type(b) ~= "table" or not P.finite(b[1]) or not P.finite(b[2]) then
+            return false
+        end
+    end
+    return true
 end
 
 -- Units sold between two scans `secs` apart (and units flipped, apart), on the day of the second.

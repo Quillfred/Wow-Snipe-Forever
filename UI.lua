@@ -6,7 +6,7 @@ ns.UI = U
 
 local ROWS = 8
 local ROW_H = 22
-local WIDTH = 600 -- the window; rows are WIDTH - 24 wide
+local WIDTH = 720 -- the window (as wide as the ledger window under it); rows are WIDTH - 24 wide
 -- Deal columns: x offset in the row, width, justify (the icon sits at 2).
 local COLS = {
     { key = "name", title = "Item", x = 24, w = 206, j = "LEFT" },
@@ -15,6 +15,7 @@ local COLS = {
     { key = "market", title = "Market", x = 358, w = 66, j = "RIGHT" },
     { key = "profit", title = "Profit", x = 428, w = 62, j = "RIGHT" },
     { key = "speed", title = "Sells", x = 494, w = 34, j = "RIGHT" },
+    { key = "seen", title = "Seen", x = 536, w = 110, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
 }
 local frame, statusText, scanText, rows, startBtn, minSlider, minLabel, missedText, headName
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
@@ -263,7 +264,36 @@ end
 local TYPES = { market = "|cff66bbffResale|r", disenchant = "|cffc080ffDisench.|r", vendor = "|cffd8d8a0Vendor|r",
     test = "|cff888888Test|r" }
 
--- One deal's cells: { name, type, price, market, profit, speed }, and whether it is stale.
+-- A short time: "45m", "3h".
+local function span(h)
+    return h < 1 and ("%dm"):format(math.floor(h * 60)) or ("%.0fh"):format(h)
+end
+
+-- How long a resale's listing has gone unbought, and the sales its version should have made
+-- meanwhile (at the speed its sitting time goes by): hours, expected sales; nil when not known.
+function U.listedFor(d)
+    if not d.listedSince then
+        return nil
+    end
+    local h = (time() - d.listedSince) / 3600
+    return h, (d.rateFast or d.rate7 or d.rate or 0) * h / 24
+end
+
+-- A resale's evidence for its row: "9 sold · 3h, ~2 due" (units of its own version seen sold in
+-- 14 days; how long its listing has sat; sales expected in that time). Amber once one was due.
+function U.seen(d)
+    if d.reason ~= "market" then
+        return ""
+    end
+    local t = ("%d sold"):format(d.soldN or 0)
+    local h, due = U.listedFor(d)
+    if h then
+        t = t .. (" \194\183 %s, ~%.0f due"):format(span(h), due)
+    end
+    return (h and due >= 1 and "|cffffd100" or "|cffaaaaaa") .. t .. "|r"
+end
+
+-- One deal's cells: { name, type, price, market, profit, speed, seen }, and whether it is stale.
 function U.cells(d)
     local qty = d.kind == "commodity" and ("%d\195\151 "):format(d.qty) or ""
     local copies = d.auctions and #d.auctions or 0
@@ -280,6 +310,7 @@ function U.cells(d)
         market = d.market and ns.money(d.market) or "|cff666666-|r",
         profit = "|cff40ff40+" .. ns.money(d.profit) .. "|r",
         speed = "|cffaaaaaa" .. speed .. "|r",
+        seen = U.seen(d),
     }, ns.Deals.age(d) > ns.db.settings.recheckAge
 end
 
@@ -338,7 +369,10 @@ function U.evidence(d)
             d.soldLower and ": valued at that, under the listings" or "")
     end
     if d.listedSince then
-        parts[#parts + 1] = ("its cheapest listing seen for %s"):format(ns.ago(time() - d.listedSince))
+        local _, due = U.listedFor(d)
+        parts[#parts + 1] = ("its cheapest listing seen for %s%s"):format(ns.ago(time() - d.listedSince),
+            d.reason == "market" and (", ~%.1f sales expected in that time (%d make it sitting)"):format(due, ns.Pricing.SIT_GAPS)
+                or "")
     end
     if d.cluster then
         parts[#parts + 1] = ("%d other versions listed at %s-%s: valued at its own sales"):format(d.cluster.n,

@@ -341,6 +341,17 @@ local function sitting(since, s, v)
 end
 L.sitting = sitting
 
+-- A version whose cheapest listing sat unsold is held from resale (Value.of) until a unit is seen
+-- selling under that price (Scan.settle) or P.HOLD_SECS pass: buyers weren't taking it there.
+-- Only versions with a resale value to hold (v.relist).
+function L.hold(key, u)
+    local h = ns.realm.sitHold
+    local cur = h[key]
+    if not cur or u < cur.u or time() - cur.at > P.HOLD_SECS then
+        h[key] = { u = u, at = time() }
+    end
+end
+
 -- What a vendor pays for one listing: its own link's sell price. On Forever a link's bonus IDs
 -- (random suffix, item level) can make it another price than the base item's, so the base
 -- price is used only for a row without a link; a link whose item isn't loaded yet is worth 0
@@ -403,15 +414,18 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             end
         end
         local since = first and val.sitU == first.u and val.sitSince or nil
-        if reason == "market" and sitting(since, s, val) then
-            return nil, ("cheapest listed %.0f h unsold"):format((time() - since) / 3600)
+        if val.relist and sitting(since, s, val) then
+            L.hold(id, first.u)
+            if reason == "market" then
+                return nil, ("cheapest listed %.0f h unsold"):format((time() - since) / 3600)
+            end
         end
         local profit = P.profit(worth, qty, total)
         if profit < ns.Value.minProfit(reason, s, id) then
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
-            profit = profit, reason = reason, market = v.market, rate = val.rate, rate7 = val.rate7,
+            profit = profit, reason = reason, market = v.market, rate = val.rate, rate7 = val.rate7, rateFast = val.rateFast,
             deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full,
             soldPrice = val.soldPrice, soldN = val.soldN, soldLower = val.soldLower, listedSince = since,
             flips = val.flips, flip = val.flip }
@@ -442,6 +456,23 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         valOfRow[r], keyOf[r] = v, key
     end
     local auctions, valued, sat, shared
+    -- each version's cheapest listing (not ours): unsold for hours, the version is held (L.hold)
+    local firstOf = {}
+    for _, r in ipairs(rows) do
+        if not r.own and not firstOf[keyOf[r]] then
+            firstOf[keyOf[r]] = r
+        end
+    end
+    for key, r in pairs(firstOf) do
+        local v = valOfRow[r]
+        local since = v.relist and L.listedSince(r.auctionID)
+        if since and sitting(since, s, v) then
+            L.hold(key, r.u)
+            if v.market then
+                sat = sat or since
+            end
+        end
+    end
     local clusterOf = {} -- row -> { n, lo, hi } or false (worked out once per check)
     for _ = 1, 8 do
         auctions, valued = {}, false
@@ -489,7 +520,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                     resold[key] = true -- one resale copy per version
                 end
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
-                    market = v.market, rate = v.rate, rate7 = v.rate7, deMat = reason == "disenchant" and v.deMat or nil,
+                    market = v.market, rate = v.rate, rate7 = v.rate7, rateFast = v.rateFast, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
                     link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since,
                     cluster = reason == "market" and cl or nil, flips = v.flips, flip = v.flip }
@@ -552,7 +583,7 @@ end
 function L.setTotals(d)
     local a = d.auctions[1]
     d.unit, d.worth, d.reason = a.u, a.worth, a.reason
-    d.market, d.rate, d.rate7, d.room, d.full = a.market, a.rate, a.rate7, a.room, a.full
+    d.market, d.rate, d.rate7, d.rateFast, d.room, d.full = a.market, a.rate, a.rate7, a.rateFast, a.room, a.full
     L.nameOf(d)
     d.soldPrice, d.soldN, d.soldLower, d.listedSince = a.soldPrice, a.soldN, a.soldLower, a.since
     d.cluster, d.flips, d.flip = a.cluster, a.flips, a.flip
@@ -680,6 +711,10 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         cls = "priced like its other versions"
     elseif v.postExpired then
         cls = "your post expired unsold"
+    elseif v.why == "held" then
+        cls = "held: its listing sat unsold"
+    elseif v.why == "sales" then
+        cls = "too few of its own sales seen"
     elseif v.flipped then
         cls = "mostly bought by resellers"
     elseif v.rate and v.rate7 and v.rate < s.minSales and v.rate7 >= s.minSales then

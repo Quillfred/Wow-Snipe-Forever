@@ -19,7 +19,7 @@ P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries
 P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
 P.FLIP_MIN = 2 -- units seen flipped (7 days) before "mostly flips" can hold a resale back
 P.SOLD_MIN = 5 -- units seen sold (14 days) before their price is trusted
-P.SOLD_GAP = 0.85 -- a resale is valued at the sold price when that is under 85% of the listed value
+P.HOLD_SECS = 14 * 86400 -- a version held after a listing sat (Deals) is let go after this, as its sales age out
 P.SNAP_ROWS = 6 -- price levels kept per item for the next scan's sold prices (saved: kept small)
 
 local floor, ceil, abs, sqrt = math.floor, math.ceil, math.abs, math.sqrt
@@ -407,12 +407,16 @@ end
 -- price. At the next scan a seller's cheap units count as sold only as far as their total fell:
 -- a cancel and repost (any price) by the same seller nets out, so a reposting seller no longer
 -- looks like sales. Buyers take the cheapest, so the units gone are priced cheapest first.
--- (A cancel without a repost, or an expiry, still looks like a sale: hence SNAP_MAX.)
+-- Not sales either (0.2.68): units whose time left was Short at the last look (they likely
+-- expired), and units their seller lists again by the next look (a repost a scan later: the
+-- scan holds a pair's sales one look for that, P.relisted). A cancel without a repost still
+-- looks like a sale: hence SNAP_MAX.
 
 -- A scan's cheap listings for the next scan: levels { u1, c1, s1, ... } (flat, at most SNAP_ROWS
 -- entries: saved), sellers { name, ... } (s indexes it; "" when unknown), totals { units, ... }.
+-- A row's `s` is its units with Short time left: short { [entry's first index] = units } (nil: none).
 function P.snapLevels(rows, level)
-    local levels, sellers, idx = {}, {}, {}
+    local levels, sellers, idx, short = {}, {}, {}, nil
     for i = 1, #rows do
         local r = rows[i]
         local n = #levels
@@ -423,6 +427,10 @@ function P.snapLevels(rows, level)
         local si = idx[o]
         if n > 0 and levels[n - 2] == r.u and levels[n] == si then
             levels[n - 1] = levels[n - 1] + r.c
+            if r.s then
+                short = short or {}
+                short[n - 2] = (short[n - 2] or 0) + r.s
+            end
         elseif n < 3 * P.SNAP_ROWS then
             if not si then
                 sellers[#sellers + 1] = o
@@ -430,6 +438,10 @@ function P.snapLevels(rows, level)
                 idx[o] = si
             end
             levels[n + 1], levels[n + 2], levels[n + 3] = r.u, r.c, si
+            if r.s then
+                short = short or {}
+                short[n + 1] = r.s
+            end
         else
             break
         end
@@ -450,12 +462,14 @@ function P.snapLevels(rows, level)
         end
     end
     -- every seller of it now, for the next look's flips: "\1name\1name\1" (nil: none known)
-    return levels, sellers, totals, #all > 0 and ("\1" .. table.concat(all, "\1") .. "\1") or nil
+    return levels, sellers, totals, #all > 0 and ("\1" .. table.concat(all, "\1") .. "\1") or nil, short
 end
 
 -- Units sold since the snapshot (snapLevels' fields on snap), and their median price (by units)
--- and count when any sold, then units flipped, the lowest relist price and the cheapest unit gone. nil when the snapshot
--- has no seller data (an older save).
+-- and count when any sold, then units flipped, the lowest relist price and the cheapest unit gone,
+-- units gone that had Short time left (likely expired: not sold), the named sellers whose units
+-- went { [name] = { units, their total now } } (for P.relisted), and the cheapest unit sold.
+-- nil when the snapshot has no seller data (an older save).
 function P.salesBetween(snap, rows, before)
     local lv, sellers, totals = snap.levels, snap.sellers, snap.totals
     if type(lv) ~= "table" or type(sellers) ~= "table" or type(totals) ~= "table" then
@@ -482,7 +496,7 @@ function P.salesBetween(snap, rows, before)
     for s = 1, #sellers do
         fell[s] = math.max(0, (totals[s] or 0) - (total[s] or 0))
     end
-    local gone, n = {}, 0
+    local gone, n, short, expired, bySeller = {}, 0, snap.short, 0, {}
     for i = 1, #lv - 2, 3 do -- cheapest first
         local u, c, s = lv[i], lv[i + 1], lv[i + 2]
         local t = at[s]
@@ -493,12 +507,28 @@ function P.salesBetween(snap, rows, before)
         local g = math.min(c - still, fell[s] or 0)
         if g > 0 then
             fell[s] = fell[s] - g
+            local x = short and short[i]
+            if x then -- the ones gone are taken to be those about to expire
+                x = math.min(g, x)
+                expired, g = expired + x, g - x
+            end
+        end
+        if g > 0 then
             gone[#gone + 1] = { u, g }
             n = n + g
+            bySeller[s] = (bySeller[s] or 0) + g
         end
     end
     if n == 0 then
-        return 0, nil, nil, 0
+        return 0, nil, nil, 0, nil, nil, expired
+    end
+    local by
+    for s, g in pairs(bySeller) do
+        local name = sellers[s]
+        if name ~= "" then
+            by = by or {}
+            by[name] = { g, total[s] or 0 }
+        end
     end
     -- Flips: another reseller bought the cheap units and listed them again higher. Units listed
     -- now, above the cheapest unit gone, by sellers who had none of it at the last look (`before`:
@@ -531,15 +561,39 @@ function P.salesBetween(snap, rows, before)
     end
     local sold = n - flips
     if sold == 0 then
-        return 0, nil, nil, flips, flipTo, gone[1][1]
+        return 0, nil, nil, flips, flipTo, gone[1][1], expired
     end
-    local half, acc = sold / 2, 0
+    local half, acc, low = sold / 2, 0, nil
     for _, g in ipairs(gone) do
+        if g[2] > 0 then
+            low = low or g[1]
+        end
         acc = acc + g[2]
         if acc >= half then
-            return sold, g[1], sold, flips, flipTo, gone[1][1]
+            return sold, g[1], sold, flips, flipTo, gone[1][1], expired, by, low
         end
     end
+end
+
+-- Units of a held pair's sales (salesBetween's `by`) that their sellers listed again by this look:
+-- a seller's total rose since, up to the units that went. A seller restocking counts too, so this
+-- errs toward fewer sales.
+function P.relisted(by, rows)
+    if not by then
+        return 0
+    end
+    local now = {}
+    for i = 1, #rows do
+        local o = rows[i].o
+        if o and by[o] then
+            now[o] = (now[o] or 0) + rows[i].c
+        end
+    end
+    local n = 0
+    for name, b in pairs(by) do
+        n = n + math.min(b[1], math.max(0, (now[name] or 0) - b[2]))
+    end
+    return n
 end
 
 

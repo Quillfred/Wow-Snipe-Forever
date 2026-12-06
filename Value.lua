@@ -415,15 +415,35 @@ function V.of(id, day, pk)
     -- MIN_OUTCOMES results say how well it sells (sellThrough)
     local o = ns.Ledger.outcomes(pk or id)
     local postExpired = o and o.expired > 0 and o.sold == 0 and o.sold + o.expired < ns.Ledger.MIN_OUTCOMES or nil
-    local market, soldLower
+    local market, soldLower, why, relist
     -- bought and relisted by other resellers more than end buyers bought it: the sales were mostly
     -- resellers' (flips), so its sale speed and price are not what a relist would meet
     local flipped = m and (m.flips or 0) >= P.FLIP_MIN and m.flips > (m.sold or 0)
-    if not flipped and not postExpired and P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
-        market = m.value
-        -- listed for more than it sells for: a resale is worth what the units seen sold went for
-        if m.soldPrice and m.soldN >= P.SOLD_MIN and m.soldPrice < m.value * P.SOLD_GAP then
-            market, soldLower = m.soldPrice, true
+    local soldN = m and m.soldN or 0
+    local held = ns.realm.sitHold and ns.realm.sitHold[pk or id]
+    if held and time() - held.at > P.HOLD_SECS then
+        held = nil
+    end
+    why = P.marketProblem(m, day, s)
+    if not why then
+        -- what it is worth: the listings' value, or what units were seen selling for when lower
+        relist = m.value
+        if m.soldPrice and soldN >= P.SOLD_MIN and m.soldPrice < relist then
+            relist, soldLower = m.soldPrice, true
+        end
+        -- why there is no resale value (a code; V.whyText words it)
+        if postExpired then
+            why = "expired"
+        elseif flipped then
+            why = "flipped"
+        elseif not (rate and rate >= s.minSales) then
+            why = "slow"
+        elseif s.resaleNeedsSales == 1 and soldN < P.SOLD_MIN then
+            why = "sales"
+        elseif held then
+            why = "held"
+        else
+            market = relist
         end
     end
     -- the cheapest price level of the last full scan, and since when it has sat unbought
@@ -434,11 +454,34 @@ function V.of(id, day, pk)
         deMat, dePer = V.deMain(id)
     end
     local poor = ns.isPoor(id)
-    return { market = market, m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired,
+    -- market: what a resale is worth (nil: no resale deals, `why`); relist: what a post of it is
+    -- worth when nothing is listed (Post next; the buying holds don't apply to selling what you have)
+    return { market = market, why = why, relist = relist, held = why == "held" and held or nil,
+        m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired,
         sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
-        deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = m and m.soldN or 0,
+        deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
         flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }
+end
+
+-- Why a valuation has no resale value, in words (nil when it has one). v.why holds a code, or
+-- P.marketProblem's own words.
+function V.whyText(v)
+    local w = v.why
+    local s = ns.db.settings
+    if w == "expired" then
+        return ("your post expired unsold: none until one sells or %d results"):format(ns.Ledger.MIN_OUTCOMES)
+    elseif w == "flipped" then
+        return "mostly bought by resellers"
+    elseif w == "slow" then
+        return v.rate and ("sells under " .. s.minSales .. "/day") or "sale speed unknown"
+    elseif w == "sales" then
+        return ("%d of its own units seen sold in 14 days, under the %d a resale needs"):format(v.soldN, P.SOLD_MIN)
+    elseif w == "held" then
+        return ("its listing at %s sat unsold (%s ago): none until one sells under that"):format(ns.money(v.held.u),
+            ns.ago(time() - v.held.at))
+    end
+    return w
 end
 
 -- The buy limit for an item from its valuation: limit, reason, worth.

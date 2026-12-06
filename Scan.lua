@@ -156,8 +156,107 @@ local function waitStep()
         job.bonusOf = {} -- version key -> { bonus IDs -> rows }: does one suffix name hide several bonus IDs?
         job.retry, job.unread, job.asked, job.hasVersions, job.pass, job.ri = {}, {}, {}, {}, 0, 0
         job.answerSample = S.sample(n) -- browse rounds run while it is read: the list must not change under us
+        S.timeLeftSetup()
         S.state = "reading"
         ns.startupMark("answer", n .. " rows")
+    end
+end
+
+local function countKeys(t)
+    local n = 0
+    for _ in pairs(t) do
+        n = n + 1
+    end
+    return n
+end
+
+-- Record a pair's sales once its sellers were checked for relists: `relisted` units are no sale.
+-- A sale under a version's sitting hold (Deals) lifts it, when nothing of the pair was relisted.
+-- counts: this scan's gear tallies (Scan job), or nil.
+function S.settle(realm, key, p, relisted, day, counts)
+    relisted = math.min(p.sold, relisted)
+    local sold = p.sold - relisted
+    if counts then
+        counts.sold, counts.relisted = counts.sold + sold, counts.relisted + relisted
+        if relisted > 0 then
+            counts.keys[key] = true
+        end
+    end
+    if sold <= 0 then
+        return
+    end
+    D.recordSales(realm, key, sold, 0, day)
+    D.recordGone(realm, key, p.gp, sold, day)
+    local h = realm.sitHold and realm.sitHold[key]
+    if h and relisted == 0 and p.low and p.low < h.u then
+        realm.sitHold[key] = nil
+    end
+end
+
+-- Units gone with Short time left: tallied for gear versions (/snipe status).
+local function countExpired(counts, key, expired)
+    if counts and expired > 0 then
+        counts.expired = counts.expired + expired
+        counts.keys[key] = true
+    end
+end
+
+-- One version's sales at this look. The last pair's sales, held one look, are settled first: units
+-- their sellers listed again since were no sale (only between close looks). Then this pair's
+-- watched time is recorded now and its sales returned to hold. Returns the flip seen and the sales
+-- to hold (nil: none). counts: the gear tally, or nil.
+function S.salesLook(realm, key, snap, rows, at, day, counts, before)
+    if not snap then
+        return nil, nil
+    end
+    local pair = at > snap.at and at - snap.at <= P.SNAP_MAX
+    if snap.pend then
+        S.settle(realm, key, snap.pend, pair and P.relisted(snap.pend.by, rows) or 0, day, counts)
+        snap.pend = nil
+    end
+    if not pair then
+        return nil, nil
+    end
+    local sold, gp, _, flips, flipTo, flipFrom, expired, by, low = P.salesBetween(snap, rows, before)
+    if not sold then
+        return nil, nil
+    end
+    D.recordSales(realm, key, 0, at - snap.at, day, flips) -- watched time now; sales once settled
+    countExpired(counts, key, expired)
+    return flips > 0 and { to = flipTo, from = flipFrom, n = flips, at = at } or nil,
+        sold > 0 and { sold = sold, gp = gp, low = low, by = by } or nil
+end
+
+-- A pair's sales wait for the next look in the new snapshot when a named seller can be checked
+-- for a relist; otherwise (no snapshot, or no seller known) they count now. (A held pair without
+-- sellers would also fail the saved-data check.)
+function S.keepSales(realm, key, newSnap, pend, day, counts)
+    if not pend then
+        return
+    end
+    if newSnap and pend.by then
+        newSnap.pend = pend
+    else
+        S.settle(realm, key, pend, 0, day, counts)
+    end
+end
+
+-- A version gone from the house since the last look: its held sales count (none was listed again),
+-- and its listings then went (sold, unless Short; whole: the scan isn't partial).
+function S.goneLook(realm, key, snap, at, day, counts, whole)
+    if snap.pend then
+        S.settle(realm, key, snap.pend, 0, day, counts)
+        snap.pend = nil
+    end
+    if whole and at > snap.at and at - snap.at <= P.SNAP_MAX then
+        local sold, gp, _, _, _, _, expired, _, low = P.salesBetween(snap, {}) -- none listed now: every seller's total fell
+        if sold then
+            D.recordSales(realm, key, 0, at - snap.at, day)
+            if sold > 0 then
+                S.settle(realm, key, { sold = sold, gp = gp, low = low }, 0, day, counts)
+            end
+            countExpired(counts, key, expired)
+        end
     end
 end
 
@@ -169,7 +268,8 @@ S.RETRY_WAIT = 3 -- seconds for the game to load items whose gear rows came with
 S.RETRY_PASSES = 2
 
 -- One auction into its price key's rows.
-local function addRow(key, id, buyout, count, owner)
+-- short: the row's time left is Short (under 30 min): gone by the next look, it likely expired
+local function addRow(key, id, buyout, count, owner, short)
     local items = job.items
     local it = items[key]
     if not it then
@@ -186,7 +286,23 @@ local function addRow(key, id, buyout, count, owner)
     end
     local k = #it.u + 1
     it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
+    if short then
+        it.s = it.s or {}
+        it.s[k] = true
+    end
 end
+
+-- Time left of row i is Short (Enum.AuctionHouseTimeLeftBand.Short), when the client tells it.
+-- The function and the band are looked up once per answer read (S.timeLeftSetup), not per row.
+local tlFn, tlShort
+function S.timeLeftSetup()
+    local band = Enum and Enum.AuctionHouseTimeLeftBand
+    tlFn, tlShort = AH.GetReplicateItemTimeLeft, band and band.Short or 0
+end
+local function shortLeft(i)
+    return tlFn ~= nil and tlFn(i) == tlShort
+end
+S.shortLeft = shortLeft
 
 -- The bonus IDs a version's link carries, counted per price key (/snipe status).
 local function noteBonus(key, link)
@@ -251,7 +367,7 @@ local function readRow(i, last)
             d.samples[#d.samples + 1] = link
         end
     end
-    addRow(key, id, buyout, count, owner)
+    addRow(key, id, buyout, count, owner, shortLeft(i))
 end
 
 -- Browse rounds run while the answer is read. If the list changes under the reader (a browse
@@ -343,12 +459,12 @@ local function readStep()
             if key and key ~= id and (job.items[key] or saved[key]) then
                 job.links.byName = (job.links.byName or 0) + 1
                 noteBonus(key, link)
-                addRow(key, id, buyout, count, owner)
+                addRow(key, id, buyout, count, owner, shortLeft(i))
             else
                 job.links.dropped = job.links.dropped + 1
             end
         else
-            addRow(id, id, buyout, count, owner)
+            addRow(id, id, buyout, count, owner, shortLeft(i))
         end
     end
     local items = job.items
@@ -358,6 +474,9 @@ local function readStep()
         job.seen[key] = true
     end
     job.cands, job.evalMs, job.day = {}, 0, D.today()
+    -- gear versions this scan: units gone not counted as sold (Short time left; listed again), and
+    -- the versions whose count that changed (/snipe status)
+    job.counts = { expired = 0, relisted = 0, sold = 0, keys = {} }
     S.state = "evaluating"
     ns.startupMark("read done")
 end
@@ -365,8 +484,9 @@ end
 -- Rows of one item, cheapest first, in the shape Pricing.scanPrice takes.
 local function sortedRows(it)
     local rows = {}
+    local short = it.s
     for k = 1, #it.u do
-        rows[k] = { u = it.u[k], c = it.c[k], o = it.o[k] or nil }
+        rows[k] = { u = it.u[k], c = it.c[k], o = it.o[k] or nil, s = short and short[k] and it.c[k] or nil }
     end
     table.sort(rows, function(a, b)
         return a.u < b.u
@@ -405,17 +525,9 @@ local function evalStep()
         -- Sale speed: the cheap units of the last look that are gone now, by seller (a repost
         -- is no sale), and what they sold for (resale is valued at it when under the listings)
         local snap = realm.snap[key]
-        local flip
-        if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
-            local sold, gp, gn, flips, flipTo, flipFrom = P.salesBetween(snap, rows, S.sellers[key])
-            if sold then
-                D.recordSales(realm, key, sold, job.at - snap.at, day, flips)
-                if gp then
-                    D.recordGone(realm, key, gp, gn, day)
-                end
-            end
-            flip = flips and flips > 0 and { to = flipTo, from = flipFrom, n = flips, at = job.at } or nil
-        end
+        local counts = (key ~= id or V.isGear(id)) and job.counts or nil -- gear versions' tally
+        local flip, pend = S.salesLook(realm, key, snap, rows, job.at, day, counts, S.sellers[key])
+        local newSnap
         if price then
             local level = math.floor(price * P.CHEAP_LEVEL)
             -- the cheapest price level: since when it has sat with the same units (nobody buying)
@@ -427,13 +539,15 @@ local function evalStep()
                 cc = cc + rows[i].c
             end
             local since = snap and snap.sitU == cu and snap.sitC == cc and snap.sitSince or job.at
-            local levels, sellers, totals, all = P.snapLevels(rows, level)
+            local levels, sellers, totals, all, short = P.snapLevels(rows, level)
             -- the last flip seen (kept a day): the deal list says when a listing is another reseller's
             flip = P.keepFlip(flip, snap and snap.flip, job.at)
-            realm.snap[key] = { at = job.at, level = level, levels = levels, sellers = sellers, totals = totals,
-                sitU = cu, sitC = cc, sitSince = since, flip = flip }
+            newSnap = { at = job.at, level = level, levels = levels, sellers = sellers, totals = totals,
+                short = short, sitU = cu, sitC = cc, sitSince = since, flip = flip }
+            realm.snap[key] = newSnap
             S.sellers[key] = all -- memory only: the first look after a reload counts no flips
         end
+        S.keepSales(realm, key, newSnap, pend, day, counts)
         if V.scanMay(id, rows, limit, reason, worth, cap) then
             job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }
         end
@@ -451,15 +565,7 @@ local function evalStep()
         local whole = not peak or job.n >= peak.total * 0.8
         for id, snap in pairs(realm.snap) do
             if not job.seen[id] then
-                if whole and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
-                    local sold, gp, gn = P.salesBetween(snap, {}) -- none listed now: every seller's total fell
-                    if sold then
-                        D.recordSales(realm, id, sold, job.at - snap.at, day)
-                        if gp then
-                            D.recordGone(realm, id, gp, gn, day)
-                        end
-                    end
-                end
+                S.goneLook(realm, id, snap, job.at, day, (type(id) == "string" or V.isGear(id)) and job.counts or nil, whole)
                 realm.snap[id] = nil
                 S.sellers[id] = nil
             end
@@ -522,6 +628,8 @@ local function evalStep()
             source = job.source,
             versions = job.versions or 0, -- gear priced per random suffix
             links = job.links,
+            counts = { expired = job.counts.expired, relisted = job.counts.relisted, sold = job.counts.sold,
+                keys = countKeys(job.counts.keys), timeLeft = AH.GetReplicateItemTimeLeft ~= nil },
             suffixes = getLinkOk(),
         }
         ns.db.lastScan = S.last

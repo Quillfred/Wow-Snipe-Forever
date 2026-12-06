@@ -453,7 +453,7 @@ local function priceReport(id, arg, out)
         if m.soldPrice then
             out(("  seen selling for about %s (median of %d units gone between scans, 14 days)%s"):format(
                 ns.money(m.soldPrice), m.soldN, m.soldN < P.SOLD_MIN and (": not used until %d units"):format(P.SOLD_MIN)
-                    or m.soldPrice < m.value * P.SOLD_GAP and ": under 85% of the listings, so a resale is valued at it"
+                    or m.soldPrice < m.value and ": under the listings, so a resale is valued at it"
                     or ""))
         else
             out("  sold price: no units seen sold yet")
@@ -491,13 +491,7 @@ local function priceReport(id, arg, out)
             out(("  your sell-through: %d sold, %d expired by mail (used from %d)"):format(o and o.sold or 0,
                 o and o.expired or 0, ns.Ledger.MIN_OUTCOMES))
         end
-        local problem = P.marketProblem(m, day, s)
-        if not problem and o and o.expired > 0 and o.sold == 0 and o.expired < ns.Ledger.MIN_OUTCOMES then
-            problem = ("your post expired unsold: none until one sells or %d results"):format(ns.Ledger.MIN_OUTCOMES)
-        end
-        if not problem and not (rate and rate >= s.minSales) then
-            problem = rate and ("sells under " .. s.minSales .. "/day") or "sale speed unknown"
-        end
+        local problem = V.whyText(V.of(id, day, key ~= id and key or nil))
         if problem then
             out("  no market deals: " .. problem)
         end
@@ -511,6 +505,32 @@ local function priceReport(id, arg, out)
     else
         out("  no buy limit: nothing to value it by")
     end
+end
+
+-- How the resale rules sort this realm's versions (0.2.68): those with a resale value from their
+-- listings and speed, how many of those have SOLD_MIN units of their own seen sold (the sales gate),
+-- and how many are held after a listing sat. Takes a few ms per thousand versions.
+function ns.gateReport(out)
+    out = out or ns.print
+    local V, P = ns.Value, ns.Pricing
+    local day = ns.Data.today()
+    local valued, pass, held, t0 = 0, 0, 0, debugprofilestop()
+    for key in pairs(ns.realm.items) do
+        local id = tonumber(key) or tonumber(tostring(key):match("^(%d+):"))
+        local v = id and V.of(id, day, key ~= id and key or nil)
+        if v and (v.market or v.why == "sales" or v.why == "held") then
+            valued = valued + 1
+            if v.soldN >= P.SOLD_MIN then
+                pass = pass + 1
+            end
+            if v.why == "held" then
+                held = held + 1
+            end
+        end
+    end
+    out(("resale values: %d versions sell fast enough on their listings; %d of them have %d+ of their own units seen sold (14 days)%s; %d held after a listing sat (%.0f ms)")
+        :format(valued, pass, P.SOLD_MIN, ns.db.settings.resaleNeedsSales == 1 and ", the only ones offered" or
+            " (resaleNeedsSales 0: all offered)", held, debugprofilestop() - t0))
 end
 
 -- out(line): where each line goes (chat by default; /snipe report collects them for its window).
@@ -555,6 +575,12 @@ local function status(out)
             for _, x in ipairs(k.samples) do
                 out("    " .. x:gsub("|", "||"))
             end
+        end
+        local c = l.counts
+        if c then
+            local gone = c.sold + c.expired + c.relisted
+            out(("  gear sales counted: %d units of %d gone; not counted: %d with Short time left (likely expired)%s, %d listed again by their seller; %d versions' counts changed")
+                :format(c.sold, gone, c.expired, c.timeLeft and "" or " (this client gives no time left)", c.relisted, c.keys))
         end
     end
     local B_ = ns.Browse
@@ -820,6 +846,8 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.setRunning(false)
     elseif cmd == "status" then
         status()
+    elseif cmd == "gate" then
+        ns.gateReport()
     elseif cmd == "set" then
         local name, value = rest:match("^(%S*)%s*(%S*)$")
         settings(name ~= "" and name or nil, value)
@@ -907,6 +935,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | price <item> | filtertest | census [levels] | report | ledger [chat] | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | price <item> | gate | filtertest | census [levels] | report | ledger [chat] | set [name value] | reset yes]")
     end
 end
