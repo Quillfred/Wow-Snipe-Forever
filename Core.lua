@@ -176,6 +176,7 @@ handlers.PLAYER_LOGIN = function()
     ns.Scan.init()
     ns.Buy.init()
     ns.DE.init()
+    ns.Ledger.hookVendor()
     if not ns.marketReady() then
         ns.print("building market data: market deals start after " .. ns.db.settings.minDays
             .. " days of scans; vendor deals work from the first scan, disenchant deals once materials have "
@@ -293,6 +294,11 @@ end
 
 handlers.CHAT_MSG_SYSTEM = function(msg)
     ns.Buy.onSystemMessage(msg)
+    ns.Ledger.onSold(msg)
+end
+
+handlers.PLAYER_MONEY = function()
+    ns.Ledger.onMoney()
 end
 
 handlers.MAIL_INBOX_UPDATE = function()

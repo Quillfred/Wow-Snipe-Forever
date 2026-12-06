@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.75.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.76.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -398,7 +398,7 @@ Open your mailbox and the ledger reads the auction mails:
   second: unsold stock at cost, disenchanted items, sales of items the sniper didn't buy. Then one
   row per item: bought, sold, expired, unsold (or "DE n" once disenchanted), spent, sales net,
   profit (only on units the sniper bought) and sell-through. Click a column title to sort by it,
-  again to reverse; the mouse wheel scrolls; hover a row for its tooltip and details; click it to
+  again to reverse; the mouse wheel or the scroll bar scrolls; hover a row for its tooltip and details; click it to
   search the AH; shift-click to link it. It reads the ledger only when something changes (a buy,
   the mailbox, a disenchant): about 8 ms for 4500 records.
 - `/snipe ledger chat` prints the ledger as text (also in `/snipe report`): totals, the last 7 days (bought, spent, sold, net,
@@ -422,8 +422,7 @@ SkillRoute's disenchant values.
   changed out of combat (in combat it waits until combat ends), and picked again just before each
   press, so it never points at an item that moved.
 - A disenchant that follows the press within 10 s takes the item out of the ledger's stock, with its
-  disenchant value then. `/snipe ledger` shows "disenchanted: N items worth about X in materials, cost
-  Y: profit about Z" (an estimate: the materials' own sales aren't tracked to these items).
+  disenchant value then. Its materials' sales count on its own ledger row (0.2.76).
 - An item whose disenchant failed twice (skill too low, for instance) is skipped.
 - The window shows "disenchant next: item (value vs resale)".
 - Finding the next item takes about 0.02 ms over 80 bag slots; it runs when your bags change.
@@ -764,6 +763,33 @@ Measured outside the game (30,000 items with 10 days each):
 Cancel next now starts at the middle of the bar, so Post next's text has about 255 px (it had
 196) and Cancel next's about the same. A long text wraps onto a second line. Anything longer
 still is in the tooltip (0.2.74).
+
+### Clearer disenchanting, vendor sales, gold in the mail, a scroll bar (0.2.76)
+
+Profit now counts everything the sniper's buys earn:
+
+- **Disenchanted gear**: its row shows "DE'd 1" under Unsold, and in purple what its materials
+  sold for and their profit. A material's row shows how many came from disenchanting ("+3 DE"
+  under Bought) and, in purple, the cost they carry from the items under Spent. A material's
+  profit is counted once, on the disenchanted item's row (its tooltip says so), so the Profit
+  column adds up to the total. A material the sniper also bought keeps that part's profit on its
+  own row; a material's lost deposits stay on its row.
+- A third summary line: "Disenchanted 11 for 21g 76s: 12 materials, 9 sold for 24g 12s net,
+  profit +1g 45s; 3 unsold (6g at cost)". The old "about X" estimate is in the gear's tooltip.
+- **Vendor sales**: an item the ledger holds, right-clicked at a merchant, counts as a sale at its
+  vendor price once the money arrives (exactly that amount, within 5 s), so a sale that didn't go
+  through isn't counted. A buyback takes it back. Vendor sales don't count toward the AH
+  sell-through. The summary shows "to vendors N (gold)".
+- **Gold in the mail**: when the game says "A buyer has been found for your auction of X", that
+  post counts as sold at its price less the 5% AH cut, before the mail is read (yellow in the
+  window, "sold, gold in the mail" in the summary). Reading the mail replaces the estimate with the
+  invoice, counted once. Only posts that sell whole: gear, or a single unit (a commodity post can
+  sell in parts, so its mail counts it). Sales whose mail you've already read always counted,
+  gold collected or not.
+- Each row's tooltip says where its numbers come from. `/snipe ledger chat` adds the window's
+  Profit, vendor sales, gold in the mail and the disenchanting line.
+- **Scroll bar**: at the right of the ledger rows when there are more items than rows: arrows,
+  a knob to drag, the track to click. The mouse wheel still scrolls.
 
 ## Not yet
 

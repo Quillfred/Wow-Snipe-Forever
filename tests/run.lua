@@ -299,6 +299,10 @@ local function frameStub()
     function f:IsShown() return self.shown end
     function f:SetNormalTexture(t) self.normalTexture = t end
     function f:SetPushedTexture(t) self.pushedTexture = t end
+    function f:SetValue(v) self.value = v end
+    function f:SetMinMaxValues(a, b) self.min, self.max = a, b end
+    function f:SetEnabled(on) self.enabled = on and true or false end
+    function f:GetFrameLevel() return 1 end
     setmetatable(f, { __index = function()
         return function() return f end
     end })
@@ -322,6 +326,9 @@ _G.SlashCmdList = {}
 _G.date = os.date
 _G.GetAddOnMetadata = function(_, field) return field == "Version" and "test" or nil end
 _G.hooksecurefunc = function(t, name, fn)
+    if type(t) == "string" then -- the global form: hooksecurefunc("Name", fn)
+        t, name, fn = _G, t, name
+    end
     local orig = t[name]
     t[name] = function(...)
         local r = orig(...)
@@ -2623,7 +2630,7 @@ do
     E.onBags()
     local lines = {}
     G.report(function(l) lines[#lines + 1] = l end)
-    check(table.concat(lines, "\n"):find("disenchanted: 1 items worth about 6g 41s in materials, cost 1g 00s: profit about 5g 41s"),
+    check(table.concat(lines, "\n"):find("disenchanted: 1 items for 1g 00s (worth about 6g 41s in materials then): 6 materials, 2 sold for", 1, true),
         "ledger: disenchanted items and their profit")
     -- failing twice: skipped
     btn.scripts.PreClick(btn)
@@ -3199,9 +3206,9 @@ do
     check(c.profit:find("+20g 00s", 1, true) and c.rate == "40%" and c.left == "1" and c.name:find("[Gilded Cuirass]", 1, true),
         "item row: profit, sell-through, unsold")
     local gl = W.cells(l[4])
-    check(W.cells(l[3]).profit:find("-", 1, true) and gl.left:find("DE 1"), "other sale: no profit; disenchanted shown")
+    check(W.cells(l[3]).profit:find("-", 1, true) and gl.left:find("DE'd 1"), "other sale: no profit; disenchanted shown")
     check(W.summary(t):find("Profit |cff40ff40+22g 00s|r  (7 days |cff40ff40+20g 00s|r)", 1, true)
-        and W.summary(t):find("disenchanted 1"), "summary line")
+        and W.summary(t):find("Disenchanted 1 for 5g 00s:", 1, true), "summary line")
     W.sortBy("name")
     l = W.list()
     check(l[1].name == "Copper Ore" and l[4].name == "Plain Gloves", "a column title sorts (names A-Z)")
@@ -3211,6 +3218,7 @@ do
     -- a new buy shows at once
     G.bought(13303, 13303, "Silk Cloth", 10, 9000, "market", wall)
     check(reads == 2 and #W.list() == 5, "a buy updates the open window")
+    check(not W.bar:IsShown() and not W.barUp:IsShown(), "every item fits: no scroll bar")
     -- an item with no id (a sale of something the sniper never bought): click doesn't error
     local gi = _G.GetItemInfo
     _G.GetItemInfo = function(id) assert(id, "Usage: GetItemInfo(itemID|\"name\"|\"itemlink\")") return gi(id) end
@@ -3239,8 +3247,254 @@ do
     local t0 = os.clock()
     for _ = 1, 20 do W.changed() end
     print(("ledger window: %.1f ms to rebuild from 4500 records (Lua 5.1)"):format((os.clock() - t0) * 1000 / 20))
+    -- 0.2.76: the scroll bar
+    local bar, up, down = W.bar, W.barUp, W.barDown
+    local nItems = #W.list()
+    check(bar:IsShown() and up:IsShown() and bar.min == 0 and bar.max == nItems - W.ROWS and bar.value == 0
+        and up.enabled == false and down.enabled == true, "more items than rows: the scroll bar, at the top")
+    bar.scripts.OnValueChanged(bar, 40.4)
+    check(W.offset == 40 and bar.value == 40 and up.enabled,
+        "dragging the knob scrolls the rows")
+    down.scripts.OnClick(down)
+    check(W.offset == 41 and bar.value == 41, "the down arrow: one row")
+    up.scripts.OnClick(up)
+    up.scripts.OnClick(up)
+    check(W.offset == 39, "the up arrow: one row")
+    bar.scripts.OnMouseWheel(bar, -1)
+    check(W.offset == 42 and bar.value == 42, "the wheel on the bar scrolls, and the bar follows")
+    bar.scripts.OnValueChanged(bar, nItems + 50)
+    check(W.offset == nItems - W.ROWS and down.enabled == false, "past the end: the last rows")
+    local refresh, draws = W.refresh, 0
+    W.refresh = function() draws = draws + 1 refresh() end
+    bar.scripts.OnValueChanged(bar, W.offset)
+    bar.scripts.OnMouseWheel(bar, -1) -- at the end already
+    bar.scripts.OnValueChanged(bar, W.offset - 1)
+    W.refresh = refresh
+    check(draws == 1, "the same value, or the wheel past the end: nothing redrawn; a new one: once")
     W.show(false)
     G.items = realItems
+    ns.realm.ledger = led
+    G.rebuild()
+end
+
+-- 0.2.76: Profit counts disenchanting (on the disenchanted item's row), vendor sales, and sales
+-- whose gold is still in the mail.
+do
+    local G, W = ns.Ledger, ns.LedgerWindow
+    local led = ns.realm.ledger
+    local day = 86400
+    local function row(list, name)
+        for _, it in ipairs(list) do if it.name == name then return it end end
+    end
+    local function colSum(list)
+        local n = 0
+        for _, it in ipairs(list) do n = n + it.profit end
+        return n
+    end
+    -- two belts (10g, 6g) disenchanted into shards; some shards sold
+    ns.realm.ledger = {
+        buys = {
+            { at = wall - 3 * day, id = 14001, key = 14001, name = "Belt A", qty = 1, cost = 100000, reason = "disenchant",
+                left = 0, de = 1, deValue = 150000 },
+            { at = wall - 3 * day, id = 14002, key = 14002, name = "Belt B", qty = 1, cost = 60000, reason = "disenchant",
+                left = 0, de = 1, deValue = 90000 },
+        },
+        mats = {
+            { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 2, left = 2, cost = 100000, from = "Belt A" },
+            { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 60000, from = "Belt B" },
+        },
+        sales = {}, expired = {}, posts = {}, seen = {},
+    }
+    local L = ns.realm.ledger
+    local s, parts = G.sold(L, "Shard", 2, 130000, wall - day)
+    check(s.deN == 2 and s.deCost == 100000 and s.matched == 2 and #parts == 1 and parts[1][2] == 2,
+        "a sale of materials notes its disenchanted part")
+    local list, t = G.items(wall)
+    local a, b, sh = row(list, "Belt A"), row(list, "Belt B"), row(list, "Shard")
+    check(a.profit == 30000 and a.matSold == 2 and a.matNet == 130000 and b.profit == 0 and sh.profit == 0,
+        "the materials' profit is on the disenchanted item's row: " .. a.profit .. " / " .. sh.profit)
+    check(t.profit == 30000 and colSum(list) == t.profit, "the Profit column adds up to the total, counted once")
+    check(t.matGot == 3 and t.matSold == 2 and t.matNet == 130000 and t.matProfit == 30000 and t.matLeft == 1
+        and t.matStock == 60000, "disenchanting totals: materials, sold, net, profit, unsold at cost")
+    local c, cs = W.cells(a), W.cells(sh)
+    check(c.left:find("DE'd 1") and c.net:find("13g 00s") and c.profit:find("+3g 00s", 1, true),
+        "the disenchanted item's row: DE'd, its materials' sales and profit")
+    check(cs.bought:find("+3 DE", 1, true) and cs.spent:find("16g 00s") and cs.net:find("13g 00s"),
+        "the material's row: how many came from disenchanting, the cost they carry, their sales")
+    local sum = W.summary(t)
+    check(sum:find("Disenchanted 2 for 16g 00s:|r 3 materials, 2 sold for 13g 00s net, profit |cff40ff40+3g 00s|r; 1 unsold (6g 00s at cost)", 1, true),
+        "the disenchanting line: " .. sum)
+    local tip = table.concat(W.details(a), "\n") .. "\n" .. table.concat(W.details(sh), "\n")
+    check(tip:find("its materials: Shard x2 (2 sold)", 1, true) and tip:find("counted on this row", 1, true)
+        and tip:find("3 from disenchanting Belt A x2, Belt B x1", 1, true)
+        and tip:find("is counted on the disenchanted items' rows", 1, true), "tooltips say where the numbers come from")
+    -- two belts' shards sold at once: the moved parts add up exactly, whatever the rounding
+    L.mats[2].left, L.sales = 1, {}
+    L.mats[1].left = 2
+    G.sold(L, "Shard", 3 - 1 + 1, 100001, wall - day) -- 3 units, 1 copper over a round number
+    list, t = G.items(wall)
+    check(colSum(list) == t.profit and row(list, "Shard").profit == 0, "an odd net: still counted once, exactly")
+    -- a sale from before 0.2.76 (no deN): all of it disenchanted when the sniper bought none of it
+    L.sales = { { at = wall - day, name = "Shard", key = 14100, qty = 2, net = 130000, matched = 2, cost = 100000 } }
+    L.mats[1].left, L.mats[2].left = 0, 1
+    list, t = G.items(wall)
+    check(row(list, "Belt A").profit == 30000 and t.matProfit == 30000 and colSum(list) == t.profit,
+        "an older sale of materials: counted as disenchanting's")
+    -- lost deposits on materials stay on the material's row, and in the total
+    L.posts = { { at = wall - day, id = 14100, key = 14100, name = "Shard", qty = 1, unit = 70000, deposit = 500,
+        state = "expired", endAt = wall - day } }
+    list, t = G.items(wall)
+    check(row(list, "Shard").profit == -500 and t.profit == 29500 and colSum(list) == t.profit and t.matProfit == 29500,
+        "a lost deposit stays on the material's row, and counts against disenchanting")
+    L.posts = {}
+    -- three items' shards, one each, sold for 1 copper of profit in all: the moved parts add up
+    L.buys = { L.buys[1], L.buys[2],
+        { at = wall - 3 * day, id = 14003, key = 14003, name = "Belt C", qty = 1, cost = 1, reason = "disenchant",
+            left = 0, de = 1, deValue = 1 } }
+    L.buys[1].cost, L.buys[2].cost = 1, 1
+    L.mats = {
+        { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 1, from = "Belt A" },
+        { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 1, from = "Belt B" },
+        { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 1, from = "Belt C" },
+    }
+    L.sales = {}
+    G.sold(L, "Shard", 3, 4, wall - day)
+    list, t = G.items(wall)
+    check(row(list, "Shard").profit == 0 and colSum(list) == 1 and t.profit == 1,
+        "a copper of profit over three items: moved whole, none left on the material's row")
+    -- materials sold, but their sales are older than the ledger keeps: nothing to move
+    L.sales = {}
+    list, t = G.items(wall)
+    check(row(list, "Belt A").profit == 0 and row(list, "Belt A").matSold == 0 and row(list, "Belt A").matNet == nil,
+        "materials whose sales are gone: nothing moved")
+    -- the sniper bought some of that material too: only the disenchanted part is disenchanting's
+    L.mats = { { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 1000, from = "Belt A" } }
+    L.buys[#L.buys + 1] = { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, cost = 3000,
+        reason = "market", left = 1 }
+    G.sold(L, "Shard", 2, 10000, wall - day)
+    list, t = G.items(wall)
+    check(t.matProfit == 4000 and row(list, "Belt A").profit == 4000 and row(list, "Shard").profit == 2000,
+        "a material also bought: its disenchanted part's profit to the item, the bought part's on its row")
+    L.buys[#L.buys] = nil
+    L.mats, L.sales = {}, {}
+
+    -- sold, gold in the mail: counted at its price less the cut until the mail is read
+    _G.ERR_AUCTION_SOLD_S = "A buyer has been found for your auction of %s."
+    L.buys[#L.buys + 1] = { at = wall - day, id = 14200, key = 14200, name = "Helm", qty = 1, cost = 50000,
+        reason = "market", left = 1 }
+    local post = G.posted({ id = 14200, key = 14200, name = "Helm", qty = 1, unit = 100000, deposit = 1000, cost = 50000,
+        auctionID = 77, commodity = false })
+    check(post.commodity == false, "a post notes it isn't a commodity")
+    local p0 = select(2, G.items(wall)).profit
+    G.onSold("A buyer has been found for your auction of |cff1eff00|Hitem:14200::::::::|h[Helm]|h|r.")
+    check(post.state == "sold" and post.waiting == true, "the sold message: the post sold, its gold waiting")
+    list, t = G.items(wall)
+    local helm = row(list, "Helm")
+    check(t.waitN == 1 and t.waitNet == 95000 and t.profit == p0 + 45000 and helm.profit == 45000
+        and W.cells(helm).sold == "1" and W.cells(helm).net:find("9g 50s"), "waiting gold counts in Profit: 95g less 50g cost")
+    check(W.summary(t):find("sold, gold in the mail 1 (about 9g 50s)", 1, true), "the summary names it")
+    G.onSold("A buyer has been found for your auction of Helm.")
+    check(select(2, G.items(wall)).waitN == 1, "a second message with no live post: nothing more")
+    -- the mail read: the sale replaces the estimate, not added to it
+    G.sold(L, "Helm", 1, 95000, wall)
+    list, t = G.items(wall)
+    check(post.waiting == nil and post.state == "sold" and t.waitN == 0 and t.profit == p0 + 45000,
+        "its mail read: the sale replaces the estimate (counted once)")
+    -- the mail read first: the message after it doesn't count it again
+    L.buys[#L.buys + 1] = { at = wall - day, id = 14200, key = 14200, name = "Helm", qty = 1, cost = 50000,
+        reason = "market", left = 1 }
+    local post2 = G.posted({ id = 14200, key = 14200, name = "Helm", qty = 1, unit = 100000, deposit = 1000,
+        cost = 50000, auctionID = 78, commodity = false })
+    local post3 = G.posted({ id = 14200, key = 14200, name = "Helm", qty = 1, unit = 100000, deposit = 1000,
+        cost = 50000, auctionID = 79, commodity = false })
+    G.sold(L, "Helm", 1, 95000, wall)
+    G.onSold("A buyer has been found for your auction of Helm.")
+    check(post2.state == "sold" and post3.state == "live" and not post3.waiting, "mail first, message after: counted once")
+    -- a post the ledger has no cost for (not the sniper's): its gold counted, no profit
+    local nc = G.posted({ id = 14400, key = 14400, name = "Cloak", qty = 1, unit = 20000, deposit = 0, auctionID = 81 })
+    local before = select(2, G.items(wall)).profit
+    fire("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of Cloak.")
+    t = select(2, G.items(wall))
+    check(nc.waiting and nc.commodity == nil and t.profit == before and t.waitNet == 19000,
+        "the sold message (an event): a single item with no cost: gold in the mail, no profit")
+    -- a post from before 0.2.76 (commodity not known): only a single unit
+    local old5 = G.posted({ id = 14500, key = 14500, name = "Herb", qty = 5, unit = 100, deposit = 0, auctionID = 82 })
+    G.onSold("A buyer has been found for your auction of Herb.")
+    check(old5.state == "live", "an older post of 5 (maybe a commodity): left to its mail")
+    -- a commodity post can sell in parts: only its mail counts it
+    local cpost = G.posted({ id = 14300, key = 14300, name = "Ore", qty = 20, unit = 100, deposit = 0, auctionID = 80,
+        commodity = true })
+    G.onSold("A buyer has been found for your auction of Ore.")
+    check(cpost.state == "live" and not cpost.waiting, "a commodity post of 20: not marked sold by the message")
+    -- saved: checked on load
+    L.posts[#L.posts + 1] = { at = wall, name = "Bad", qty = 1, unit = 1, deposit = 0, state = "live", waiting = true }
+    L.sales[#L.sales + 1] = { at = wall, name = "Bad", qty = 1, net = 1, matched = 1, deN = 2 }
+    local n0, s0 = #L.posts, #L.sales
+    ns.realm.ledger = G.clean(L, wall)
+    L = ns.realm.ledger
+    check(#L.posts == n0 - 1 and #L.sales == s0 - 1, "a waiting post that isn't sold, or more disenchanted than matched: dropped")
+
+    -- vendor sales: counted when the money comes
+    _G.MerchantFrame = { IsShown = function() return true end }
+    local slot = { itemID = 14200, stackCount = 1, hyperlink = "|cff1eff00|Hitem:14200::::::::|h[Helm]|h|r" }
+    _G.C_Container = { UseContainerItem = function() end, GetContainerItemInfo = function() return slot end }
+    _G.BuybackItem = function() end
+    items[14200] = { name = "Helm", vendor = 30000 }
+    ns.db.vendor[14200] = nil
+    local m0 = money
+    L.buys[#L.buys + 1] = { at = wall - day, id = 14200, key = 14200, name = "Helm", qty = 1, cost = 50000,
+        reason = "market", left = 1 }
+    check(G.vendorHooked, "the vendor hooks are set at login")
+    G.hookVendor()
+    local helmLeft = function() local n = 0 for _, b in ipairs(L.buys) do if b.name == "Helm" then n = n + b.left end end return n end
+    check(helmLeft() == 1, "a helm in stock")
+    local sales0 = #L.sales
+    C_Container.UseContainerItem(0, 1)
+    money = money + 29999
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0 and helmLeft() == 1, "money that isn't its price: no sale")
+    clock = clock + G.VENDOR_SECS + 1 -- that click, unanswered, expires
+    C_Container.UseContainerItem(0, 1)
+    money = money + 30000
+    fire("PLAYER_MONEY")
+    local vs = L.sales[#L.sales]
+    check(#L.sales == sales0 + 1 and vs.vendor and vs.net == 30000 and vs.cost == 50000 and helmLeft() == 0,
+        "sold to a vendor: a sale at its vendor price, against its cost")
+    check(post3.state == "live", "a vendor sale doesn't end your post of that item")
+    money = money - 30000 -- spent elsewhere (no buyback): the sale stays
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0 + 1, "money spent, but not a buyback: the vendor sale stays")
+    list, t = G.items(wall)
+    check(t.vendorN == 1 and t.vendorNet == 30000 and row(list, "Helm").vendor == 1
+        and W.summary(t):find("to vendors 1 (3g 00s)", 1, true), "vendor sales in the totals and summary")
+    G.rebuild()
+    check(G.outcomes(14200) == nil or G.outcomes(14200).sold == 2, "a vendor sale isn't an AH outcome")
+    -- bought back: the sale goes, the stock returns
+    BuybackItem(1)
+    money = money - 30000
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0 and helmLeft() == 1, "a buyback takes the vendor sale back")
+    -- something the ledger doesn't hold: not counted; nor with no merchant open
+    slot = { itemID = 14200, stackCount = 1, hyperlink = "|cff1eff00|Hitem:14999::::::::|h[Rock]|h|r" }
+    C_Container.UseContainerItem(0, 1)
+    money = money + 30000
+    fire("PLAYER_MONEY")
+    _G.MerchantFrame.IsShown = function() return false end
+    slot = { itemID = 14200, stackCount = 1, hyperlink = "|cff1eff00|Hitem:14200::::::::|h[Helm]|h|r" }
+    C_Container.UseContainerItem(0, 1)
+    money = money + 30000
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0 and helmLeft() == 1, "not in the ledger, or no merchant: no vendor sale")
+    -- an answer too late is not that sale's
+    _G.MerchantFrame.IsShown = function() return true end
+    C_Container.UseContainerItem(0, 1)
+    clock = clock + G.VENDOR_SECS + 1
+    money = money + 30000
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0, "money long after the click: not the sale")
+    money = m0
+    fire("PLAYER_MONEY")
+    _G.MerchantFrame, _G.C_Container, _G.BuybackItem, _G.ERR_AUCTION_SOLD_S = nil, nil, nil, nil
     ns.realm.ledger = led
     G.rebuild()
 end
@@ -3379,6 +3633,7 @@ do
     local pr = G.livePost(8001)
     check(pr and pr.unit == 499900 and pr.deposit == 1500 and pr.cost == 200000 and S.stats.posted == 1
         and ns.UI.statusText():find("posted Posting Gloves at 49g 99s"), "posted: in the ledger with its deposit")
+    check(pr.commodity == false, "the post notes it sells whole (not a commodity)")
     -- the gloves leave the bags; next: the bracers are under their floor (held), the ore comes up
     bag[1] = nil
     fire("BAG_UPDATE_DELAYED")

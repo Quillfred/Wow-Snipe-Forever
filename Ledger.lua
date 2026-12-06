@@ -51,7 +51,9 @@ local function rebuild()
         end
     end
     for _, s in ipairs(l.sales) do
-        add(s.key, "sold", s.qty)
+        if not s.vendor then -- sold to a vendor: not an AH outcome
+            add(s.key, "sold", s.qty)
+        end
     end
     for _, x in ipairs(l.expired) do
         add(x.key, "expired", x.qty)
@@ -170,6 +172,9 @@ function G.posted(p)
     local rec = { at = p.at or time(), id = p.id, key = p.key or p.id, name = p.name, qty = p.qty, unit = p.unit,
         deposit = P.finite(p.deposit) and p.deposit or 0, cost = P.finite(p.cost) and p.cost or nil,
         auctionID = p.auctionID, state = "live" }
+    if type(p.commodity) == "boolean" then
+        rec.commodity = p.commodity -- false kept: a post that sells whole
+    end
     l.posts = l.posts or {}
     l.posts[#l.posts + 1] = rec
     G.changed()
@@ -197,9 +202,20 @@ function G.endPost(p, state, at)
     end
 end
 
--- A sale from an invoice: its net against the oldest unsold purchases of that name.
-local function sold(l, name, qty, net, at)
-    local need, cost, matched = qty, 0, 0
+-- The live post of that name the game said sold before its mail was read (G.onSold).
+local function waitingPost(l, name)
+    for _, p in ipairs(l.posts or {}) do
+        if p.waiting and p.name == name then
+            return p
+        end
+    end
+    return nil
+end
+
+-- A sale (an invoice, or a vendor sale): its net against the oldest unsold purchases of that
+-- name. Returns the sale and the records it took units from ({ rec, n }: a buyback gives them back).
+local function sold(l, name, qty, net, at, vendor)
+    local need, cost, matched, parts = qty, 0, 0, {}
     for _, b in ipairs(l.buys) do
         if need == 0 then
             break
@@ -208,8 +224,10 @@ local function sold(l, name, qty, net, at)
             local n = math.min(need, b.left)
             b.left, need = b.left - n, need - n
             cost, matched = cost + b.cost / b.qty * n, matched + n
+            parts[#parts + 1] = { b, n }
         end
     end
+    local deN, deCost = 0, 0
     for _, b in ipairs(l.mats or {}) do -- then materials from disenchanting
         if need == 0 then
             break
@@ -217,12 +235,150 @@ local function sold(l, name, qty, net, at)
         if b.name == name and b.left > 0 then
             local n = math.min(need, b.left)
             b.left, need = b.left - n, need - n
-            cost, matched = cost + b.cost / b.qty * n, matched + n
+            deCost, deN = deCost + b.cost / b.qty * n, deN + n
+            parts[#parts + 1] = { b, n }
         end
     end
-    l.sales[#l.sales + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty, net = net,
-        matched = matched, cost = matched > 0 and math.floor(cost + 0.5) or nil }
-    G.endPost(G.livePost(nil, name), "sold", at)
+    -- deN / deCost: the part of the sale that was disenchanted materials (the ledger's DE results)
+    cost, matched = cost + deCost, matched + deN
+    local s = { at = at, name = name, key = keyOf(l, name), qty = qty, net = net,
+        matched = matched, cost = matched > 0 and math.floor(cost + 0.5) or nil,
+        deN = deN > 0 and deN or nil, deCost = deN > 0 and math.floor(deCost + 0.5) or nil,
+        vendor = vendor and true or nil }
+    l.sales[#l.sales + 1] = s
+    if not vendor then
+        local w = waitingPost(l, name)
+        if w then
+            w.waiting = nil -- its mail, now read: the sale itself replaces the estimate
+        else
+            G.endPost(G.livePost(nil, name), "sold", at)
+        end
+    end
+    return s, parts
+end
+G.sold = sold
+
+-- "A buyer has been found for your auction of X" (ERR_AUCTION_SOLD_S): that post sold, and until
+-- its mail is read its gold counts as its price less the AH cut (waiting). Only a post that sells
+-- whole: gear, or a single unit (a commodity post can sell in parts; its mail counts it).
+G.SOLD_GAP = 300 -- seconds: a sale its mail already counted is not counted again
+function G.onSold(msg)
+    local l = book()
+    local pat = l and type(msg) == "string" and G.subjectPattern(ERR_AUCTION_SOLD_S)
+    local name = pat and msg:match(pat)
+    if not name then
+        return
+    end
+    name = linkName(name) or name
+    local now = time()
+    for _, p in ipairs(l.posts or {}) do
+        if p.name == name and p.state == "sold" and p.endAt and math.abs(now - p.endAt) <= G.SOLD_GAP then
+            return -- its mail came first and counted it
+        end
+    end
+    for _, p in ipairs(l.posts or {}) do
+        if p.state == "live" and p.name == name then
+            if p.commodity == false or p.qty == 1 then
+                p.state, p.endAt, p.waiting = "sold", now, true
+                G.changed()
+            end
+            return
+        end
+    end
+end
+
+-- Vendor sales: an item the ledger holds, sold at a merchant (right-click), counted when the
+-- money arrives (PLAYER_MONEY up by exactly its price), so a sale that didn't happen isn't.
+-- A buyback (BuybackItem, then money down by exactly a sale's price) takes it back.
+G.VENDOR_SECS = 5
+local vendorQueue, vendorSales, buybackAt, money = {}, {}, nil, nil
+G.vendorSales = vendorSales
+
+local function inStock(l, name)
+    for _, list in ipairs({ l.buys, l.mats or {} }) do
+        for _, b in ipairs(list) do
+            if b.name == name and b.left > 0 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- After C_Container.UseContainerItem(bag, slot): the item is still in its slot (locked) until
+-- the server answers.
+function G.onUseItem(bag, slot)
+    local l = book()
+    if not (l and MerchantFrame and MerchantFrame:IsShown() and C_Container and C_Container.GetContainerItemInfo) then
+        return
+    end
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    local name = info and linkName(info.hyperlink)
+    local qty = info and P.finite(info.stackCount) and info.stackCount > 0 and info.stackCount or 1
+    local each = info and info.itemID and ns.vendorPrice(info.itemID)
+    if name and each and each > 0 and not info.hasNoValue and inStock(l, name) then
+        vendorQueue[#vendorQueue + 1] = { name = name, qty = qty, price = each * qty, t = GetTime() }
+    end
+end
+
+function G.onBuyback()
+    buybackAt = GetTime()
+end
+
+function G.onMoney()
+    local now, m = GetTime(), GetMoney()
+    local delta = money and m - money or 0
+    money = m
+    local l = book()
+    if not l or delta == 0 then
+        return
+    end
+    if delta > 0 then
+        for i, q in ipairs(vendorQueue) do
+            if now - q.t <= G.VENDOR_SECS and q.price == delta then
+                table.remove(vendorQueue, i)
+                local s, parts = sold(l, q.name, q.qty, q.price, time(), true)
+                vendorSales[#vendorSales + 1] = { sale = s, parts = parts }
+                G.changed()
+                return
+            end
+        end
+        for i = #vendorQueue, 1, -1 do -- too old: not answered
+            if now - vendorQueue[i].t > G.VENDOR_SECS then
+                table.remove(vendorQueue, i)
+            end
+        end
+    elseif buybackAt and now - buybackAt <= G.VENDOR_SECS then
+        for i = #vendorSales, 1, -1 do -- the latest vendor sale of that price comes back
+            local v = vendorSales[i]
+            if v.sale.net == -delta then
+                table.remove(vendorSales, i)
+                buybackAt = nil
+                for j = #l.sales, 1, -1 do
+                    if l.sales[j] == v.sale then
+                        table.remove(l.sales, j)
+                        break
+                    end
+                end
+                for _, part in ipairs(v.parts) do
+                    part[1].left = part[1].left + part[2]
+                end
+                G.changed()
+                return
+            end
+        end
+    end
+end
+
+function G.hookVendor()
+    G.vendorHooked = true
+    money = GetMoney and GetMoney()
+    if hooksecurefunc and C_Container and C_Container.UseContainerItem then
+        hooksecurefunc(C_Container, "UseContainerItem", G.onUseItem)
+    end
+    if hooksecurefunc and BuybackItem then
+        hooksecurefunc("BuybackItem", G.onBuyback)
+    end
 end
 
 -- "Auction cancelled" mail: the oldest live post of that name posted before the mail was sent
@@ -369,7 +525,9 @@ function G.items(now)
     local l = book()
     local list, by = {}, {}
     local t = { spent = 0, units = 0, net = 0, profit = 0, week = 0, left = 0, stock = 0, deN = 0, deValue = 0,
-        deCost = 0, otherN = 0, otherNet = 0, sales = 0, lost = 0, live = 0, liveValue = 0 }
+        deCost = 0, otherN = 0, otherNet = 0, sales = 0, lost = 0, live = 0, liveValue = 0,
+        matGot = 0, matSold = 0, matNet = 0, matProfit = 0, matLeft = 0, matStock = 0,
+        vendorN = 0, vendorNet = 0, waitN = 0, waitNet = 0, waitProfit = 0 }
     if not l then
         return list, t
     end
@@ -378,7 +536,9 @@ function G.items(now)
         local it = by[name]
         if not it then
             it = { name = name, bought = 0, spent = 0, sold = 0, net = 0, profit = 0, matched = 0, expired = 0,
-                left = 0, stock = 0, de = 0, last = 0, lost = 0, live = 0 }
+                left = 0, stock = 0, de = 0, last = 0, lost = 0, live = 0,
+                deGot = 0, deCost = 0, deSold = 0, deNet = 0, deProfit = 0, deValue = 0, vendor = 0, vendorNet = 0,
+                waitN = 0, waitNet = 0 }
             by[name] = it
             list[#list + 1] = it
         end
@@ -393,24 +553,36 @@ function G.items(now)
         it.stock = it.stock + stock
         t.spent, t.units, t.left, t.stock = t.spent + b.cost, t.units + b.qty, t.left + b.left, t.stock + stock
         if b.de then
-            it.de = it.de + b.de
+            it.de, it.deValue = it.de + b.de, it.deValue + (b.deValue or 0)
             t.deN, t.deValue = t.deN + b.de, t.deValue + b.deValue
             t.deCost = t.deCost + math.floor(b.cost / b.qty * b.de + 0.5)
         end
     end
-    for _, b in ipairs(l.mats or {}) do -- disenchanted materials: stock, not spending
+    -- disenchanted materials: stock, not spending. deGot / deCost: how many came from disenchanting,
+    -- and the disenchanted items' cost they carry; froms: which items they came from
+    for _, b in ipairs(l.mats or {}) do
         local it = item(b.name)
         it.id = it.id or b.id
         it.last = math.max(it.last, b.at)
         local stock = math.floor(b.cost / b.qty * b.left + 0.5)
         it.left, it.stock = it.left + b.left, it.stock + stock
+        it.deGot, it.deCost = it.deGot + b.qty, it.deCost + b.cost
+        if type(b.from) == "string" then
+            it.froms = it.froms or {}
+            it.froms[b.from] = (it.froms[b.from] or 0) + b.qty
+        end
         t.left, t.stock = t.left + b.left, t.stock + stock
+        t.matGot, t.matLeft, t.matStock = t.matGot + b.qty, t.matLeft + b.left, t.matStock + stock
     end
     for _, s in ipairs(l.sales) do
         local it = item(s.name)
         it.last = math.max(it.last, s.at)
         it.sold, it.net = it.sold + s.qty, it.net + s.net
         t.net, t.sales = t.net + s.net, t.sales + 1
+        if s.vendor then
+            it.vendor, it.vendorNet = it.vendor + s.qty, it.vendorNet + s.net
+            t.vendorN, t.vendorNet = t.vendorN + s.qty, t.vendorNet + s.net
+        end
         local share = 0
         if s.cost then
             share = math.floor(s.net * s.matched / s.qty + 0.5)
@@ -422,6 +594,14 @@ function G.items(now)
         end
         if s.matched < s.qty then
             t.otherN, t.otherNet = t.otherN + s.qty - s.matched, t.otherNet + s.net - share
+        end
+        -- the disenchanted materials' part (a sale from before 0.2.76 has no deN: all of it, when
+        -- the sniper bought none of that item)
+        local dn = s.deN or (s.cost and it.bought == 0 and it.deGot > 0 and s.matched) or 0
+        if dn > 0 then
+            local dShare = math.floor(s.net * dn / s.qty + 0.5)
+            it.deSold, it.deNet = it.deSold + dn, it.deNet + dShare
+            it.deProfit = it.deProfit + dShare - (s.deCost or s.cost)
         end
     end
     for _, x in ipairs(l.expired) do
@@ -438,6 +618,19 @@ function G.items(now)
             if now - (p.endAt or p.at) <= 7 * 86400 then
                 t.week = t.week - p.deposit
             end
+        elseif p.state == "sold" and p.waiting then
+            -- sold, its mail not read yet: its price less the AH cut, against its cost
+            local it = item(p.name)
+            local est = math.floor(p.unit * p.qty * (1 - P.AH_CUT) + 0.5)
+            it.waitN, it.waitNet = it.waitN + p.qty, it.waitNet + est
+            t.waitN, t.waitNet = t.waitN + p.qty, t.waitNet + est
+            if p.cost then
+                local gain = est - p.cost
+                it.profit, t.profit, t.waitProfit = it.profit + gain, t.profit + gain, t.waitProfit + gain
+                if now - (p.endAt or p.at) <= 7 * 86400 then
+                    t.week = t.week + gain
+                end
+            end
         elseif p.state == "live" then
             local it = item(p.name)
             it.live = it.live + p.qty
@@ -447,6 +640,35 @@ function G.items(now)
     for _, it in ipairs(list) do
         local n = it.sold + it.expired
         it.rate = n >= G.MIN_OUTCOMES and (it.sold + 1) / (n + 2) or nil
+        if it.deGot > 0 then
+            -- a material only ever disenchanted: its row's profit (lost deposits included) is all
+            -- disenchanting's; else only its disenchanted part
+            t.matSold, t.matNet = t.matSold + it.deSold, t.matNet + it.deNet
+            t.matProfit = t.matProfit + (it.bought == 0 and it.profit or it.deProfit)
+        end
+    end
+    -- Each disenchanted item's materials: what came of them, its row's to show. Their sales count
+    -- at their material's average from disenchanting; their profit moves from the material's row
+    -- to the item's (same total: the Profit column adds up to the total). matDone: profit moved.
+    for _, r in ipairs(l.mats or {}) do
+        local g, m = by[r.from], by[r.name]
+        if g and g.de > 0 then
+            local n = math.min(r.qty - r.left, m.deSold - (m.deUsed or 0))
+            g.mats = g.mats or {}
+            g.mats[#g.mats + 1] = { name = r.name, qty = r.qty, sold = r.qty - r.left }
+            g.matGot, g.matSold = (g.matGot or 0) + r.qty, (g.matSold or 0) + n
+            if n > 0 then
+                -- the last share of a material takes what's left, so the moved parts add up exactly
+                m.deUsed = (m.deUsed or 0) + n
+                local last = m.deUsed == m.deSold
+                local net = last and m.deNet - (m.netMoved or 0) or math.floor(m.deNet / m.deSold * n + 0.5)
+                local gain = last and m.deProfit - (m.matDone or 0) or math.floor(m.deProfit / m.deSold * n + 0.5)
+                m.netMoved, m.matDone = (m.netMoved or 0) + net, (m.matDone or 0) + gain
+                g.matNet, g.matProfit = (g.matNet or 0) + net, (g.matProfit or 0) + gain
+                g.profit = g.profit + gain
+                m.profit = m.profit - gain
+            end
+        end
     end
     return list, t
 end
@@ -482,6 +704,8 @@ function G.clean(l, now)
     end)
     l.sales = list(l.sales, function(e)
         return P.finite(e.net) and P.finite(e.matched) and (e.cost == nil or P.finite(e.cost))
+            and opt(e.deN) and (e.deN or 0) <= e.matched and opt(e.deCost)
+            and (e.vendor == nil or e.vendor == true)
     end)
     l.expired = list(l.expired, function()
         return true
@@ -489,6 +713,8 @@ function G.clean(l, now)
     l.posts = list(l.posts, function(e)
         return P.finite(e.unit) and P.finite(e.deposit) and e.deposit >= 0 and opt(e.cost)
             and G.POST_STATES[e.state] and (e.endAt == nil or P.finite(e.endAt))
+            and (e.waiting == nil or (e.waiting == true and e.state == "sold"))
+            and (e.commodity == nil or type(e.commodity) == "boolean")
     end)
     local seen = {}
     if type(l.seen) == "table" then
@@ -601,17 +827,24 @@ function G.report(out)
             out("  losses: " .. table.concat(list, ", "))
         end
     end
-    -- disenchanted with Disenchant next: their disenchant value then, against their cost
-    local deN, deValue, deCost = 0, 0, 0
-    for _, b in ipairs(l.buys) do
-        if b.de then
-            deN, deValue = deN + b.de, deValue + b.deValue
-            deCost = deCost + math.floor(b.cost / b.qty * b.de + 0.5)
-        end
+    -- the window's totals: Profit with vendor sales, gold in the mail, disenchanting, lost deposits
+    local _, t = G.items()
+    local function signed(c)
+        return (c < 0 and "-" or "+") .. money(math.abs(c))
     end
-    if deN > 0 then
-        out(("  disenchanted: %d items worth about %s in materials, cost %s: profit about %s"):format(deN,
-            money(deValue), money(deCost), money(deValue - deCost)))
+    out(("  Profit (as the ledger window): %s, with lost deposits %s"):format(signed(t.profit), money(t.lost)))
+    if t.vendorN > 0 then
+        out(("  sold to vendors: %d for %s (in the sales above)"):format(t.vendorN, money(t.vendorNet)))
+    end
+    if t.waitN > 0 then
+        out(("  sold, gold in the mail (not read yet): %d, about %s after the AH cut: profit about %s"):format(t.waitN,
+            money(t.waitNet), signed(t.waitProfit)))
+    end
+    -- disenchanted with Disenchant next: their cost, what their materials did
+    if t.deN > 0 then
+        out(("  disenchanted: %d items for %s (worth about %s in materials then): %d materials, %d sold for %s net, profit %s; %d unsold (%s at cost)")
+            :format(t.deN, money(t.deCost), money(t.deValue), t.matGot, t.matSold, money(t.matNet), signed(t.matProfit),
+                t.matLeft, money(t.matStock)))
     end
     -- unsold stock by deal type (vendor and disenchant buys do not come back by mail)
     local stock, oldest = {}, nil

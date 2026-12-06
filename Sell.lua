@@ -566,7 +566,7 @@ function S.onCreated(auctionID)
     end
     pending = nil
     ns.Ledger.posted({ id = p.id, key = p.key, name = p.name, qty = p.qty, unit = p.unit, deposit = p.deposit,
-        cost = p.cost, auctionID = auctionID })
+        cost = p.cost, auctionID = auctionID, commodity = p.commodity })
     S.stats.posted = S.stats.posted + 1
     dirty = true
     say(("posted %s at %s (deposit %s)"):format(p.name, ns.money(p.unit), ns.money(p.deposit or 0)))
