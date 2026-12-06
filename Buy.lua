@@ -195,6 +195,10 @@ local function bought()
     local p = pending
     pending = nil
     B.stats.bought = B.stats.bought + 1
+    local d = ns.Deals.get(p.id)
+    local src = d and d.src or "?"
+    B.stats.bySrc = B.stats.bySrc or {}
+    B.stats.bySrc[src] = (B.stats.bySrc[src] or 0) + 1
     B.stats.spent = B.stats.spent + p.total
     B.stats.lastMs = (gt() - p.at) * 1000
     ns.print(("bought for %s (server answered in %.0f ms)"):format(ns.money(p.total), B.stats.lastMs))

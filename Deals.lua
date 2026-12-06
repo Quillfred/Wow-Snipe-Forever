@@ -130,7 +130,13 @@ end
 -- id: the item; hint: the key it was seen under (a browse row's key table, or a full scan's
 -- price key); price: the cheapest buyout seen; est: the expected profit; src: the round kind
 -- or "scan".
+L.found = {} -- [source] = candidates taken (sources end " grey" for Poor items)
+
 function L.candidate(id, hint, price, est, src)
+    local qOf = C_Item and C_Item.GetItemQualityByID
+    if src and qOf and qOf(id) == 0 then
+        src = src .. " grey"
+    end
     if price and hint and type(hint) ~= "table" then
         local n = nothing[id .. "|" .. hint]
         if n and n.price == price and gt() - n.at < L.NOTHING_KEEP then
@@ -141,6 +147,9 @@ function L.candidate(id, hint, price, est, src)
     end
     if hint then
         hints[id] = hint
+    end
+    if src then
+        L.found[src] = (L.found[src] or 0) + 1
     end
     local old = meta[id]
     meta[id] = { price = price, est = math.max(est or 0, (queued[id] and old and old.est) or 0), src = src,
@@ -564,6 +573,7 @@ function L.check(id, front, test, done)
         end
         if deal then
             deal.name, deal.icon, deal.checkedAt = info.name, info.icon, gt()
+            deal.src = (old and old.src) or src
             if deal.auctions then
                 -- the keys its auctions are under: a re-check searches only these
                 local seen, list = {}, {}
@@ -687,6 +697,10 @@ function L.onItemInfo(id)
         L.retry[id] = nil
         L.check(id, r.front, r.test, r.done)
     end
+end
+
+function L.get(id)
+    return byId[id]
 end
 
 function L.top()

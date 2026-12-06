@@ -33,6 +33,7 @@ D.SETTINGS = {
     minSales = { 1, 0, 1000 }, -- market deals only for items selling at least this many a day
     sellDays = { 3, 0.5, 30 }, -- buy at most what sells in this many days
     browseFilters = { 1, 0, 1 }, -- 1: browse rounds use the AH's quality and category filters
+    vendorGreys = { 1, 0, 1 }, -- vendor rounds browse greys too (0: whites only; the full scan still reads greys)
     vendorEvery = { 5, 0, 100 }, -- every Nth goods round browses greys and whites for vendor flips (0: never)
     keyNames = { 1, 0, 1 }, -- 1: ask the AH for unnamed browse suffixes' names (0: only learn them from deal checks)
     greenLowFrom = { 1, 1, 40 }, -- greenLow rounds start at this required level (lower greens: full scan only)

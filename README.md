@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.32.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.33.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -107,6 +107,11 @@ Greens 1-20: `/snipe report` measures, for greenLow rounds, how many rows (of it
 known) are levels 1-20, and the rounds' pages and seconds. `/snipe set greenLowFrom 21` leaves them to
 the full scan.
 
+Greys (0.2.33): `/snipe report` shows vendor rounds' rows by quality (grey, white, other, not known
+yet) with their average pages and seconds, and for each source (round kind or scan, "grey" added for
+Poor items) the candidates found, checked, the deals and the purchases. If grey vendor flips are rare,
+`/snipe set vendorGreys 0` makes vendor rounds browse whites only; the full scan still reads greys.
+
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
 round time each starting level would give. The results print when done and show in `/snipe report`.
@@ -153,6 +158,7 @@ and how long the last purchase took to be answered.
 | lowEvery | 5 | every 5th big gear round browses greens below 41 (0: never) |
 | midEvery | 3 | every 3rd big gear round browses greens from 41 up to the greenHigh level, when that is above 41 (0: never) |
 | greenLevel | 0 | greenHigh rounds start at this required level (41, 46, 51 or 56 to fix it higher); 0 tunes it to ~10 s rounds, never above 41 |
+| vendorGreys | 1 | vendor rounds browse greys and whites; 0: whites only (greys left to the full scan) |
 | greenLowFrom | 1 | greenLow rounds start at this required level; 21 leaves greens 1-20 to the full scan |
 
 ## How it values items

@@ -1297,6 +1297,14 @@ do
     local found
     for _, d in ipairs(ns.Deals.list) do if d.id == W1 and d.reason == "vendor" then found = true end end
     check(found, "vendor round finds a grey vendor flip")
+    local vr = ns.Browse.vendorRows
+    check(vr.rounds >= 1 and vr.grey >= 1 and vr.white >= 1, "vendor rounds count their grey and white rows")
+    C_Item.GetItemQualityByID = function(id) return items[id] and items[id].quality end
+    ns.Deals.clear()
+    ns.Deals.candidate(W1, nil, 100000, 300000, "vendor")
+    check(ns.Deals.found["vendor grey"] == 1 and ns.Deals.queueOrder()[1] == W1, "a grey candidate's source says grey")
+    ns.Deals.clear()
+    C_Item.GetItemQualityByID = nil
     -- /snipe census: the last gear round by quality and green required level
     local cen = {}
     ns.Browse.censusReport(function(m) cen[#cen + 1] = m end)
@@ -1319,6 +1327,25 @@ do
     items[G1].unloaded = nil
     ctext = table.concat(cen, "\n")
     check(ctext:find("41%-60 %(items not loaded yet") and ctext:find("Uncommon: 1 rows"), "census: unloaded greens by round range: " .. ctext)
+    -- vendorGreys 0: vendor rounds browse whites only; greys are left to the full scan
+    ns.db.settings.vendorGreys = 0
+    local q1 = #roundQueries()
+    ns.setRunning(true)
+    for _ = 1, 200 do tick(1) end
+    ns.setRunning(false)
+    local vq
+    local qs2 = roundQueries()
+    for i = q1 + 1, #qs2 do
+        if classesOf(qs2[i]) == "" then vq = qs2[i] end
+    end
+    check(vq and #vq.filters == 1 and vq.filters[1] == F.CommonQuality, "vendorGreys 0: vendor round browses whites only")
+    ns.db.settings.vendorGreys = 1
+    local lines = {}
+    ns.status(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("vendor rounds: %d+, avg") and all:find("rows by quality: grey %d+")
+        and all:find("vendor grey: found %d+, checked %d+ %(avg [%d.]+s%), deals %d+, bought %d+"),
+        "report: vendor rounds' greys and grey deals found, checked, bought")
     -- greenHigh's level follows its round time, 5 levels at a time, never above 41
     local B = ns.Browse
     B.level = 41
@@ -1623,6 +1650,12 @@ do
     tick(5)
 end
 
+do
+    local sum = 0
+    for _, n in pairs(ns.Buy.stats.bySrc or {}) do sum = sum + n end
+    check(sum == ns.Buy.stats.bought and ns.Buy.stats.bySrc.scan >= 1, "every purchase counted by its source")
+end
+
 -- Window positions: a finished drag is saved; bad saved entries are dropped at load.
 local dragged = 0
 for i, f in ipairs(frames) do
@@ -1818,7 +1851,7 @@ do
     ns.status(function(l) lines[#lines + 1] = l end)
     local all = table.concat(lines, "\n")
     check(all:find("candidate checks with no deal, why: ") and all:find("seen price was a bid")
-        and all:find("lowest bid") and all:find("checks by source: "), "report: failed checks with their class")
+        and all:find("lowest bid") and all:find("by source "), "report: failed checks with their class")
     check(all:find("before its first search"), "report: a check's wait before its first search")
     -- greens below greenLowFrom are left to the full scan
     st.greenLowFrom = 21

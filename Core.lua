@@ -491,16 +491,23 @@ local function status(out)
     check("last deal check", ns.Deals.lastCheck)
     check("slowest deal check", ns.Deals.slowCheck)
     local Dl = ns.Deals
-    local src = {}
-    for k, b in pairs(Dl.bySrc) do
-        src[#src + 1] = { k = k, b = b }
+    local src, seenSrc = {}, {}
+    local boughtBy = B.stats.bySrc or {}
+    for _, t in ipairs({ Dl.bySrc, Dl.found, boughtBy }) do
+        for k in pairs(t) do
+            if not seenSrc[k] then
+                seenSrc[k] = true
+                src[#src + 1] = { k = k, b = Dl.bySrc[k] or { checks = 0, deals = 0, ms = 0 } }
+            end
+        end
     end
     table.sort(src, function(a, b) return a.b.checks > b.b.checks end)
     for i, x in ipairs(src) do
-        src[i] = ("%s %d (%d deals, avg %.1fs)"):format(x.k, x.b.checks, x.b.deals, x.b.ms / x.b.checks / 1000)
+        src[i] = ("%s: found %d, checked %d (avg %.1fs), deals %d, bought %d"):format(x.k, Dl.found[x.k] or 0,
+            x.b.checks, x.b.checks > 0 and x.b.ms / x.b.checks / 1000 or 0, x.b.deals, boughtBy[x.k] or 0)
     end
     if #src > 0 then
-        out(("checks by source: %s; waiting %d; full-scan candidates dropped after %ds waiting: %d")
+        out(("by source (\"grey\": Poor items): %s; waiting %d; full-scan candidates dropped after %ds waiting: %d")
             :format(table.concat(src, ", "), Dl.waiting(), Dl.SCAN_MAX_AGE, Dl.dropped))
     end
     local why = {}
@@ -521,6 +528,13 @@ local function status(out)
                 f.limit and ns.money(f.limit) or "-", f.worth and ns.money(f.worth) or "-",
                 f.minBid and (", lowest bid " .. ns.money(f.minBid)) or "", f.class))
         end
+    end
+    local vr = ns.Browse.vendorRows
+    if vr.rounds > 0 then
+        local known = vr.grey + vr.white + vr.other
+        out(("vendor rounds: %d, avg %.1fs and %.1f pages, %.0f rows; rows by quality: grey %d (%.0f%% of known), white %d, other %d, not known yet %d; vendorGreys %d")
+            :format(vr.rounds, vr.secs / vr.rounds, vr.pages / vr.rounds, vr.rows / vr.rounds, vr.grey,
+            known > 0 and 100 * vr.grey / known or 0, vr.white, vr.other, vr.unknown, ns.db.settings.vendorGreys))
     end
     local g = ns.Browse.lowGreens
     if g.rounds > 0 then

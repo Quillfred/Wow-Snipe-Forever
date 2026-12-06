@@ -34,6 +34,7 @@ B.MID = 41 -- greenMid starts here; greenLow is everything below it
 B.PRIORITY_PER_PAGE = 2
 B.LOW_GREENS = 20 -- greens up to this level are measured in greenLow rounds (disenchant for little)
 B.lowGreens = { rounds = 0, rows = 0, known = 0, low = 0, pages = 0, secs = 0 }
+B.vendorRows = { rounds = 0, rows = 0, pages = 0, secs = 0, grey = 0, white = 0, other = 0, unknown = 0 }
 B.BANDS = { { 41, 45 }, { 46, 50 }, { 51, 55 }, { 56, 60 } } -- /snipe census levels
 B.BAND_TRIES = 3 -- a band round cut short is tried again this many times
 
@@ -329,6 +330,15 @@ local function stop(why, full)
             B.censusBy[round.kind] = { rows = round.census, total = round.items, pages = round.pages,
                 secs = B.last.secs, at = time(), level = round.level }
         end
+        if round.kind == "vendor" and full then
+            -- Greys in vendor rounds: their share of rows (so roughly of pages and time).
+            local g, q = B.vendorRows, round.vq or {}
+            g.rounds, g.rows, g.pages, g.secs = g.rounds + 1, g.rows + round.items, g.pages + round.pages, g.secs + B.last.secs
+            for _, b in ipairs({ "grey", "white", "other", "unknown" }) do
+                g[b] = g[b] + (q[b] or 0)
+            end
+            g.greysAsked = ns.db.settings.vendorGreys == 1
+        end
         if round.kind == "greenLow" and full then
             -- Greens at levels 1-20 (cached items only): their share of the round's rows, and so
             -- roughly of its pages and time (/snipe report).
@@ -409,6 +419,12 @@ local function onPage(res, why, req)
             end
             if (key.itemLevel or 0) > 0 then
                 ns.Deals.learnKey(id, key)
+            end
+            if round.kind == "vendor" then
+                local q = qualityOf(key)
+                round.vq = round.vq or { grey = 0, white = 0, other = 0, unknown = 0 }
+                local b = q == 0 and "grey" or q == 1 and "white" or q and "other" or "unknown"
+                round.vq[b] = round.vq[b] + 1
             end
             -- The gear census (/snipe census): rows per item and the versions it is listed under.
             local c = round.census[id]
@@ -578,7 +594,11 @@ function B.step()
         minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv, startup = startup }
     ns.startupMark("round 1 started", kind)
     noteRound(kind, startup)
-    A.request({ all = true, purpose = "browse", round = round.id, seen = 0, filters = qualityFilters(k.quality),
+    local quality = k.quality
+    if kind == "vendor" and ns.db.settings.vendorGreys == 0 then
+        quality = { "CommonQuality" } -- greys left to the full scan
+    end
+    A.request({ all = true, purpose = "browse", round = round.id, seen = 0, filters = qualityFilters(quality),
         classes = classFilters(k.classes), minLevel = minLv, maxLevel = maxLv, cb = onPage })
 end
 
