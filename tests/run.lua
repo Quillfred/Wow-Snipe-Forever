@@ -455,7 +455,7 @@ tick(5)
 check(#callsNamed("ReplicateItems") == 0, "no full scan before Start")
 ns.setRunning(true)
 tick(1)
-check(ns.UI.scanLine():find("\nstart%-up round 1 of 2 | "), "window shows the start-up round\n" .. ns.UI.scanLine())
+check(ns.UI.scanLine():find("\nstart%-up 1/2"), "window shows the start-up round\n" .. ns.UI.scanLine())
 local nStart = 0
 repeat tick(1); nStart = nStart + 1 until #callsNamed("ReplicateItems") > 0 or nStart > 600
 check(#callsNamed("ReplicateItems") == 1 and ns.db.lastReplicate == wall, "full scan called, cooldown saved")
@@ -1177,7 +1177,7 @@ check(browsesAfter == browsesBefore, "gear key from the browse round reused")
 -- the player's own browse interrupts a round
 ns.setRunning(true)
 for _ = 1, 30 do tick(1) end
-check(ns.UI.scanLine():find("browsing %a+: %d+ items") or ns.UI.scanLine():find("browse %a+ %d+s"), "round progress shown")
+check(ns.UI.scanLine():find("%a+ %d+ items %d+s") or ns.UI.scanLine():find("%a+ took %d+s"), "round progress shown")
 for _ = 1, 30 do tick(1) end
 C_AuctionHouse.SendBrowseQuery({ searchString = "Linen" }) -- the player's own search
 for _ = 1, 5 do tick(1) end
@@ -1293,7 +1293,7 @@ do
     -- the full cycle: 4 x lcm(vendorEvery 3, midEvery 3, lowEvery 3) = 12 rounds here; the order
     -- really repeats every 12, and the position is shown
     local x, n = ns.Browse.cycle()
-    check(n == 12 and x >= 1 and x <= 12 and ns.UI.scanLine():find("round " .. x .. " of 12", 1, true),
+    check(n == 12 and x >= 1 and x <= 12 and ns.UI.scanLine():find("round " .. x .. "/12", 1, true),
         "cycle position shown: round " .. tostring(x) .. " of " .. tostring(n))
     local repeats = #kinds >= 2 * n + 1
     for i = n + 1, #kinds - n do
@@ -1303,7 +1303,7 @@ do
     ns.db.settings.vendorEvery, ns.db.settings.midEvery, ns.db.settings.lowEvery = 5, 3, 5
     check(select(2, ns.Browse.cycle()) == 60, "default settings: a 60-round cycle")
     local l1, l2 = ns.UI.scanLine():match("^([^\n]*)\n(.*)$")
-    check(l1 and l1:find("full scan") and not l1:find("|", 1, true) and l2:find("^round %d+ of 60 | "),
+    check(l1 and l1:find("full scan") and not l1:find("|", 1, true) and l2:find("^round %d+/60 "),
         "header: full scan alone on line 1, line 2 starts with the round\n" .. ns.UI.scanLine())
     check(alternate and seq:find("rare") and seq:find("greenHigh") and seq:find("greenLow") and seq:find("vendor"),
         "round cycle: " .. seq)
@@ -2182,6 +2182,17 @@ do
         "report: cycle's idle and scan-wait time")
     check(all:find("top%-deal re%-checks this cycle: 7"), "report: top-deal re-checks per cycle")
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
+end
+
+-- 0.2.48: the round line is short: "round x/n kind ...", and "to check" only when something waits.
+do
+    ns.Deals.clear()
+    local line = ns.UI.scanLine()
+    check(not line:find("to check") and not line:find("done,") and not line:find("stopped"),
+        "nothing waiting: no \"0 to check\"; rounds done and stopped only in the report\n" .. line)
+    ns.Deals.candidate(GEAR, nil, 100, 10, "goods")
+    check(ns.UI.scanLine():find("1 to check"), "a waiting check is shown")
+    ns.Deals.clear()
 end
 
 -- 0.2.46: a minimum-profit slider in the window; a new minimum takes effect at once.

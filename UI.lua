@@ -225,19 +225,23 @@ function U.scanLine()
     local parts = {}
     local su = ns.Browse.startupRound()
     local x, n = ns.Browse.cycle()
-    if su then
-        parts[1] = ("start-up round %d of 2"):format(su)
-    elseif x then
-        parts[1] = ("round %d of %d"):format(x, n)
-    end
+    -- round x/n, then its kind: items so far while it runs, else how long the last one took
+    -- (rounds done and stopped are in /snipe report)
+    local round = su and ("start-up %d/2"):format(su) or x and ("round %d/%d"):format(x, n) or nil
+    local kind
     if ns.Browse.running() then
-        local n, secs, kind = ns.Browse.progress()
-        parts[#parts + 1] = ("browsing %s: %d items, %ds (%d done, %d stopped)"):format(kind, n, secs,
-            ns.Browse.rounds or 0, ns.Browse.stopped or 0)
+        local items, secs, k = ns.Browse.progress()
+        kind = ("%s %d items %ds"):format(k, items, secs)
     elseif ns.Browse.last then
-        parts[#parts + 1] = ("browse %s %.0fs"):format(ns.Browse.last.kind, ns.Browse.last.secs)
+        kind = ("%s took %.0fs"):format(ns.Browse.last.kind, ns.Browse.last.secs)
     end
-    parts[#parts + 1] = ns.Deals.waiting() .. " to check"
+    if round or kind then
+        parts[1] = round and kind and (round .. " " .. kind) or round or kind
+    end
+    local waiting = ns.Deals.waiting()
+    if waiting > 0 then
+        parts[#parts + 1] = waiting .. " to check"
+    end
     if ns.db.settings.disenchant == 1 and not ns.Value.api() then
         parts[#parts + 1] = "|cffff8040disenchant deals need SkillRoute|r"
     end

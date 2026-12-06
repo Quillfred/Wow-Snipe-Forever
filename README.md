@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.47.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.48.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -155,6 +155,10 @@ counts the checks this saved (each item at each price once).
 Gold (0.2.40): a check that failed only because the price was over the spend cap or your gold
 ("spend cap or money") is not remembered for the hour: a browse row at that price is taken again
 after 5 minutes, or at once when your gold has risen; a full-scan candidate is checked again.
+
+Window (0.2.48): line 2 is short: "round 32/60 greenHigh 3000 items 4s" while a round runs,
+"round 32/60 greenHigh took 4s" between rounds, then "N to check" only when checks wait. Rounds
+done and stopped early are in `/snipe report`.
 
 Minimum profit slider (0.2.46): between Start and Buy next, "min profit" sets `minProfit` (the
 resale minimum) from 0 to 20g in 50s steps (drag it or use the mouse wheel; `/snipe set minProfit`
