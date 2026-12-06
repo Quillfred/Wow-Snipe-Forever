@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.80.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.81.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -848,6 +848,25 @@ Torment, Elementium Bar and a few legendaries.
   Strange Dust and look at the deposit shown.
 - Material values for disenchanting come only from AH prices: no vendor value or floor anywhere.
 - The tooltip, bag and AH-price checks (0.2.77-0.2.79) stay, for items a later build adds.
+
+### Vendor sales read from events, no hooks (0.2.81)
+
+The ledger used to see a vendor sale by hooking the game's "use a bag item" and "buy back"
+functions. A hook on a Blizzard function taints the game code that runs after it, and the
+gamepad UI's sell (X Sell) then calls a protected function from there and is blocked:
+`ADDON_ACTION_FORBIDDEN ... SetPreferredGamepadInteractTarget()`. Those hooks are gone.
+
+- A sale is now read from two events: the item going onto the merchant's buyback list
+  (MERCHANT_UPDATE) and your money rising by exactly its price (PLAYER_MONEY), in either order,
+  within 5 seconds. Only an item the ledger holds in stock counts.
+- A buyback is the reverse: the entry coming off the list and your money falling by that price.
+  It undoes the latest vendor sale of that item at that price and returns the stock.
+- The list is compared as a whole, so a full list (12) pushing its oldest entry off is not read
+  as a buyback. Money spent elsewhere, or an item taken off with no money out, changes nothing.
+- The item's name comes from the list's link, so a suffix ("of the Bear") is kept.
+- The AH's own hooks (on C_AuctionHouse queries, posts and cancels, to pause when you use the
+  AH yourself) remain. If a similar "tried to call the protected function" error shows at the
+  AH, report it.
 
 ## Not yet
 

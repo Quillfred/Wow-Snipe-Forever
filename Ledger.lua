@@ -287,11 +287,16 @@ function G.onSold(msg)
     end
 end
 
--- Vendor sales: an item the ledger holds, sold at a merchant (right-click), counted when the
--- money arrives (PLAYER_MONEY up by exactly its price), so a sale that didn't happen isn't.
--- A buyback (BuybackItem, then money down by exactly a sale's price) takes it back.
+-- Vendor sales: an item the ledger holds, sold at a merchant. Read from events only (no hooks:
+-- a hook on a Blizzard function taints the code that runs after it, and the gamepad UI then
+-- calls a protected function from there and is blocked). A sale puts the item on the merchant's
+-- buyback list (MERCHANT_UPDATE) and raises your money by exactly its price (PLAYER_MONEY); a
+-- buyback takes it off and lowers your money by that price. Both halves within VENDOR_SECS, in
+-- either order, or nothing is counted.
 G.VENDOR_SECS = 5
-local vendorQueue, vendorSales, buybackAt, money = {}, {}, nil, nil
+local vendorSales = {} -- this session's vendor sales: { sale, parts } (a buyback undoes one)
+local money, atMerchant, shelf = nil, false, nil
+local pend = { money = {}, added = {}, removed = {} }
 G.vendorSales = vendorSales
 
 local function inStock(l, name)
@@ -305,80 +310,143 @@ local function inStock(l, name)
     return false
 end
 
--- After C_Container.UseContainerItem(bag, slot): the item is still in its slot (locked) until
--- the server answers.
-function G.onUseItem(bag, slot)
+-- The merchant's buyback list: { name (from the link: suffix included), price (the stack), qty }.
+local function readShelf()
+    local out = {}
+    for i = 1, GetNumBuybackItems and GetNumBuybackItems() or 0 do
+        local name, _, price, qty = GetBuybackItemInfo(i)
+        if type(name) == "string" and P.finite(price) and price > 0 then
+            out[#out + 1] = { name = linkName(GetBuybackItemLink and GetBuybackItemLink(i)) or name, price = price,
+                qty = P.finite(qty) and qty > 0 and qty or 1 }
+        end
+    end
+    return out
+end
+
+local function shelfKey(e)
+    return e.name .. "|" .. e.price .. "|" .. e.qty
+end
+
+-- What went onto the list and what came off it (as multisets: the list shifts as it fills).
+local function shelfDiff(old, new)
+    local count = {}
+    for _, e in ipairs(old) do
+        count[shelfKey(e)] = (count[shelfKey(e)] or 0) + 1
+    end
+    local added, removed = {}, {}
+    for _, e in ipairs(new) do
+        local k = shelfKey(e)
+        if (count[k] or 0) > 0 then
+            count[k] = count[k] - 1
+        else
+            added[#added + 1] = e
+        end
+    end
+    for _, e in ipairs(old) do
+        local k = shelfKey(e)
+        if (count[k] or 0) > 0 then
+            count[k] = count[k] - 1
+            removed[#removed + 1] = e
+        end
+    end
+    return added, removed
+end
+
+-- The money change of the same amount (sign: +1 a sale, -1 a buyback), taken; or nil.
+local function takeMoney(amount)
+    for i, m in ipairs(pend.money) do
+        if m.d == amount then
+            table.remove(pend.money, i)
+            return m
+        end
+    end
+    return nil
+end
+
+function G.vendorSync()
     local l = book()
-    if not (l and MerchantFrame and MerchantFrame:IsShown() and C_Container and C_Container.GetContainerItemInfo) then
+    if not (l and GetMoney) then
         return
     end
-    local info = C_Container.GetContainerItemInfo(bag, slot)
-    local name = info and linkName(info.hyperlink)
-    local qty = info and P.finite(info.stackCount) and info.stackCount > 0 and info.stackCount or 1
-    local each = info and info.itemID and ns.vendorPrice(info.itemID)
-    if name and each and each > 0 and not info.hasNoValue and inStock(l, name) then
-        vendorQueue[#vendorQueue + 1] = { name = name, qty = qty, price = each * qty, t = GetTime() }
-    end
-end
-
-function G.onBuyback()
-    buybackAt = GetTime()
-end
-
-function G.onMoney()
     local now, m = GetTime(), GetMoney()
-    local delta = money and m - money or 0
-    money = m
-    local l = book()
-    if not l or delta == 0 then
-        return
+    if money and m ~= money then
+        pend.money[#pend.money + 1] = { d = m - money, t = now }
     end
-    if delta > 0 then
-        for i, q in ipairs(vendorQueue) do
-            if now - q.t <= G.VENDOR_SECS and q.price == delta then
-                table.remove(vendorQueue, i)
-                local s, parts = sold(l, q.name, q.qty, q.price, time(), true)
+    money = m
+    if atMerchant then
+        local cur = readShelf()
+        if shelf then
+            local added, removed = shelfDiff(shelf, cur)
+            for _, e in ipairs(added) do
+                e.t = now
+                pend.added[#pend.added + 1] = e
+            end
+            for _, e in ipairs(removed) do
+                e.t = now
+                pend.removed[#pend.removed + 1] = e
+            end
+        end
+        shelf = cur
+    end
+    for _, list in pairs(pend) do -- a half with no other half in time: not a sale
+        for i = #list, 1, -1 do
+            if now - list[i].t > G.VENDOR_SECS then
+                table.remove(list, i)
+            end
+        end
+    end
+    local changed = false
+    for i = #pend.added, 1, -1 do
+        local e = pend.added[i]
+        if takeMoney(e.price) then
+            table.remove(pend.added, i)
+            if inStock(l, e.name) then
+                local s, parts = sold(l, e.name, e.qty, e.price, time(), true)
                 vendorSales[#vendorSales + 1] = { sale = s, parts = parts }
-                G.changed()
-                return
+                changed = true
             end
         end
-        for i = #vendorQueue, 1, -1 do -- too old: not answered
-            if now - vendorQueue[i].t > G.VENDOR_SECS then
-                table.remove(vendorQueue, i)
-            end
-        end
-    elseif buybackAt and now - buybackAt <= G.VENDOR_SECS then
-        for i = #vendorSales, 1, -1 do -- the latest vendor sale of that price comes back
-            local v = vendorSales[i]
-            if v.sale.net == -delta then
-                table.remove(vendorSales, i)
-                buybackAt = nil
-                for j = #l.sales, 1, -1 do
-                    if l.sales[j] == v.sale then
-                        table.remove(l.sales, j)
-                        break
+    end
+    for i = #pend.removed, 1, -1 do
+        local e = pend.removed[i]
+        if takeMoney(-e.price) then
+            table.remove(pend.removed, i)
+            for j = #vendorSales, 1, -1 do -- the latest vendor sale of it comes back
+                local v = vendorSales[j]
+                if v.sale.name == e.name and v.sale.net == e.price then
+                    table.remove(vendorSales, j)
+                    for k = #l.sales, 1, -1 do
+                        if l.sales[k] == v.sale then
+                            table.remove(l.sales, k)
+                            break
+                        end
                     end
+                    for _, part in ipairs(v.parts) do
+                        part[1].left = part[1].left + part[2]
+                    end
+                    changed = true
+                    break
                 end
-                for _, part in ipairs(v.parts) do
-                    part[1].left = part[1].left + part[2]
-                end
-                G.changed()
-                return
             end
         end
+    end
+    if changed then
+        G.changed()
     end
 end
 
-function G.hookVendor()
-    G.vendorHooked = true
+function G.onMerchant(open)
+    if open then
+        atMerchant, shelf = true, readShelf()
+        money = GetMoney and GetMoney()
+    else
+        G.vendorSync()
+        atMerchant, shelf = false, nil
+    end
+end
+
+function G.vendorInit()
     money = GetMoney and GetMoney()
-    if hooksecurefunc and C_Container and C_Container.UseContainerItem then
-        hooksecurefunc(C_Container, "UseContainerItem", G.onUseItem)
-    end
-    if hooksecurefunc and BuybackItem then
-        hooksecurefunc("BuybackItem", G.onBuyback)
-    end
 end
 
 -- "Auction cancelled" mail: the oldest live post of that name posted before the mail was sent

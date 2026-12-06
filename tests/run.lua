@@ -3440,67 +3440,109 @@ do
     L = ns.realm.ledger
     check(#L.posts == n0 - 1 and #L.sales == s0 - 1, "a waiting post that isn't sold, or more disenchanted than matched: dropped")
 
-    -- vendor sales: counted when the money comes
-    _G.MerchantFrame = { IsShown = function() return true end }
-    local slot = { itemID = 14200, stackCount = 1, hyperlink = "|cff1eff00|Hitem:14200::::::::|h[Helm]|h|r" }
-    _G.C_Container = { UseContainerItem = function() end, GetContainerItemInfo = function() return slot end }
-    _G.BuybackItem = function() end
-    items[14200] = { name = "Helm", vendor = 30000 }
-    ns.db.vendor[14200] = nil
+    -- vendor sales (0.2.81: from events, no hooks): the buyback list and the money, both in time
+    local shelf = {} -- the merchant's buyback list: { name, link, price, qty }
+    _G.GetNumBuybackItems = function() return #shelf end
+    _G.GetBuybackItemInfo = function(i) local e = shelf[i] if e then return e.name, nil, e.price, e.qty end end
+    _G.GetBuybackItemLink = function(i) return shelf[i] and shelf[i].link end
+    local function helmLink(n) return "|cff1eff00|Hitem:14200::::::::|h[" .. (n or "Helm") .. "]|h|r" end
     local m0 = money
     L.buys[#L.buys + 1] = { at = wall - day, id = 14200, key = 14200, name = "Helm", qty = 1, cost = 50000,
         reason = "market", left = 1 }
-    check(G.vendorHooked, "the vendor hooks are set at login")
-    G.hookVendor()
     local helmLeft = function() local n = 0 for _, b in ipairs(L.buys) do if b.name == "Helm" then n = n + b.left end end return n end
     check(helmLeft() == 1, "a helm in stock")
     local sales0 = #L.sales
-    C_Container.UseContainerItem(0, 1)
-    money = money + 29999
-    fire("PLAYER_MONEY")
+    fire("MERCHANT_SHOW")
+    local function sell(e, moneyFirst, gain)
+        if moneyFirst then money = money + (gain or e.price) fire("PLAYER_MONEY") end
+        table.insert(shelf, e)
+        if #shelf > 12 then table.remove(shelf, 1) end
+        fire("MERCHANT_UPDATE")
+        if not moneyFirst then money = money + (gain or e.price) fire("PLAYER_MONEY") end
+    end
+    sell({ name = "Helm", link = helmLink(), price = 30000, qty = 1 }, false, 29999)
     check(#L.sales == sales0 and helmLeft() == 1, "money that isn't its price: no sale")
-    clock = clock + G.VENDOR_SECS + 1 -- that click, unanswered, expires
-    C_Container.UseContainerItem(0, 1)
-    money = money + 30000
-    fire("PLAYER_MONEY")
+    clock = clock + G.VENDOR_SECS + 1 -- those halves, unmatched, expire
+    sell({ name = "Helm base", link = helmLink(), price = 30000, qty = 1 }, true) -- the link has the full name
     local vs = L.sales[#L.sales]
     check(#L.sales == sales0 + 1 and vs.vendor and vs.net == 30000 and vs.cost == 50000 and helmLeft() == 0,
-        "sold to a vendor: a sale at its vendor price, against its cost")
+        "sold to a vendor (money first, then the list): a sale at its price, against its cost")
     check(post3.state == "live", "a vendor sale doesn't end your post of that item")
-    money = money - 30000 -- spent elsewhere (no buyback): the sale stays
+    money = money - 30000 -- spent elsewhere (nothing came off the list): the sale stays
     fire("PLAYER_MONEY")
+    clock = clock + G.VENDOR_SECS + 1
     check(#L.sales == sales0 + 1, "money spent, but not a buyback: the vendor sale stays")
     list, t = G.items(wall)
     check(t.vendorN == 1 and t.vendorNet == 30000 and row(list, "Helm").vendor == 1
         and W.summary(t):find("to vendors 1 (3g 00s)", 1, true), "vendor sales in the totals and summary")
     G.rebuild()
     check(G.outcomes(14200) == nil or G.outcomes(14200).sold == 2, "a vendor sale isn't an AH outcome")
-    -- bought back: the sale goes, the stock returns
-    BuybackItem(1)
+    -- another Helm at another price bought back: not this sale
+    table.insert(shelf, { name = "Helm", link = helmLink(), price = 20000, qty = 1 })
+    fire("MERCHANT_UPDATE")
+    clock = clock + G.VENDOR_SECS + 1
+    fire("MERCHANT_UPDATE")
+    table.remove(shelf, #shelf)
+    fire("MERCHANT_UPDATE")
+    money = money - 20000
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0 + 1 and helmLeft() == 0, "a buyback at another price: the vendor sale stays")
+    -- off the list with no money going out: not a buyback
+    local gone = table.remove(shelf, #shelf)
+    fire("MERCHANT_UPDATE")
+    clock = clock + G.VENDOR_SECS + 1
+    fire("MERCHANT_UPDATE")
+    check(#L.sales == sales0 + 1 and helmLeft() == 0, "off the list, no money out: the vendor sale stays")
+    shelf[#shelf + 1] = gone
+    fire("MERCHANT_UPDATE")
+    clock = clock + G.VENDOR_SECS + 1
+    fire("MERCHANT_UPDATE")
+    -- bought back: off the list and the money down by its price: the sale goes, the stock returns
+    table.remove(shelf, #shelf)
+    fire("MERCHANT_UPDATE")
     money = money - 30000
     fire("PLAYER_MONEY")
     check(#L.sales == sales0 and helmLeft() == 1, "a buyback takes the vendor sale back")
-    -- something the ledger doesn't hold: not counted; nor with no merchant open
-    slot = { itemID = 14200, stackCount = 1, hyperlink = "|cff1eff00|Hitem:14999::::::::|h[Rock]|h|r" }
-    C_Container.UseContainerItem(0, 1)
-    money = money + 30000
-    fire("PLAYER_MONEY")
-    _G.MerchantFrame.IsShown = function() return false end
-    slot = { itemID = 14200, stackCount = 1, hyperlink = "|cff1eff00|Hitem:14200::::::::|h[Helm]|h|r" }
-    C_Container.UseContainerItem(0, 1)
-    money = money + 30000
-    fire("PLAYER_MONEY")
-    check(#L.sales == sales0 and helmLeft() == 1, "not in the ledger, or no merchant: no vendor sale")
-    -- an answer too late is not that sale's
-    _G.MerchantFrame.IsShown = function() return true end
-    C_Container.UseContainerItem(0, 1)
+    -- something the ledger doesn't hold: not counted
+    sell({ name = "Rock", link = "|cffffffff|Hitem:14999::::::::|h[Rock]|h|r", price = 30000, qty = 1 })
+    check(#L.sales == sales0 and helmLeft() == 1, "not in the ledger: no vendor sale")
+    -- the list full: selling pushes the oldest off, with no money going out: no buyback
+    for i = #shelf, 1, -1 do shelf[i] = nil end
+    for i = 1, 12 do shelf[i] = { name = "Junk " .. i, price = 5, qty = 1 } end
+    fire("MERCHANT_UPDATE")
+    clock = clock + G.VENDOR_SECS + 1
+    fire("MERCHANT_UPDATE")
+    sell({ name = "Helm", link = helmLink(), price = 30000, qty = 1 })
+    check(#shelf == 12 and #L.sales == sales0 + 1 and helmLeft() == 0, "a full list shifting: the sale counted")
+    -- the money long after the list: not that sale
+    L.buys[#L.buys].left = 1
+    table.remove(L.sales)
+    table.insert(shelf, { name = "Helm", link = helmLink(), price = 30000, qty = 1 })
+    table.remove(shelf, 1)
+    fire("MERCHANT_UPDATE")
     clock = clock + G.VENDOR_SECS + 1
     money = money + 30000
     fire("PLAYER_MONEY")
-    check(#L.sales == sales0, "money long after the click: not the sale")
+    check(#L.sales == sales0 and helmLeft() == 1, "money long after: not the sale")
+    -- closed: the list isn't read
+    fire("MERCHANT_CLOSED")
+    fire("MERCHANT_UPDATE")
+    shelf[#shelf + 1] = { name = "Helm", link = helmLink(), price = 30000, qty = 1 }
+    fire("MERCHANT_UPDATE")
+    money = money + 30000
+    fire("PLAYER_MONEY")
+    check(#L.sales == sales0, "no merchant open: no vendor sale")
     money = m0
     fire("PLAYER_MONEY")
-    _G.MerchantFrame, _G.C_Container, _G.BuybackItem, _G.ERR_AUCTION_SOLD_S = nil, nil, nil, nil
+    _G.GetNumBuybackItems, _G.GetBuybackItemInfo, _G.GetBuybackItemLink = nil, nil, nil
+    -- no Blizzard function is hooked: a hook taints the code after it (the gamepad UI's errors)
+    local hooks = 0
+    for f in io.popen("ls *.lua"):lines() do
+        local src = assert(io.open(f)):read("*a")
+        for _ in src:gmatch("hooksecurefunc%(") do hooks = hooks + 1 end
+    end
+    check(hooks == 2, "only the AH's own query hooks remain (" .. hooks .. ")")
+    _G.ERR_AUCTION_SOLD_S = nil
     ns.realm.ledger = led
     G.rebuild()
 end
