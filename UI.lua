@@ -31,7 +31,7 @@ end
 
 local function make()
     frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(460, 78 + ROWS * 18 + 40)
+    frame:SetSize(460, 78 + ROWS * 18 + 56) -- room for a four-line header
     place(frame, "main", "CENTER", "CENTER", 300, 100)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -52,7 +52,11 @@ local function make()
     rows = {}
     for i = 1, ROWS do
         local r = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r:SetPoint("TOPLEFT", 12, -64 - (i - 1) * 18)
+        if i == 1 then
+            r:SetPoint("TOPLEFT", scanText, "BOTTOMLEFT", 0, -6) -- below the header, however many lines it takes
+        else
+            r:SetPoint("TOPLEFT", rows[i - 1], "TOPLEFT", 0, -18)
+        end
         r:SetWidth(436)
         r:SetJustifyH("LEFT")
         rows[i] = r
@@ -119,21 +123,27 @@ end
 
 function U.scanLine()
     local S = ns.Scan
-    local parts = {}
+    -- line 1: the full scan; line 2: the browse cycle, the round, then the rest
+    local first
     if not S.available then
-        parts[1] = "|cffff4040no full scan API on this client|r"
+        first = "|cffff4040no full scan API on this client|r"
     elseif S.state == "waiting" then
         local w = S.waitInfo()
-        parts[1] = ("full scan: waiting for the server (%s call, %ds, %d rows arrived)"):format(w.source, w.secs, w.rows)
+        first = ("full scan: waiting for the server (%s call, %ds, %d rows arrived)"):format(w.source, w.secs, w.rows)
     elseif S.state == "reading" or S.state == "evaluating" then
-        parts[1] = "full scan: " .. S.state
+        first = "full scan: " .. S.state
     else
         local left = S.cooldownLeft()
-        parts[1] = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60)
+        first = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60)
             or (GetTime() < ns.AH.pauseUntil and "full scan ready, waiting for a quiet AH" or "full scan ready")
         if S.watch then
-            parts[1] = parts[1] .. " (watching for a late answer)"
+            first = first .. " (watching for a late answer)"
         end
+    end
+    local parts = {}
+    local x, n = ns.Browse.cycle()
+    if x then
+        parts[1] = ("round %d of %d"):format(x, n)
     end
     if ns.Browse.running() then
         local n, secs, kind = ns.Browse.progress()
@@ -142,10 +152,6 @@ function U.scanLine()
     elseif ns.Browse.last then
         parts[#parts + 1] = ("browse %s %.0fs"):format(ns.Browse.last.kind, ns.Browse.last.secs)
     end
-    local x, n = ns.Browse.cycle()
-    if x then
-        parts[#parts + 1] = ("round %d of %d"):format(x, n)
-    end
     parts[#parts + 1] = ns.Deals.waiting() .. " to check"
     if ns.db.settings.disenchant == 1 and not ns.Value.api() then
         parts[#parts + 1] = "|cffff8040disenchant deals need SkillRoute|r"
@@ -153,7 +159,7 @@ function U.scanLine()
     if not ns.marketReady() then
         parts[#parts + 1] = "|cffffcc00building market data (vendor and disenchant deals only)|r"
     end
-    return table.concat(parts, " | ")
+    return first .. "\n" .. table.concat(parts, " | ")
 end
 
 -- What the last full scan did, so its result shows without reading chat.

@@ -1265,6 +1265,9 @@ do
     check(repeats, "round order repeats every cycle (" .. #kinds .. " rounds seen)")
     ns.db.settings.vendorEvery, ns.db.settings.midEvery, ns.db.settings.lowEvery = 5, 3, 5
     check(select(2, ns.Browse.cycle()) == 60, "default settings: a 60-round cycle")
+    local l1, l2 = ns.UI.scanLine():match("^([^\n]*)\n(.*)$")
+    check(l1 and l1:find("full scan") and not l1:find("|", 1, true) and l2:find("^round %d+ of 60 | "),
+        "header: full scan alone on line 1, line 2 starts with the round\n" .. ns.UI.scanLine())
     check(alternate and seq:find("rare") and seq:find("greenHigh") and seq:find("greenLow") and seq:find("vendor"),
         "round cycle: " .. seq)
     check(ns.Browse.lastBy.rare and ns.Browse.lastBy.rare.items == 1 and ns.Browse.lastBy.greenHigh.items == 1
