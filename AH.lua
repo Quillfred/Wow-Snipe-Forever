@@ -65,6 +65,55 @@ function A.release()
     A.held = nil
 end
 
+-- 0.2.70: a new deal holds searches too (settings.dealHold seconds), so the press the alert asks
+-- for finds the AH free instead of answering the next search. Kept apart from A.held: leaving a
+-- Buy button does not end it. Meanwhile only the held deals' own checks, Post and Cancel next's
+-- checks ("sell": a press of the player's) and press probes go. A deal that is gone (bought, no
+-- longer a deal) ends its hold.
+A.dealHeld = {} -- [deal id] = untilT
+function A.holdDeal(tag, secs)
+    if secs and secs > 0 then
+        A.dealHeld[tag] = now() + secs
+    end
+end
+
+-- Whether the queue's request may go while searches are held (h: a press's hold, if any).
+local function mayGo(req, h)
+    if req.purpose == "press probe" then
+        return true
+    end
+    if h then
+        return req.tag == h.tag
+    end
+    return req.tag ~= nil and (req.tag == "sell" or A.dealHeld[req.tag] ~= nil)
+end
+
+-- Drop deal holds that ran out or whose deal is gone; true while one is left.
+local function dealHolding()
+    local t, any = now(), false
+    for tag, untilT in pairs(A.dealHeld) do
+        if t >= untilT or not ns.Deals.get(tag) then
+            A.dealHeld[tag] = nil
+        else
+            any = true
+        end
+    end
+    return any
+end
+
+-- About how long the search out still takes (its kind's average answer so far); nil: none out.
+function A.eta()
+    if not current then
+        return nil
+    end
+    local st = A.stats
+    local avg = st.answered > 0 and st.totalWait / st.answered or 0.5
+    return math.max(0, avg - (now() - current.sentAt))
+end
+
+-- A press found the AH busy: fn() runs once the AH is free (A.step), so the player hears of it.
+A.onFree = nil
+
 -- The pointer on the game's own AH window: the player is about to search, post or buy there.
 -- The game answers one request at a time, so ours wait (else theirs gets "You're doing that too
 -- fast"). Only read from the window, never changed (no taint).
@@ -173,6 +222,7 @@ end
 
 function A.close()
     A.open = false
+    A.dealHeld, A.onFree = {}, nil
     local q = queue
     queue = {}
     if current then
@@ -219,6 +269,11 @@ function A.step()
         end
         return
     end
+    if A.onFree and A.ready() then
+        local fn = A.onFree
+        A.onFree = nil
+        fn()
+    end
     if not A.open or #queue == 0 or now() < A.pauseUntil or ns.Scan.blocking() or A.playerUsingAH()
         or (ns.Buy.busy() and queue[1].purpose ~= "press probe") then -- a probe asks about that purchase
         return
@@ -227,11 +282,11 @@ function A.step()
     if h and now() >= h.untilT then
         A.held, h = nil, nil
     end
-    if h and queue[1].tag ~= h.tag and queue[1].purpose ~= "press probe" then
+    if (h or (next(A.dealHeld) and dealHolding())) and not mayGo(queue[1], h) then
         -- a press is coming: only the held tag's request goes (moved to the front), else nothing
         local found
         for i = 2, #queue do
-            if queue[i].tag == h.tag then
+            if mayGo(queue[i], h) then
                 found = i
                 break
             end

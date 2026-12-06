@@ -24,6 +24,9 @@ N.TYPES = { { "disenchant", "Disenchant" }, { "vendor", "Vendor" }, { "market", 
 N.DEFAULT = "raid" -- the one alert sound before 0.2.69
 N.BELL = "Interface\\Icons\\INV_Misc_Bell_01"
 N.BELL_FALLBACK = "Interface\\Common\\VoiceChat-Speaker" -- when the client has no bell icon
+-- the play button beside each dropdown (0.2.70): the round play-arrow button every client has
+N.PLAY = "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up"
+N.PLAY_DOWN = "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Down"
 
 local byKey, isType = {}, {}
 for _, e in ipairs(N.LIST) do
@@ -70,7 +73,7 @@ function N.forDeal(reason)
 end
 
 -- The window ---------------------------------------------------------------------------------
-local win, list, pickers = nil, nil, {}
+local win, list, pickers, players = nil, nil, {}, {}
 N.ROW_H, N.ITEM_H = 28, 16
 
 local function refresh()
@@ -139,7 +142,7 @@ end
 
 local function make()
     win = CreateFrame("Frame", "ForeverSniperSounds", UIParent, "BasicFrameTemplateWithInset")
-    win:SetSize(260, 40 + #N.TYPES * N.ROW_H)
+    win:SetSize(290, 40 + #N.TYPES * N.ROW_H)
     win:SetFrameStrata("DIALOG")
     ns.UI.place(win, "sounds", "CENTER", "CENTER", 0, 120)
     win:SetMovable(true)
@@ -174,6 +177,29 @@ local function make()
             N.openList(t[1], b)
         end)
         pickers[t[1]] = b
+        -- play: hear the type's sound without changing it
+        local p = CreateFrame("Button", nil, win)
+        p:SetSize(24, 24)
+        p:SetPoint("LEFT", b, "RIGHT", 4, 0)
+        p:SetNormalTexture(N.PLAY)
+        p:SetPushedTexture(N.PLAY_DOWN)
+        p:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        p:SetScript("OnClick", function()
+            N.play(N.choice(t[1]))
+        end)
+        p:SetScript("OnEnter", function(self)
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText("Play " .. t[2] .. "'s sound")
+                GameTooltip:Show()
+            end
+        end)
+        p:SetScript("OnLeave", function()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
+        end)
+        players[t[1]] = p
     end
     refresh()
     win:Hide()
@@ -232,7 +258,7 @@ end
 
 -- for tests
 function N.frames()
-    return win, list, pickers
+    return win, list, pickers, players
 end
 
 return N

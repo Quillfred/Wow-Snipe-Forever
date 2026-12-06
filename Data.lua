@@ -26,6 +26,7 @@ D.SETTINGS = {
     depositRate = { 0.6, 0, 10 }, -- 24 h relist deposit as a share of vendor price (measured in game: 60%)
     relists = { 1, 0, 10 }, -- expected failed relists per unit
     recheckAge = { 8, 1, 120 }, -- seconds a deal's auctions stay trusted
+    dealHold = { 8, 0, 60 }, -- seconds other searches wait after a new deal is found, so a press finds the AH free (0: off)
     quoteTolerance = { 0.05, 0, 0.5 }, -- commodity quote may exceed what we saw by this much
     testCap = { 50000, 1, 10000000 }, -- the buy test never spends more (5g)
     dePct = { 0.85, 0.05, 0.99 }, -- buy for disenchanting at most at this share of its value

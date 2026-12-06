@@ -297,6 +297,8 @@ local function frameStub()
     function f:Hide() self.shown = false end
     function f:SetShown(on) self.shown = on and true or false end
     function f:IsShown() return self.shown end
+    function f:SetNormalTexture(t) self.normalTexture = t end
+    function f:SetPushedTexture(t) self.pushedTexture = t end
     setmetatable(f, { __index = function()
         return function() return f end
     end })
@@ -531,8 +533,11 @@ fire("ADDON_LOADED", "ForeverSniper")
 check(ns.db.settings.maxPct == 0.70, "invalid setting reset on load")
 check(ns.db.settings.depositRate == 0.6, "measured deposit rate is the default")
 check(ns.db.settings.resaleNeedsSales == 1, "a resale needs seen sales by default")
+check(ns.db.settings.dealHold == 8, "a new deal holds searches 8 s by default")
 -- most tests below price resales from listings alone; the 0.2.68 block tests the sales gate
 ns.db.settings.resaleNeedsSales = 0
+-- and most search on through new deals; the 0.2.70 block tests the deal hold
+ns.db.settings.dealHold = 0
 fire("PLAYER_LOGIN")
 check(ns.realm.items[JUNK] == nil and ns.realm.items[COMMODITY] ~= nil, "corrupt item dropped, good kept")
 
@@ -4620,6 +4625,28 @@ do
     pickers.vendor.scripts.OnClick(pickers.vendor)
     pickers.market.scripts.OnClick(pickers.market)
     check(list:IsShown() and list.kind == "market", "another picker moves the list")
+    -- 0.2.70: a play button beside each picker plays its type's sound, the choice unchanged
+    local _, _, _, players = N.frames()
+    local pv = players.vendor
+    check(players.disenchant and players.market and pv and pv.normalTexture == N.PLAY and pv.pushedTexture == N.PLAY_DOWN,
+        "a play button per type, with the play icon")
+    list:Hide()
+    local n1 = #played
+    pv.scripts.OnClick(pv)
+    check(#played == n1 + 1 and played[#played][1] == 120 and ns.db.sounds.vendor == "coin", "play: Vendor's sound (coins), still picked")
+    players.market.scripts.OnClick(players.market)
+    check(#played == n1 + 2 and played[#played][1] == 12889 and ns.db.sounds.market == "alarm", "play: Resale's own sound")
+    players.disenchant.scripts.OnClick(players.disenchant)
+    check(#played == n1 + 2, "play with None picked: silent")
+    local tipText
+    local realTip = _G.GameTooltip
+    _G.GameTooltip = setmetatable({ SetText = function(_, t) tipText = t end, Hide = function() tipText = "hidden" end },
+        { __index = function() return function() end end })
+    pv.scripts.OnEnter(pv)
+    check(tipText == "Play Vendor's sound", "play button tooltip: " .. tostring(tipText))
+    pv.scripts.OnLeave(pv)
+    check(tipText == "hidden", "and it goes")
+    _G.GameTooltip = realTip
     N.set("market", "bogus")
     N.set("bogus", "coin")
     check(ns.db.sounds.market == "alarm" and ns.db.sounds.bogus == nil, "only known types and sounds are saved")
@@ -4662,6 +4689,139 @@ do
     check(N.bellTexture == N.BELL, "the bell icon when the client has it")
     _G.GetFileIDFromPath = nil
     _G.PlaySound, _G.RaidNotice_AddMessage = realPlay, realNotice
+end
+
+-- 0.2.70: a deal missed because the AH was answering a search when the player pressed. A new deal
+-- holds other searches (dealHold), so the press it asks for finds the AH free; a press that still
+-- finds it busy says about how long, and says when it is free.
+do
+    local Dl, Bu, A, U = ns.Deals, ns.Buy, ns.AH, ns.UI
+    local AHs = C_AuctionHouse
+    local realReady = AHs.IsThrottledMessageSystemReady
+    local ready = true
+    AHs.IsThrottledMessageSystemReady = function() return ready end
+    local DH, OT2, OT3 = 13911, 13912, 13913
+    items[DH] = { name = "Held Charm", vendor = 300000, classID = 15, quality = 1 }
+    items[OT2] = { name = "Waiting Charm", vendor = 300000, classID = 15, quality = 1 }
+    items[OT3] = { name = "Third Charm", vendor = 300000, classID = 15, quality = 1 }
+    searchResults[DH] = { item = { { 100000, 1, 9971 } } }
+    searchResults[OT2] = { item = { { 100000, 1, 9972 } } }
+    searchResults[OT3] = { item = { { 100000, 1, 9973 } } }
+    local function sentFor(id)
+        local n = 0
+        for _, c in ipairs(callsNamed("SendSearchQuery")) do
+            if c.args[1] and c.args[1].itemID == id then n = n + 1 end
+        end
+        return n
+    end
+    local s = ns.db.settings
+    s.dealHold = 8
+    Dl.clear()
+    clock = clock + 30
+    Dl.check(DH, true)
+    tick(5)
+    check(Dl.get(DH) ~= nil and A.dealHeld[DH] and near(A.dealHeld[DH] - clock, 8, 0.6), "a new deal holds searches dealHold s")
+    -- held: another check waits; the deal's own re-check, a Post next check and a press probe go
+    local o0, d0 = sentFor(OT2), sentFor(DH)
+    Dl.check(OT2, true)
+    Dl.check(DH, false)
+    tick(5)
+    check(sentFor(DH) == d0 + 1 and sentFor(OT2) == o0, "deal held: its own re-check goes, another check waits")
+    local sold, probed
+    A.request({ key = A.plainKey(OT3), purpose = "post check", tag = "sell", cb = function(res) sold = res ~= nil end })
+    tick(5)
+    check(sold and sentFor(OT2) == o0, "a Post next check (the player's press) goes through a deal hold")
+    A.request({ key = A.plainKey(OT3), purpose = "press probe", cb = function(res) probed = res ~= nil end })
+    tick(5)
+    check(probed and sentFor(OT2) == o0, "a press probe goes through a deal hold")
+    -- leaving a Buy button (A.release) does not end it
+    A.hold(DH, 10)
+    A.release()
+    tick(5)
+    check(sentFor(OT2) == o0 and A.dealHeld[DH], "leaving a Buy button keeps the deal hold")
+    -- it runs out by itself
+    clock = clock + 8
+    tick(5)
+    check(sentFor(OT2) == o0 + 1 and A.dealHeld[DH] == nil and A.dealHeld[OT2],
+        "the deal hold runs out: the other check goes (a deal too: held in turn)")
+    -- a deal that is gone ends its hold at once
+    Dl.clear()
+    Dl.check(DH, true)
+    tick(5)
+    check(A.dealHeld[DH], "held again for a new deal")
+    o0 = sentFor(OT2)
+    Dl.done(DH)
+    Dl.check(OT2, true)
+    tick(5)
+    check(sentFor(OT2) == o0 + 1 and A.dealHeld[DH] == nil, "the deal gone (bought): its hold ends at once")
+    -- closing the AH ends every hold
+    Dl.clear()
+    Dl.check(DH, true)
+    tick(5)
+    local realOpen = A.open
+    A.close()
+    check(next(A.dealHeld) == nil, "AH closed: no deal hold left")
+    A.open = realOpen
+    -- dealHold 0: no hold
+    s.dealHold = 0
+    Dl.clear()
+    Dl.check(DH, true)
+    tick(5)
+    check(Dl.get(DH) ~= nil and next(A.dealHeld) == nil, "dealHold 0: a new deal holds nothing")
+    -- a press with a search out: nothing sent, about how long said, and said again when free
+    clock = clock + 30
+    Dl.check(DH, true)
+    tick(5)
+    check(A.eta() == nil, "no search out: no wait to tell")
+    local answered
+    A.request({ key = A.plainKey(OT3), purpose = "test", cb = function(res) answered = res ~= nil end })
+    A.step()
+    check(A.busy(), "a search out")
+    local avg = A.stats.totalWait / A.stats.answered
+    clock = clock + avg / 2
+    check(near(A.eta(), avg / 2, 0.001), "the wait left: the average answer less the time out")
+    clock = clock + avg
+    check(A.eta() == 0, "never a negative wait")
+    clock = clock - avg
+    ready = false
+    local b0 = #callsNamed("PlaceBid")
+    inPress = true; Bu.press(DH); inPress = false
+    check(#callsNamed("PlaceBid") == b0 and U.statusText():find(("answering a search (about %.1fs): press again when it says free")
+        :format(avg / 2), 1, true), "AH busy: about how long it takes: " .. U.statusText())
+    tick(1)
+    check(A.onFree and not U.statusText():find("free:", 1, true), "not free while the throttle says no")
+    ready = true
+    tick(10)
+    check(answered and U.statusText():find("the auction house is free: press now to buy Held Charm", 1, true)
+        and A.onFree == nil, "free: the player is told to press now")
+    inPress = true; Bu.press(DH); inPress = false
+    check(#callsNamed("PlaceBid") == b0 + 1, "and that press buys")
+    tick(30)
+    -- told nothing when the deal went meanwhile
+    Dl.clear()
+    clock = clock + 30
+    Dl.check(DH, true)
+    tick(5)
+    A.request({ key = A.plainKey(OT3), purpose = "test", cb = function() end })
+    A.step()
+    ready = false
+    local realEta = A.eta
+    A.eta = function() return nil end
+    inPress = true; Bu.press(DH); inPress = false
+    A.eta = realEta
+    check(U.statusText():find("answering a search: press again", 1, true), "no search timing: no estimate said")
+    Dl.done(DH)
+    ns.UI.status("other news")
+    ready = true
+    local realPrint, errs = ns.print, 0
+    ns.print = function(t) if tostring(t):find("^error") then errs = errs + 1 end end
+    tick(1)
+    ns.print = realPrint
+    check(U.statusText() == "other news" and A.onFree == nil and errs == 0, "the deal gone meanwhile: nothing said")
+    tick(10)
+    AHs.IsThrottledMessageSystemReady = realReady
+    s.dealHold = 0
+    Dl.clear()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

@@ -873,6 +873,7 @@ function L.check(id, front, test, done)
             byId[id] = deal
             sortList()
             if not old then
+                ns.AH.holdDeal(id, ns.db.settings.dealHold) -- the press the alert asks for finds the AH free
                 ns.UI.alert(deal)
             end
         elseif old and not res then

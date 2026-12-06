@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.69.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.70.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -259,6 +259,7 @@ and how long the last purchase took to be answered.
 | maxSellerShare | 0.8 | skip items where one seller holds more of the cheap listings |
 | depositRate / relists | 0.6 / 1 | lost deposit = vendor price × rate × expected failed relists (0.6 = 24 h, measured; 8 h is 0.2, 2 h is 0.05) |
 | recheckAge | 8 | seconds a deal's auctions are trusted |
+| dealHold | 8 | seconds other searches wait after a new deal is found, so your press finds the AH free (0: off) |
 | quoteTolerance | 0.05 | how far a commodity quote may rise above what was seen |
 | testCap | 50000 | the buy test never spends more (5g) |
 | sound | 1 | 0 turns the alert sound off |
@@ -666,6 +667,24 @@ deal uses Resale's sound. Every type starts on the raid warning, the one sound b
   closing.
 - `/snipe set sound 0` still turns every alert sound off.
 - Without a bell icon in the client, the button shows the speaker icon instead.
+
+### A press never lands on a search (0.2.70)
+
+The game answers one AH request at a time, and there is no way to stop a search it is already
+answering. A purchase sent meanwhile can be held or dropped, so a press sends nothing then. The
+miss came from the moment a deal is found: the next search went out at once, and your press,
+a second or two later, landed on it.
+
+- A new deal now holds other searches for `dealHold` seconds (8, the same as `recheckAge`, how
+  long a deal is trusted without a re-check). Your press finds the AH free. Meanwhile only that
+  deal's own re-check, Post and Cancel next's checks (your presses) and press probes go. The hold
+  ends early when the deal is bought or gone, and leaving a Buy button does not end it. Searching
+  pauses at most `dealHold` seconds per new deal; `/snipe set dealHold 0` turns it off.
+- A press that still finds the AH busy says about how long the search has left (from the average
+  answer time so far), then says "the auction house is free: press now to buy ..." the moment
+  it is. Nothing is said if the deal went meanwhile.
+- The Deal sounds window has a play button beside each type's dropdown: it plays that type's
+  sound without changing it.
 
 ## Not yet
 

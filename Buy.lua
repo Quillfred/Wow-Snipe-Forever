@@ -103,12 +103,21 @@ end
 
 -- The AH is answering a search: a purchase sent now could be held or dropped (no answer). Nothing
 -- is sent; searches wait a moment (AH.hold) so the next press finds the AH free.
+-- The player is told how long it should take, and told again the moment the AH is free (0.2.70).
 local function paced(id)
     if ns.AH.ready() then
         return true
     end
     ns.AH.hold(id, B.PACE_HOLD)
-    say("the auction house is answering a search: press again in a moment")
+    local eta = ns.AH.eta()
+    say("the auction house is answering a search" .. (eta and (" (about %.1fs)"):format(eta) or "")
+        .. ": press again when it says free")
+    ns.AH.onFree = function()
+        local d = ns.Deals.get(id)
+        if d then
+            say("the auction house is free: press now to buy " .. d.name)
+        end
+    end
     return false
 end
 
