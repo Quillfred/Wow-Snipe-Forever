@@ -21,7 +21,7 @@ A.stats = { sent = 0, answered = 0, timeouts = 0, totalWait = 0 }
 -- ahead) and seconds waiting for answers, and timeouts. req.stat, when given, adds up the same
 -- for one deal check.
 A.uses = {}
-A.PURPOSES = { "browse", "deal check", "re-check", "name lookup", "filter test", "test", "other" }
+A.PURPOSES = { "browse", "deal check", "re-check", "press probe", "name lookup", "filter test", "test", "other" }
 -- Seconds while running at the open AH: nothing sent or queued (idle), waiting for a full scan's
 -- answer (scanWait: everything holds), and with a request out or queued (busy).
 A.time = { idle = 0, scanWait = 0, busy = 0 }
@@ -188,7 +188,8 @@ function A.step()
         end
         return
     end
-    if not A.open or #queue == 0 or now() < A.pauseUntil or ns.Scan.blocking() or ns.Buy.busy() then
+    if not A.open or #queue == 0 or now() < A.pauseUntil or ns.Scan.blocking()
+        or (ns.Buy.busy() and queue[1].purpose ~= "press probe") then -- a probe asks about that purchase
         return
     end
     if not throttleOk() then

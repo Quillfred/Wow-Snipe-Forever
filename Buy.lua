@@ -10,10 +10,25 @@ ns.Buy = B
 
 B.PENDING_WAIT = 10 -- seconds a sent purchase blocks the next one while its answer is awaited
 B.QUOTE_LIFE = 30 -- seconds a commodity quote may be confirmed after it arrived
+B.PROBE_AFTER = 2 -- seconds without an answer before a gear press's auction is searched for
+B.WIN_MSG = 10 -- seconds an answered purchase's own "You won" message may follow it
+B.LATE_KEEP = 3600 -- seconds an unanswered purchase can still be confirmed (chat message, mail)
 
 local AH
 local pending -- purchase sent, answer awaited: { kind, id, auctionID, qty, total, at }
 local quote -- commodity quote: { id, qty, seenTotal, worth, test, at, unit, total }
+local late = {} -- purchases the game never answered: confirmed later by its message or the mail
+local wins = {} -- answered purchases whose "You won" message may still come: { name, at }
+
+-- An auction is bought once: a press on it replaces an older unanswered press on it.
+local function dropLate(auctionID)
+    for i = #late, 1, -1 do
+        if auctionID and late[i].auctionID == auctionID then
+            table.remove(late, i)
+        end
+    end
+end
+
 B.stats = { bought = 0, spent = 0, lastMs = nil }
 
 local function gt()
@@ -40,12 +55,22 @@ end
 B.cancelQuote = cancelQuote
 
 function B.busy()
+    if pending and pending.kind == "item" and not pending.probing and gt() - pending.at > B.PROBE_AFTER then
+        B.probe(pending)
+    end
     if pending and gt() - pending.at > B.PENDING_WAIT then
         ns.print("no answer to the last purchase; check your bags and mail")
         B.lastAnswer = { at = time(), what = "no answer in " .. B.PENDING_WAIT .. "s" }
         local id = pending.id
+        late[#late + 1] = pending
         pending = nil
         ns.Deals.check(id, true) -- the window shows what is still listed
+    end
+    while late[1] and gt() - late[1].at > B.LATE_KEEP do
+        table.remove(late, 1)
+    end
+    while wins[1] and gt() - wins[1].at > B.WIN_MSG do
+        table.remove(wins, 1)
     end
     if quote and gt() - quote.at > B.QUOTE_LIFE + 5 then
         cancelQuote("quote expired; press again for a new one")
@@ -80,7 +105,7 @@ local function confirm(q, name)
     quote = nil
     if send("ConfirmCommoditiesPurchase", q.id, q.qty) then
         pending = { kind = "commodity", id = q.id, qty = q.qty, total = q.total, at = gt(), reason = q.reason,
-            deMat = q.deMat, dePer = q.dePer, quote = q, auto = q.auto }
+            deMat = q.deMat, dePer = q.dePer, quote = q, auto = q.auto, name = name, wall = time() }
         say(("buying %d x %s for %s"):format(q.qty, name, ns.money(q.total)))
     elseif q.auto then
         B.needPress(q)
@@ -160,9 +185,10 @@ function B.press()
         return say("not enough gold for " .. d.name)
     end
     if send("PlaceBid", a.auctionID, a.u) then
+        dropLate(a.auctionID)
         ns.Deals.ownBuy(a.auctionID)
         pending = { kind = "item", id = d.id, auctionID = a.auctionID, total = a.u, at = gt(), reason = a.reason,
-            deMat = a.deMat, dePer = a.dePer, link = a.link }
+            deMat = a.deMat, dePer = a.dePer, link = a.link, itemKey = a.itemKey, name = d.name, wall = time() }
         say("buying " .. d.name .. " for " .. ns.money(a.u))
     end
 end
@@ -194,9 +220,11 @@ function B.onQuoteFailed()
     end
 end
 
-local function bought()
-    local p = pending
-    pending = nil
+local function bought(p)
+    if p == pending then
+        pending = nil
+    end
+    wins[#wins + 1] = { name = p.name, at = gt() }
     B.stats.bought = B.stats.bought + 1
     local d = ns.Deals.get(p.id)
     local src = d and d.src or "?"
@@ -221,7 +249,7 @@ end
 
 function B.onCommodityBought()
     if pending and pending.kind == "commodity" then
-        ns.Deals.done(bought().id)
+        ns.Deals.done(bought(pending).id)
     end
 end
 
@@ -251,9 +279,101 @@ end
 function B.onItemBought(auctionID)
     if pending and pending.kind == "item" and (auctionID == nil or auctionID == pending.auctionID) then
         B.lastAnswer = { at = time(), what = "bought", ms = (gt() - pending.at) * 1000 }
-        local p = bought()
+        local p = bought(pending)
         ns.Deals.boughtAuction(p.id, p.auctionID)
+        return
     end
+    for i, p in ipairs(late) do
+        if auctionID ~= nil and p.auctionID == auctionID then
+            return B.confirmLate(i, "the game answered late")
+        end
+    end
+end
+
+-- A purchase the game didn't answer in time turned out bought: counted now.
+function B.confirmLate(i, how)
+    local p = table.remove(late, i)
+    B.lastAnswer = { at = time(), what = "bought (" .. how .. ")", ms = (gt() - p.at) * 1000 }
+    bought(p)
+    if p.kind == "item" then
+        ns.Deals.boughtAuction(p.id, p.auctionID)
+    else
+        ns.Deals.done(p.id)
+    end
+    say(("bought %s after all (%s)"):format(p.name or ("item " .. p.id), how))
+end
+
+-- Two seconds without an answer to a gear press: is its auction still listed? Buying the same
+-- auction twice is impossible, so a press again on a listed one can't buy twice.
+function B.probe(p)
+    p.probing = true
+    ns.Deals.probe(p.id, p.itemKey, p.auctionID, function(listed, why)
+        if pending ~= p then
+            return -- answered meanwhile
+        end
+        pending = nil
+        late[#late + 1] = p -- the game may still say it was bought (message, mail)
+        local name = p.name or ("item " .. p.id)
+        B.lastAnswer = { at = time(), ms = (gt() - p.at) * 1000, what = ("no answer in %ds; its auction %s"):format(
+            B.PROBE_AFTER, listed and "still listed" or listed == false and "gone" or ("not checked (" .. tostring(why) .. ")")) }
+        if listed then
+            ns.Deals.touch(p.id)
+            say(("not bought: %s is still listed (the game didn't answer the press): press again"):format(name))
+        elseif listed == false then
+            ns.Deals.goneAtPress(p.id, p.auctionID)
+            local left = ns.Deals.get(p.id)
+            say(("not bought: %s is gone, someone was faster%s"):format(name,
+                left and ("; %d more %s: press again"):format(#left.auctions, #left.auctions == 1 and "copy" or "copies") or ""))
+        else
+            ns.Deals.check(p.id, true)
+            say(("no answer to the press on %s, nor to its search: check your bags and mail"):format(name))
+        end
+    end)
+end
+
+-- CHAT_MSG_SYSTEM: "You won an auction for X" (ERR_AUCTION_WON_S) is a purchase answer too.
+function B.onSystemMessage(msg)
+    local pat = type(msg) == "string" and ns.Ledger.subjectPattern(ERR_AUCTION_WON_S)
+    local name = pat and msg:match(pat)
+    if not name then
+        return
+    end
+    name = ns.Ledger.linkName(name) or name
+    if pending and pending.name == name then
+        B.lastAnswer = { at = time(), what = "bought (won message)", ms = (gt() - pending.at) * 1000 }
+        local p = bought(pending)
+        table.remove(wins) -- this message was its own
+        if p.kind == "item" then
+            ns.Deals.boughtAuction(p.id, p.auctionID)
+        else
+            ns.Deals.done(p.id)
+        end
+        return
+    end
+    -- an answered purchase's own message is not proof of an older unanswered one
+    for i, w in ipairs(wins) do
+        if w.name == name and gt() - w.at <= B.WIN_MSG then
+            table.remove(wins, i)
+            return
+        end
+    end
+    for i, p in ipairs(late) do
+        if p.name == name then
+            return B.confirmLate(i, "won message")
+        end
+    end
+end
+
+-- An "Auction won" invoice no recorded purchase accounts for (Ledger): an unanswered purchase of
+-- that item at that price, sent within 5 minutes, was bought.
+function B.onWonMail(name, bid, sent)
+    for i, p in ipairs(late) do
+        if p.name == name and p.total == bid and math.abs(sent - p.wall) <= 300 then
+            B.confirmLate(i, "mail")
+            return true
+        end
+    end
+    return false
 end
 
 -- The game's name for an auction house error code (Enum.AuctionHouseError), else the code.
@@ -305,6 +425,9 @@ function B.onBlocked(fn)
 end
 
 function B.onClose()
+    if pending then
+        late[#late + 1] = pending
+    end
     quote, pending = nil, nil
 end
 

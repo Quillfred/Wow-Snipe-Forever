@@ -757,16 +757,47 @@ function L.top()
     return L.list[1]
 end
 
--- The top deal when its re-check is due (it must still be fresh when Buy next is pressed).
+-- The top deal when its re-check is due: every TOP_RECHECK seconds while it waits for a press
+-- (cheap items go in 0-6 s), so a gone deal leaves the window before the press.
+L.TOP_RECHECK = 3
 function L.topDue()
     local top = L.list[1]
-    if top and not checking[top.id] and gt() - top.checkedAt > ns.db.settings.recheckAge * 0.6 then
+    if top and not checking[top.id] and gt() - top.checkedAt > L.TOP_RECHECK then
         return top
     end
 end
 
 function L.age(d)
     return gt() - d.checkedAt
+end
+
+-- A gear press the game didn't answer: one search of its auction's key. cb(true) when the auction
+-- is still listed, cb(false) when it is gone, cb(nil, why) with no answer.
+function L.probe(id, itemKey, auctionID, cb)
+    if not itemKey then
+        return cb(nil, "no item key")
+    end
+    local stat = { searches = 0, queue = 0, answer = 0, timeouts = 0, started = gt() }
+    searchAll(id, { itemKey }, function(res, why)
+        if not res then
+            return cb(nil, why or "no answer")
+        end
+        for _, r in ipairs(res.rows) do
+            if r.auctionID == auctionID then
+                return cb(true)
+            end
+        end
+        cb(false)
+    end, true, "press probe", stat)
+end
+
+-- The deal's auctions were just seen listed (a probe): fresh again.
+function L.touch(id)
+    local d = byId[id]
+    if d then
+        d.checkedAt = gt()
+        ns.UI.refresh()
+    end
 end
 
 -- After a gear purchase: the deal is searched again before the next press (the bucket's

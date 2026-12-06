@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.40.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.41.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -155,6 +155,22 @@ counts the checks this saved (each item at each price once).
 Gold (0.2.40): a check that failed only because the price was over the spend cap or your gold
 ("spend cap or money") is not remembered for the hour: a browse row at that price is taken again
 after 5 minutes, or at once when your gold has risen; a full-scan candidate is checked again.
+
+Unanswered presses (0.2.41): if the game sends no answer to a gear press within 2 s, the sniper
+searches that auction's item key once (this search may go out while the purchase waits):
+- the auction is gone: "not bought: X is gone, someone was faster", noted as missed, and the next
+  copy (or deal) shows;
+- it is still listed: "not bought: X is still listed (the game didn't answer the press): press
+  again". The next press goes at once. The same auction can't be bought twice, so this can't
+  double-buy, and an older unanswered press on that auction is dropped.
+- A purchase the game answers late still counts. So does the chat message "You won an auction for
+  X" (counted even if the AH event never comes), and an "Auction won" mail at that price, within
+  5 minutes of an unanswered press, that no recorded purchase accounts for. A message that
+  belongs to a purchase already answered (within 10 s) is not taken as proof of an older one.
+
+The top deal is re-checked every 3 s after its last check while it waits for a press
+(`TOP_RECHECK`; it was 0.6 x recheckAge, about 5 s), so a deal that is gone leaves the window before
+you press. While a deal waits, this costs one search about every 3.5-4 s, taken between browse pages.
 
 Sale speed notice (0.2.40): until 6 hours of close full-scan pairs (at most 2 h apart) have been
 watched in the last 7 days, the window says "resale deals need 6 h of watched scans (X h so far):

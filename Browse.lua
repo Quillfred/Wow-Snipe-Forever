@@ -392,7 +392,7 @@ local function canStart()
         return false
     end
     local top = ns.Deals.top()
-    return not top or ns.Deals.age(top) <= ns.db.settings.recheckAge * 0.6
+    return not top or ns.Deals.age(top) <= ns.Deals.TOP_RECHECK
 end
 
 local function stop(why, full)

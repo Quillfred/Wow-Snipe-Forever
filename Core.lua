@@ -218,6 +218,10 @@ local function loaded(id, ok)
         end
     end
 end
+handlers.CHAT_MSG_SYSTEM = function(msg)
+    ns.Buy.onSystemMessage(msg)
+end
+
 handlers.MAIL_INBOX_UPDATE = function()
     ns.Ledger.readInbox()
 end
@@ -283,6 +287,7 @@ f:SetScript("OnUpdate", function(_, elapsed)
         return
     end
     local ok, err = pcall(function()
+        ns.Buy.busy() -- purchase timers (probe, timeout) run even while a search is out
         ns.Scan.step()
         ns.Deals.step()
         ns.Browse.step()

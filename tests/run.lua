@@ -2167,6 +2167,107 @@ do
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
 end
 
+-- 0.2.41: a gear press the game doesn't answer: its auction is searched for after 2 s; late
+-- answers, the "You won" message and the mail still count; the top deal is re-checked every 3 s.
+do
+    local Dl, Bu = ns.Deals, ns.Buy
+    local MG = 13103
+    items[MG] = { name = "Arcane Tome", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[MG] = h
+    _G.ERR_AUCTION_WON_S = "You won an auction for %s"
+    local function fresh(rows)
+        ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+        searchResults[MG] = { item = rows }
+        Dl.check(MG, true)
+        tick(10)
+        return Dl.get(MG)
+    end
+    -- gone: someone was faster; the next copy shows
+    local d = fresh({ { 200000, 1, 921 }, { 210000, 1, 922 } })
+    check(d and Dl.topDue() == nil, "a just-checked top deal is not due")
+    clock = clock + Dl.TOP_RECHECK + 0.1
+    check(Dl.topDue() == d, "the top deal is re-checked every 3 s while it waits for a press")
+    d = fresh({ { 200000, 1, 921 }, { 210000, 1, 922 } })
+    local m0, b0, n0 = Dl.missedCount, Bu.stats.bought, #callsNamed("PlaceBid")
+    press()
+    searchResults[MG] = { item = { { 210000, 1, 922 } } }
+    tick(15) -- 1.5 s: not yet
+    check(ns.UI.statusText():find("buying"), "no probe before 2 s")
+    tick(15)
+    d = Dl.get(MG)
+    check(d and #d.auctions == 1 and d.auctions[1].auctionID == 922 and Dl.missedCount == m0 + 1
+        and ns.UI.statusText():find("gone, someone was faster; 1 more copy"), "no answer in 2 s, auction gone: missed, next copy")
+    check(Bu.lastAnswer.what:find("its auction gone"), "last press: no answer, auction gone")
+    -- still listed: press again at once
+    d = fresh({ { 200000, 1, 931 } })
+    press()
+    tick(30)
+    check(ns.UI.statusText():find("still listed") and Dl.get(MG) and Dl.age(Dl.get(MG)) < 1,
+        "no answer, auction still listed: press again (the deal is fresh)")
+    press()
+    check(#callsNamed("PlaceBid") == n0 + 3 and callsNamed("PlaceBid")[n0 + 3].args[1] == 931, "the press goes again at once")
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 931)
+    check(Bu.stats.bought == b0 + 1, "the second press bought it, counted once")
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 931)
+    check(Bu.stats.bought == b0 + 1, "a repeated answer is not counted again")
+    -- a late answer still counts
+    d = fresh({ { 200000, 1, 941 } })
+    press()
+    tick(30)
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 941)
+    check(Bu.stats.bought == b0 + 2 and ns.UI.statusText():find("bought Arcane Tome after all %(the game answered late%)"),
+        "an answer after the probe still counts")
+    -- the "You won" message is an answer
+    d = fresh({ { 200000, 1, 951 } })
+    press()
+    fire("CHAT_MSG_SYSTEM", "You won an auction for Arcane Tome")
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 951)
+    check(Bu.stats.bought == b0 + 3 and Bu.lastAnswer.what == "bought (won message)", "the won message counts as bought, once")
+    -- an unanswered press, then a normal purchase: its own message doesn't confirm the old one
+    -- (another item: this session's buys of the first are at its cap)
+    ns.realm.items[MG] = nil
+    MG = 13104
+    items[MG] = { name = "Arcane Codex", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    ns.realm.items[MG] = h
+    d = fresh({ { 200000, 1, 961 }, { 200000, 1, 962 } })
+    press()
+    searchResults[MG] = { item = { { 200000, 1, 962 } } }
+    tick(30) -- 961 gone (maybe ours: kept for the message or mail)
+    press()
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 962)
+    fire("CHAT_MSG_SYSTEM", "You won an auction for Arcane Codex")
+    check(Bu.stats.bought == b0 + 4, "a normal purchase's own message is not proof of the older press")
+    -- ...but its mail is: an "Auction won" invoice no recorded purchase accounts for
+    local led = ns.realm.ledger
+    ns.Ledger.wonMail(led, "Arcane Codex", 200000, wall) -- the recorded purchase's own mail
+    check(Bu.stats.bought == b0 + 4, "a recorded purchase's mail matches it")
+    ns.Ledger.wonMail(led, "Arcane Codex", 190000, wall)
+    check(Bu.stats.bought == b0 + 4, "a mail at another price confirms nothing")
+    ns.Ledger.wonMail(led, "Arcane Codex", 200000, wall)
+    check(Bu.stats.bought == b0 + 5 and ns.UI.statusText():find("after all %(mail%)"), "the unanswered press's mail: bought")
+    ns.Ledger.wonMail(led, "Arcane Codex", 200000, wall)
+    check(Bu.stats.bought == b0 + 5, "a third mail confirms nothing")
+    -- a press answered by its message, then another message: that one is the unanswered press's
+    ns.realm.items[MG] = nil
+    MG = 13105
+    items[MG] = { name = "Arcane Folio", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    ns.realm.items[MG] = h
+    d = fresh({ { 200000, 1, 981 }, { 200000, 1, 982 } })
+    press()
+    searchResults[MG] = { item = { { 200000, 1, 982 } } }
+    tick(30) -- 981: no answer, gone
+    press()
+    fire("CHAT_MSG_SYSTEM", "You won an auction for Arcane Folio") -- 982's
+    check(Bu.stats.bought == b0 + 6, "the pending press's message")
+    fire("CHAT_MSG_SYSTEM", "You won an auction for Arcane Folio")
+    check(Bu.stats.bought == b0 + 7 and ns.UI.statusText():find("after all %(won message%)"),
+        "a second message: the unanswered press was bought")
+    Dl.clear()
+    ns.realm.items[MG] = nil
+end
+
 -- 0.2.40: a check that failed only on gold is not remembered; watched time; the ledger.
 do
     local V, Dl, B, G, st = ns.Value, ns.Deals, ns.Browse, ns.Ledger, ns.db.settings

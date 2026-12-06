@@ -83,6 +83,22 @@ function G.bought(id, key, name, qty, cost, reason, at)
         reason = reason or "?", left = qty }
 end
 
+-- An "Auction won" invoice: a recorded purchase's mail, or proof that an unanswered press bought.
+function G.wonMail(l, name, bid, sent)
+    for _, b in ipairs(l.buys) do
+        if not b.mailed and b.name == name and b.cost == bid and math.abs(b.at - sent) <= 300 then
+            b.mailed = true
+            return
+        end
+    end
+    if ns.Buy.onWonMail(name, bid, sent) then
+        local b = l.buys[#l.buys]
+        if b then
+            b.mailed = true
+        end
+    end
+end
+
 -- A sale from an invoice: its net against the oldest unsold purchases of that name.
 local function sold(l, name, qty, net, at)
     local need, cost, matched = qty, 0, 0
@@ -167,6 +183,11 @@ function G.readInbox()
                 if not seenBefore(l, "s|" .. name .. "|" .. bid .. "|" .. count, sent, used) then
                     sold(l, name, count, net, sent)
                     G.stats.sales, changed = G.stats.sales + 1, true
+                end
+            elseif kind == "buyer" and type(name) == "string" and P.finite(bid) then
+                count = P.finite(count) and count > 0 and count or 1
+                if not seenBefore(l, "b|" .. name .. "|" .. bid .. "|" .. count, sent, used) then
+                    G.wonMail(l, name, bid, sent)
                 end
             elseif kind == nil and type(subject) == "string" and soldPat and subject:match(soldPat) then
                 noInvoice = noInvoice + 1 -- its invoice is not loaded yet: counted on a later reading
