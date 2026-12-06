@@ -109,7 +109,8 @@ function D.load(raw, day)
         raw.windows = {}
     end
     for k, w in pairs(raw.windows) do
-        if (k ~= "main" and k ~= "report" and k ~= "de") or type(w) ~= "table" or not ANCHORS[w[1]]
+        -- an old "de" spot (the floating Disenchant button before 0.2.67) is dropped
+        if (k ~= "main" and k ~= "report") or type(w) ~= "table" or not ANCHORS[w[1]]
             or not ANCHORS[w[2]] or not P.finite(w[3]) or not P.finite(w[4]) then
             raw.windows[k] = nil
         end

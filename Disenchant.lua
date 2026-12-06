@@ -129,9 +129,10 @@ function E.macro(n)
     return ("/cast %s\n/use %d %d"):format(spell, n.bag, n.slot)
 end
 
--- With the ledger window open the button covers Post next and its text: one spot to press,
--- Disenchant while something waits to be disenchanted, Post next once it is done. Elsewhere it
--- floats where you put it. Out of combat only (a secure button can't move in combat).
+-- The button only shows in Post next's place: while the ledger window is open and something waits
+-- to be disenchanted it covers Post next and its text (Disenchant, then Post next once it is done).
+-- Otherwise it is hidden; its key binding still works (a hidden secure button still takes a
+-- binding's click). Out of combat only (a secure button can't move, show or hide in combat).
 E.DOCK_EXTRA = 202 -- covers Post next's text too, so the item's name fits
 local docked = false
 function E.place()
@@ -143,17 +144,16 @@ function E.place()
         return
     end
     local pb = ns.LedgerWindow and ns.LedgerWindow.postButton
-    local left = pb and pb.IsVisible and pb:IsVisible() and pb:GetLeft()
-    if button:IsShown() and left then
+    local left = E.next and pb and pb.IsVisible and pb:IsVisible() and pb:GetLeft()
+    if left then
         local k = pb:GetEffectiveScale() / button:GetEffectiveScale()
         button:ClearAllPoints()
         button:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * k, pb:GetBottom() * k)
         button:SetSize((pb:GetWidth() + E.DOCK_EXTRA) * k, pb:GetHeight() * k)
-        button:SetFrameStrata("DIALOG")
+        button:Show()
         docked = true
-    elseif docked then
-        ns.UI.place(button, "de", "CENTER", "CENTER", 300, -60)
-        button:SetSize(220, 24)
+    else
+        button:Hide()
         docked = false
     end
 end
@@ -177,9 +177,6 @@ function E.refresh()
     button:SetAttribute("macrotext", E.macro(n))
     if n then
         button:SetText(("Disenchant: %s"):format(n.name))
-        button:Show()
-    else
-        button:Hide()
     end
     E.place()
 end
@@ -198,16 +195,7 @@ function E.init()
         return
     end
     button = CreateFrame("Button", "ForeverSniperDEButton", UIParent, "SecureActionButtonTemplate,UIPanelButtonTemplate")
-    button:SetSize(220, 24)
-    ns.UI.place(button, "de", "CENTER", "CENTER", 300, -60)
-    button:SetMovable(true)
-    button:RegisterForDrag("LeftButton")
-    button:SetScript("OnDragStart", function(self)
-        if not docked and IsShiftKeyDown and IsShiftKeyDown() then
-            self:StartMoving() -- shift-drag moves it
-        end
-    end)
-    ns.UI.remember(button, "de")
+    button:SetFrameStrata("DIALOG") -- above the windows, over Post next
     button:RegisterForClicks("AnyUp", "AnyDown")
     -- Just before the secure click: pick again (the bags may have changed) and remember the target.
     button:SetScript("PreClick", function()

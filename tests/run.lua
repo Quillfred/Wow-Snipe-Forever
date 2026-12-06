@@ -1806,12 +1806,12 @@ for i, f in ipairs(frames) do
     end
 end
 local w = ns.db.windows
-check(dragged == 3 and w.main and w.report and w.de and w.main[1] == "TOPLEFT" and w.report[2] == "BOTTOMLEFT"
-    and w.main[3] ~= w.report[3], "the windows and the disenchant button save their spot when dragged")
+check(dragged == 2 and w.main and w.report and not w.de and w.main[1] == "TOPLEFT" and w.report[2] == "BOTTOMLEFT"
+    and w.main[3] ~= w.report[3], "the windows save their spot when dragged (the disenchant button no longer drags)")
 local wdb = ns.Data.load({ version = 1, windows = { main = { "TOPLEFT", "BOTTOMLEFT", 5, 6 },
-    report = { "NOWHERE", "CENTER", 0, 0 }, other = { "TOP", "TOP", 1, 1 } } }, 100)
-check(wdb.windows.main and wdb.windows.main[3] == 5 and not wdb.windows.report and not wdb.windows.other,
-    "saved window spots validated at load")
+    report = { "NOWHERE", "CENTER", 0, 0 }, other = { "TOP", "TOP", 1, 1 }, de = { "CENTER", "CENTER", 300, -60 } } }, 100)
+check(wdb.windows.main and wdb.windows.main[3] == 5 and not wdb.windows.report and not wdb.windows.other
+    and not wdb.windows.de, "saved window spots validated at load; the old disenchant button spot dropped")
 check(type(ns.Data.load({ version = 1, windows = "x" }, 100).windows) == "table", "bad windows table reset")
 
 -- The report window resizes from its corner grip: the size is saved, the text follows the width.
@@ -2547,7 +2547,7 @@ do
     _G.IsPlayerSpell = function() return false end
     E.onBags()
     check(E.next == nil and attr.macrotext == "", "without Disenchant nothing is offered")
-    -- the button covers Post next while the ledger window shows; floats where it was otherwise
+    -- the button shows only over Post next, while the ledger window shows; hidden otherwise
     _G.IsPlayerSpell = function(id) return id == 13262 end
     b.left = 1
     bags[3][1] = keep
@@ -2565,21 +2565,31 @@ do
     btn.ClearAllPoints = function() end
     E.onBags()
     check(E.next and btn:IsShown() and E.docked() and placed.point[4] == 150 and placed.point[5] == 75
-        and placed.w == (80 + E.DOCK_EXTRA) * 1.5 and placed.h == 33 and placed.strata == "DIALOG",
+        and placed.w == (80 + E.DOCK_EXTRA) * 1.5 and placed.h == 33,
         "something to disenchant, ledger open: the button covers Post next")
     visible = false
-    E.place()
-    check(not E.docked() and placed.w == 220, "ledger closed: back to its own place")
     placed.w = nil
     E.place()
-    check(placed.w == nil, "already in its own place: not moved again")
+    check(not btn:IsShown() and not E.docked() and placed.w == nil and attr.macrotext:find("/use 3 1", 1, true),
+        "ledger closed: hidden, not floating; its key binding still has the item")
+    E.onBags()
+    check(not btn:IsShown() and E.next and attr.macrotext:find("/use 3 1", 1, true), "bags change, ledger closed: still hidden")
     visible = true
     combat = true
     E.place()
-    check(not E.docked(), "in combat: not moved")
+    check(not btn:IsShown() and not E.docked(), "in combat: not shown or moved")
     combat = false
     E.onCombatEnd()
-    check(E.docked(), "moved once combat ends")
+    check(btn:IsShown() and E.docked(), "shown over Post next once combat ends")
+    combat = true
+    visible = false
+    E.place()
+    check(btn:IsShown(), "ledger closed in combat: can't hide yet")
+    combat = false
+    E.onCombatEnd()
+    check(not btn:IsShown() and not E.docked(), "hidden once combat ends")
+    visible = true
+    E.place()
     b.left = 0
     E.onBags()
     check(not btn:IsShown() and not E.docked(), "nothing left to disenchant: Post next shows again")

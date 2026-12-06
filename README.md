@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.66.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.67.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -409,8 +409,9 @@ One reading of a full inbox (50 mails) takes about 0.1 ms.
 
 ### Disenchant next (0.2.44)
 
-Bind a key under Key Bindings, AddOns, "Disenchant next (bought gear)", or click the small
-"Disenchant: <item>" button that shows while there is something to disenchant (shift-drag moves it).
+Bind a key under Key Bindings, AddOns, "Disenchant next (bought gear)", or click the
+"Disenchant: <item>" button that takes Post next's place in the ledger window while there is
+something to disenchant (0.2.67: it no longer floats on its own).
 One press disenchants one item: the sniper's unsold gear buys still in your bags whose disenchant
 value beats reselling (the market value after the 5% cut and a lost relist deposit; no trusted
 market value counts as no resale), the most valuable first. It needs the Disenchant spell and
@@ -568,8 +569,8 @@ To trace one: `/console taintLog 1`, play until it happens again, `/reload`, and
 - **Disenchant takes Post next's place.** While the ledger window is open and something waits to
   be disenchanted, the Disenchant button covers Post next and its text, above the windows. Once
   it's disenchanted the button goes and Post next, now offering the materials, shows again. With
-  the ledger closed the button floats where you put it, as before. It can't move during combat;
-  it moves when combat ends.
+  the ledger closed there is no button (from 0.2.67; it used to float), but the key binding still
+  works. It can't move, show or hide during combat; it does when combat ends.
 
 ### Vendor price of the exact listing (0.2.64)
 
@@ -604,6 +605,15 @@ doesn't.
 - **Your post expired unsold.** Once one of your own posts of an item expires unsold, that item
   gets no resale deals until one of your posts of it sells or it has 3 results. Results older
   than 60 days drop out of the ledger, so the hold also ends then.
+
+### Disenchant only in Post next's place (0.2.67)
+
+The floating Disenchant button is gone. Disenchanting is one spot in the ledger window: while
+something waits to be disenchanted, the Disenchant button covers Post next and its text; once it's
+done, Post next shows again. With the ledger window closed nothing shows, and the "Disenchant next
+(bought gear)" key binding still disenchants. During combat the button can't show, hide or move,
+so a ledger window closed in combat leaves it in place until combat ends. Its old saved spot is
+dropped from saved data.
 
 ## Not yet
 
