@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.23.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.24.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -21,7 +21,10 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
     deal. It cancels when the quote is more than 5% above what was seen, or when the profit at the
     quoted price is under that deal type's minimum. If the game wants a key press for the confirm,
     the chat says so, your next press buys, and `onePress` turns itself off (two presses from then on).
-  - A deal last checked more than 8 seconds ago is checked again first: press once more.
+  - A deal last checked more than 8 seconds ago is checked again first: press once more. The top
+    deal is re-checked about every 5 s in the background, between a browse round's pages too
+    (0.24), so it stays fresh and one press is enough. "(old)" on a deal below the top is normal:
+    those are re-checked when they reach the top.
 - For the first 3 days it offers **vendor deals** (cheaper than what a merchant pays) and
   **disenchant deals** while it builds market data. Market resale deals start after that.
   Disenchant deals need each material to have `deMinScans` (8) full-scan prices from today and

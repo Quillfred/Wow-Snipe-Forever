@@ -383,6 +383,12 @@ local function onPage(res, why, req)
         return stop(nil, true)
     end
     A.request({ more = true, round = round.id, seen = round.seen, cb = onPage }, true)
+    -- A round can outlast the top deal's freshness (recheckAge): its re-check goes in before the
+    -- next page, so a Buy next press never waits for one.
+    local due = ns.Deals.topDue()
+    if due then
+        ns.Deals.check(due.id, true)
+    end
 end
 
 function B.step()

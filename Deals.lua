@@ -455,6 +455,14 @@ function L.top()
     return L.list[1]
 end
 
+-- The top deal when its re-check is due (it must still be fresh when Buy next is pressed).
+function L.topDue()
+    local top = L.list[1]
+    if top and not checking[top.id] and gt() - top.checkedAt > ns.db.settings.recheckAge * 0.6 then
+        return top
+    end
+end
+
 function L.age(d)
     return gt() - d.checkedAt
 end
@@ -496,7 +504,7 @@ function L.step()
     if not ns.running and not (top and top.test) then
         return -- stopped: no background searches (a Buy next press still re-checks)
     end
-    if top and L.age(top) > ns.db.settings.recheckAge * 0.6 then
+    if L.topDue() then
         L.check(top.id)
         return
     end

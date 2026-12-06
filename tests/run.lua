@@ -1084,6 +1084,28 @@ check(#callsNamed("RequestMoreBrowseResults") - pages >= 2, "browse round pages 
 check(ns.Browse.last and ns.Browse.last.items == 5 and ns.Browse.last.found == 0,
     "browse rounds repeat; the same item at the same price is not queued again")
 check(ns.Deals.list[1] and ns.Deals.list[1].id == CHEAPV and ns.Deals.list[1].reason == "vendor", "browse candidate checked into a deal")
+-- A round that outlasts the top deal's freshness lets its re-check in between pages, and still finishes.
+do
+    ns.db.settings.recheckAge = 1 -- due every 0.6 s: any round of several pages outlasts it
+    local from = #calls
+    local rounds0 = ns.Browse.rounds or 0
+    for _ = 1, 60 do tick(1) end
+    local between, inRound = false, false
+    for i = from + 1, #calls do
+        local c = calls[i]
+        if c.name == "SendBrowseQuery" and c.args[1].searchString == "" then
+            inRound = true
+        elseif c.name == "SendSearchQuery" and inRound and c.args[1].itemID == CHEAPV then
+            for j = i + 1, #calls do
+                if calls[j].name == "RequestMoreBrowseResults" then between = true break end
+                if calls[j].name == "SendBrowseQuery" then break end
+            end
+        end
+    end
+    check(between, "top deal re-checked between a browse round's pages")
+    check((ns.Browse.rounds or 0) > rounds0 and ns.Browse.last.pages == 3, "the round still finishes all its pages")
+    ns.db.settings.recheckAge = 8
+end
 -- the learned gear key is searched directly (no name lookup) next time
 local browsesBefore = 0
 for _, c in ipairs(callsNamed("SendBrowseQuery")) do if c.args[1].searchString ~= "" then browsesBefore = browsesBefore + 1 end end
