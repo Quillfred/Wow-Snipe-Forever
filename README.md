@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.44.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.45.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -155,6 +155,14 @@ counts the checks this saved (each item at each price once).
 Gold (0.2.40): a check that failed only because the price was over the spend cap or your gold
 ("spend cap or money") is not remembered for the hour: a browse row at that price is taken again
 after 5 minutes, or at once when your gold has risen; a full-scan candidate is checked again.
+
+Buckets (0.2.45): the AH lists identical auctions of a one-per-auction item as one row with a
+quantity ("6" at 5g 20s). A press buys one copy; the other copies stay listed at that price, so the
+resale ceiling now counts them: it is the cheapest listing left after the copies a deal buys,
+including the rest of a bucket. Before, the ceiling skipped every row a deal bought from and so
+jumped past them (Pattern: Warbear Harness: 6 at 5g 20s, 1 at 5g 30s, 3 at 5g 55s, then 9g was
+valued at 9g, "+3g 10s"; now no deal). For a stackable item, a row's quantity is one auction's stack,
+bought whole, so nothing is left behind. A deal still takes one copy per row.
 
 One copy per auction (0.2.42): recipes, patterns, librams, formulas and other items that stack to 1
 are listed one per auction, and the deal check holds each such auction to the full minimum profit.

@@ -177,11 +177,16 @@ function V.single(id)
     if kindOf[id] == "commodity" then
         return false
     end
+    return V.maxStack(id) == 1
+end
+
+-- The item's stack size, nil while unknown.
+function V.maxStack(id)
     local maxStack = C_Item and C_Item.GetItemMaxStackByID and C_Item.GetItemMaxStackByID(id)
     if not maxStack then
         maxStack = select(8, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
     end
-    return maxStack == 1
+    return maxStack
 end
 
 function V.isGear(id)

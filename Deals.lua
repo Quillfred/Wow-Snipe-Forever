@@ -322,6 +322,9 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     -- that is what a relist has to undercut. Tightening one version can free a cheaper row of it,
     -- so the pick runs again until it settles.
     local ceiling = {} -- price key -> the lowest market value its next listing allows
+    -- a row's quantity: copies of a one-per-auction item at that price (a press buys one, the rest
+    -- stay listed), or for a stackable item one auction's stack (bought whole)
+    local buckets = (ns.Value.maxStack(id) or 1) <= 1
     local valOfRow, keyOf = {}, {}
     for _, r in ipairs(rows) do
         local v, key = val, id
@@ -362,7 +365,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         for _, a in ipairs(auctions) do
             if a.reason == "market" then
                 for _, r in ipairs(rows) do -- cheapest first
-                    if not picked[r] and not r.own and keyOf[r] == a.key then
+                    -- a bucket we buy one copy of still lists the rest at its price
+                    if (not picked[r] or (buckets and (r.c or 1) > 1)) and not r.own and keyOf[r] == a.key then
                         if r.u < a.market then
                             ceiling[a.key] = r.u
                             tightened = true

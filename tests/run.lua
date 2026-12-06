@@ -1055,6 +1055,22 @@ do
         ns.db.settings, 1e9) == nil, "more cheap ones than we'd buy (maxCopies 3): no deal")
     cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000 }), mv, ns.db.settings, 1e9)
     check(cd and cd.market == 286500, "the only listing: the 14-day value stands")
+    -- a bucket of identical auctions (quantity 6): buying one leaves 5 at that price (Pattern: Warbear
+    -- Harness, 0.2.44: 6 at 5g20, 1 at 5g30, 3 at 5g55, then 9g; valued at 9g, +3g10 shown)
+    local harness = { { u = 52054, c = 6, auctionID = 1 }, { u = 53054, c = 1, auctionID = 2 },
+        { u = 55555, c = 3, auctionID = 3 }, { u = 90000, c = 1, auctionID = 4 }, { u = 94500, c = 1, auctionID = 5 } }
+    local mfloor = ns.db.settings.minProfit
+    ns.db.settings.minProfit = 10000 -- 1g, as in that run
+    check(ns.Deals.evaluate(14010, "item", harness, { market = 90000, vendor = 0, rate = 26.6 }, ns.db.settings, 1e9) == nil,
+        "a bucket's other copies cap the resale: no deal")
+    items[14011] = { name = "Stacked Thing", vendor = 0, stack = 20, classID = 7 }
+    cd = ns.Deals.evaluate(14011, "item", { { u = 52054, c = 5, auctionID = 1 }, { u = 90000, c = 1, auctionID = 4 } },
+        { market = 90000, vendor = 0, rate = 26.6 }, ns.db.settings, 1e9)
+    check(cd and cd.market == 90000, "a stackable item's quantity is one auction's stack: nothing left behind")
+    cd = ns.Deals.evaluate(14010, "item", { { u = 52054, c = 1, auctionID = 1 }, { u = 90000, c = 1, auctionID = 4 } },
+        { market = 90000, vendor = 0, rate = 26.6 }, ns.db.settings, 1e9)
+    check(cd and cd.market == 90000, "a single cheap copy before 9g is still a deal")
+    ns.db.settings.minProfit = mfloor
     check(ns.Deals.evaluate(COMMODITY, "commodity", { { u = 8000, c = 20 }, { u = 9000, c = 100 } },
         { market = 20000, vendor = 0, rate = 100 }, ns.db.settings, 1e9) == nil, "commodity wall right behind: no deal")
     cd = ns.Deals.evaluate(COMMODITY, "commodity", { { u = 8000, c = 20 }, { u = 19000, c = 100 } },
