@@ -4078,6 +4078,35 @@ do
     ns.Data.clearCache(); V.clear(); Dl.clear()
 end
 
+-- 0.2.65: taint logging is turned off at every login and /reload
+do
+    local cv, sets, said = { taintLog = "1" }, 0, {}
+    local realPrint = ns.print
+    ns.print = function(t) said[#said + 1] = t end
+    _G.GetCVar = function(k) return cv[k] end
+    _G.SetCVar = function(k, v) cv[k] = v; sets = sets + 1 end
+    ns.taintLogOff()
+    check(cv.taintLog == "0" and sets == 1 and said[1]:find("taint logging was on (level 1): turned off", 1, true),
+        "on at login: turned off, said once")
+    ns.taintLogOff()
+    check(sets == 1 and #said == 1, "already off: left alone, nothing said")
+    cv.taintLog = "2"
+    _G.SetCVar = function() error("blocked") end
+    ns.taintLogOff()
+    check(cv.taintLog == "2" and #said == 1, "a refused change: no claim it was turned off")
+    _G.GetCVar, _G.SetCVar = nil, nil
+    _G.C_CVar = { GetCVar = function(k) return cv[k] end, SetCVar = function(k, v) cv[k] = v end }
+    ns.taintLogOff()
+    check(cv.taintLog == "0" and #said == 2, "C_CVar used where the client has it")
+    _G.GetCVar, _G.SetCVar, _G.C_CVar = nil, nil, nil
+    ns.taintLogOff()
+    check(#said == 2, "no CVar functions: nothing")
+    ns.print = realPrint
+    local core = assert(io.open("Core.lua")):read("*a")
+    check(core:find("handlers.PLAYER_LOGIN = function()\n    ns.taintLogOff()", 1, true),
+        "login (and /reload, which logs in again) turns it off first")
+end
+
 -- 0.2.61: a blocked call of the game's own UI is named as taint (with how to find its cause),
 -- once per function; only our own AH calls say buying by key press doesn't work.
 do

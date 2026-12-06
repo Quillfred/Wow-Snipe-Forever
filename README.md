@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.64.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.65.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -531,7 +531,8 @@ If the game blocks one of its own UI functions and blames this addon (taint), th
 once per function, with how to find the cause. Earlier versions wrongly said buying by key press
 doesn't work, and repeated it each time. `/snipe report` lists the blocked calls of the session.
 To trace one: `/console taintLog 1`, play until it happens again, `/reload`, and send
-`Logs/taint.log` (then `/console taintLog 0`).
+`Logs/taint.log`. From 0.2.65 the addon turns taint logging off at every login and `/reload`
+(it slows the game), so turn it on again in each session you want logged.
 
 ### Cancels and your own AH use (0.2.62)
 
@@ -577,6 +578,12 @@ sell to a vendor for different prices. The addon took the vendor price from the 
 vendor value is now its own link's sell price, the same as its tooltip. A listing whose item data
 hasn't loaded yet has no vendor value until it loads, so the addon never guesses. The base price
 is used only for a listing with no link.
+
+### Taint logging off at login (0.2.65)
+
+Taint logging (`/console taintLog 1`) slows the game and fills `Logs/taint.log`. The addon turns
+it off at every login and `/reload`, and says so in chat when it was on. A `/reload` ends a
+session's log, so a log covers one session: turn logging on, reproduce the problem, then `/reload`.
 
 ## Not yet
 

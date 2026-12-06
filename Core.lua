@@ -146,7 +146,24 @@ handlers.ADDON_LOADED = function(name)
     end
 end
 
+-- Taint logging slows the game and fills Logs/taint.log: it is turned off at every login and
+-- /reload. A /reload ends a session's log, so turning it on for one session is enough.
+function ns.taintLogOff()
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    local set = C_CVar and C_CVar.SetCVar or SetCVar
+    if not (get and set) then
+        return
+    end
+    local v = get("taintLog")
+    if v ~= nil and v ~= "0" then
+        if pcall(set, "taintLog", "0") then
+            ns.print("taint logging was on (level " .. tostring(v) .. "): turned off. Logs/taint.log keeps the last session.")
+        end
+    end
+end
+
 handlers.PLAYER_LOGIN = function()
+    ns.taintLogOff()
     local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName()
     local key = realm .. "-" .. (UnitFactionGroup("player") or "?")
     ns.realm = ns.Data.realm(ns.db, key)
@@ -332,7 +349,7 @@ local function blocked(addon, fn)
     else
         ns.print("|cffff4040the game blocked its own " .. fn .. " and blamed this addon|r (taint from something the addon"
             .. " changed earlier). /reload clears it. To find the cause: /console taintLog 1, play until it happens"
-            .. " again, /reload, and send the developer Logs/taint.log (then /console taintLog 0).")
+            .. " again, /reload, and send the developer Logs/taint.log (the addon turns logging off at the reload).")
     end
 end
 handlers.ADDON_ACTION_BLOCKED = blocked
