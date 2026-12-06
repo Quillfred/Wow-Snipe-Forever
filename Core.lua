@@ -251,6 +251,9 @@ end
 handlers.AUCTION_HOUSE_SHOW_ERROR = function(err)
     ns.Buy.onError(err)
 end
+handlers.UI_ERROR_MESSAGE = function(a, b)
+    ns.Buy.onUIError(type(b) == "string" and b or a) -- (errorType, message), or the message alone
+end
 local function blocked(addon, fn)
     if addon == addonName and not ns.Buy.onBlocked(fn) then
         ns.print("|cffff4040the game blocked " .. tostring(fn) .. " from this addon.|r Buying by key press does not work on this client: tell the developer.")
@@ -595,6 +598,11 @@ local function status(out)
     end
     out(("bought %d for %s; last purchase answered in %s"):format(B.stats.bought, ns.money(B.stats.spent),
         B.stats.lastMs and ("%.0f ms"):format(B.stats.lastMs) or "-"))
+    local la = B.lastAnswer
+    if la then
+        out(("last press answered at %s: %s%s"):format(date("%H:%M:%S", la.at), la.what,
+            la.ms and (" (%.0f ms)"):format(la.ms) or ""))
+    end
 end
 ns.status = status
 

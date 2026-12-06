@@ -82,10 +82,13 @@ function L.copiesText(m)
     if m.bought then
         t = t .. (", after you bought %d"):format(m.bought)
     end
+    if m.atPress then
+        t = t .. ", gone when you pressed"
+    end
     return t
 end
 
-local function noteMissed(old, gone)
+local function noteMissed(old, gone, atPress)
     local now = time()
     local profit = old.profit
     if gone then
@@ -96,13 +99,14 @@ local function noteMissed(old, gone)
     end
     local m = { id = old.id, name = old.name or ("item " .. old.id), profit = profit, reason = old.reason,
         firstAt = old.firstAt or now, seenAt = old.seenAt or now, goneAt = now,
-        copies = gone and #gone or nil, bought = old.bought }
+        copies = gone and #gone or nil, bought = old.bought, atPress = atPress }
     table.insert(L.missed, 1, m)
     L.missed[L.MISSED_KEEP + 1] = nil
     L.missedCount = L.missedCount + 1
     ns.print(("|cffff8040missed:|r %s (+%s %s%s): listed %s, still there %s, gone by %s"):format(m.name,
         ns.money(m.profit or 0), m.reason or "?", L.copiesText(m), date("%H:%M:%S", m.firstAt),
         date("%H:%M:%S", m.seenAt), date("%H:%M:%S", m.goneAt)))
+    return m
 end
 
 -- A full-scan candidate checked lately that showed no deal at that cheapest price is not
@@ -750,30 +754,57 @@ end
 -- A gear auction we bought: it leaves the deal at once. The next copy (if any) shows and is
 -- bought by the next press; with none left the deal goes and the item is checked again (more may
 -- be listed than the deal held).
+-- Take one auction out of a gear deal: the next copy shows, or with none left the deal goes and
+-- the item is checked again. Returns the auction taken out.
+local function takeOut(d, auctionID)
+    local out
+    for i, a in ipairs(d.auctions or {}) do
+        if a.auctionID == auctionID then
+            out = table.remove(d.auctions, i)
+            break
+        end
+    end
+    local a = d.auctions and d.auctions[1]
+    if d.test or not a then
+        remove(d.id)
+        if not d.test then
+            L.candidate(d.id)
+        end
+    else
+        d.unit, d.worth, d.profit, d.reason = a.u, a.worth, a.worth - a.u, a.reason
+        d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
+        sortList()
+    end
+    return out
+end
+
 function L.boughtAuction(id, auctionID)
     copiesBought[id] = (copiesBought[id] or 0) + 1
     local d = byId[id]
     if d then
-        for i, a in ipairs(d.auctions or {}) do
-            if a.auctionID == auctionID then
-                table.remove(d.auctions, i)
-                break
-            end
-        end
         d.bought = (d.bought or 0) + 1
-        local a = d.auctions and d.auctions[1]
-        if d.test or not a then
-            remove(id)
-            if not d.test then
-                L.candidate(id)
-            end
-        else
-            d.unit, d.worth, d.profit, d.reason = a.u, a.worth, a.worth - a.u, a.reason
-            d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
-            sortList()
-        end
+        takeOut(d, auctionID)
     end
     ns.UI.refresh()
+end
+
+-- A press found its auction already gone (the game's "item not found"): someone bought it (or it
+-- was cancelled) since the last check. Noted as missed, and the next copy shows. Returns the
+-- missed note, or nil when it wasn't this deal's auction.
+function L.goneAtPress(id, auctionID)
+    ownAuctions[auctionID] = nil
+    local d = byId[id]
+    if not d then
+        return nil
+    end
+    local a = takeOut(d, auctionID)
+    if not a or d.test then
+        ns.UI.refresh()
+        return nil
+    end
+    local m = noteMissed(d, { a }, true)
+    ns.UI.refresh()
+    return m
 end
 
 function L.done(id)

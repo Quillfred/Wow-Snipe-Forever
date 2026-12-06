@@ -99,6 +99,10 @@ function U.toggle()
     U.show(not (frame and frame:IsShown()))
 end
 
+function U.statusText()
+    return lastStatus or ""
+end
+
 function U.status(text)
     lastStatus = text or ""
     if statusText then
@@ -109,6 +113,12 @@ function U.status(text)
     end
 end
 
+-- " (3 copies)": a gear deal's auctions under the limit; a press buys the first.
+function U.copies(d)
+    local n = d.auctions and #d.auctions or 0
+    return (d.kind ~= "commodity" and n > 1) and (" |cffffd100(%d copies)|r"):format(n) or ""
+end
+
 local function line(d)
     local market = d.market and ns.money(d.market) or "-"
     local what = d.kind == "commodity" and (d.qty .. " x ") or ""
@@ -117,8 +127,8 @@ local function line(d)
     if d.reason == "disenchant" and d.room then
         speed = ("  %d/%d"):format(d.room, d.full) -- items still worth disenchanting / the material's sales allow
     end
-    return ("%s|cffffffff%s|r  %s  mkt %s  |cff40ff40+%s|r  %s%s%s"):format(what, d.name or ("item " .. d.id),
-        ns.money(d.unit), market, ns.money(d.profit), d.reason, speed, fresh)
+    return ("%s|cffffffff%s|r%s  %s  mkt %s  |cff40ff40+%s|r  %s%s%s"):format(what, d.name or ("item " .. d.id),
+        U.copies(d), ns.money(d.unit), market, ns.money(d.profit), d.reason, speed, fresh)
 end
 
 function U.scanLine()
@@ -281,7 +291,8 @@ function U.alert(d)
     if ns.db.settings.sound == 1 then
         PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
     end
-    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit)
+    local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 1
+    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (%d copies)"):format(n) or "")
     if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
         RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo["RAID_WARNING"])
     end

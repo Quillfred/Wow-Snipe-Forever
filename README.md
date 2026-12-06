@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.36.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.37.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -128,6 +128,13 @@ Several copies (0.2.36): a gear deal holds up to maxCopies auctions; the window 
 which a press buys. A bought copy leaves the deal at once, so the next copy shows (or the deal goes
 and the item is checked again). A missed note counts only the copies someone else took, with their
 profit, and says when it came after your purchase ("1 copy, after you bought 1").
+
+Copies and gone-at-press (0.2.37): the window and the deal alert show a gear deal's copies
+("(3 copies)"). When a press finds its auction already gone (the game's "item not found", as an AH
+error or its red message), the window says so ("already gone when you pressed"), it is noted as
+missed ("gone when you pressed") and the next copy shows. A purchase with no answer in 10 s re-checks
+the deal. `/snipe report` shows what the last press got back (bought, an error by name, a game
+message, or no answer) and how fast.
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh

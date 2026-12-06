@@ -268,7 +268,8 @@ _G.GetItemInfoInstant = function(id)
     local it = items[id]
     return id, nil, nil, nil, nil, it and it.classID
 end
-_G.Enum = { AuctionHouseSortOrder = { Price = 0 }, AuctionHouseFilter = { PoorQuality = 1, CommonQuality = 2,
+_G.ERR_ITEM_NOT_FOUND = "Item not found."
+_G.Enum = { AuctionHouseError = { NotEnoughMoney = 0, ItemNotFound = 4 }, AuctionHouseSortOrder = { Price = 0 }, AuctionHouseFilter = { PoorQuality = 1, CommonQuality = 2,
     UncommonQuality = 3, RareQuality = 4, EpicQuality = 5, LegendaryQuality = 6 } } -- no ArtifactQuality: skipped
 local function protected(name)
     return function(...)
@@ -1997,6 +1998,49 @@ do
     searchResults[MG] = { item = {} }
     tick(30)
     check(not Dl.get(MG) and Dl.missedCount == m0 + 1, "buying the only copy: the deal goes, nothing missed")
+    Dl.clear()
+    ns.realm.items[MG] = nil
+end
+
+-- The window shows a deal's copies; a press on an auction already gone says so, notes it missed and
+-- moves to the next copy.
+do
+    local Dl = ns.Deals
+    local MG = 13102
+    items[MG] = { name = "Magister Belt", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[MG] = h
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    searchResults[MG] = { item = { { 200000, 1, 911 }, { 210000, 1, 912 } } }
+    Dl.check(MG, true)
+    tick(10)
+    local d = Dl.get(MG)
+    check(d and #d.auctions == 2 and ns.UI.copies(d):find("%(2 copies%)") and ns.UI.copies({ auctions = { {} } }) == "",
+        "the window shows a deal's copies")
+    local m0 = Dl.missedCount
+    press()
+    fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.ItemNotFound)
+    d = Dl.get(MG)
+    local m = Dl.missed[1]
+    check(d and #d.auctions == 1 and d.auctions[1].auctionID == 912 and Dl.missedCount == m0 + 1 and m.atPress
+        and m.copies == 1 and Dl.copiesText(m):find("gone when you pressed"), "gone at the press: missed, the next copy shows")
+    check(ns.UI.statusText():find("already gone when you pressed") and ns.UI.statusText():find("1 more copy"),
+        "the window says the auction was already gone")
+    -- the game's own message says the same
+    press()
+    fire("UI_ERROR_MESSAGE", 1, ERR_ITEM_NOT_FOUND)
+    check(not Dl.get(MG) and Dl.missedCount == m0 + 2 and ns.Buy.lastAnswer.what:find("Item not found"),
+        "the game's item-not-found message: missed too; no copy left, the deal goes")
+    -- another error is no missed deal
+    searchResults[MG] = { item = { { 200000, 1, 913 } } }
+    Dl.clear()
+    Dl.check(MG, true)
+    tick(10)
+    press()
+    fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.NotEnoughMoney)
+    check(Dl.missedCount == m0 + 2 and ns.UI.statusText():find("purchase failed %(NotEnoughMoney%)"),
+        "another error: named, not counted missed")
     Dl.clear()
     ns.realm.items[MG] = nil
 end

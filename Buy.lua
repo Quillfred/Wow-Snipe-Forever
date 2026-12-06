@@ -42,7 +42,10 @@ B.cancelQuote = cancelQuote
 function B.busy()
     if pending and gt() - pending.at > B.PENDING_WAIT then
         ns.print("no answer to the last purchase; check your bags and mail")
+        B.lastAnswer = { at = time(), what = "no answer in " .. B.PENDING_WAIT .. "s" }
+        local id = pending.id
         pending = nil
+        ns.Deals.check(id, true) -- the window shows what is still listed
     end
     if quote and gt() - quote.at > B.QUOTE_LIFE + 5 then
         cancelQuote("quote expired; press again for a new one")
@@ -223,19 +226,63 @@ function B.onCommodityFailed()
     end
 end
 
+-- UI_ERROR_MESSAGE while a gear purchase is out: the game's "item not found" (the auction is gone)
+-- is the same answer as the AH's error event.
+function B.onUIError(msg)
+    if not (pending and pending.kind == "item" and type(msg) == "string") then
+        return
+    end
+    for _, g in ipairs({ "ERR_ITEM_NOT_FOUND", "ERR_AUCTION_ITEM_NOT_FOUND", "ERR_AUCTION_NOT_FOUND" }) do
+        if _G[g] and msg == _G[g] then
+            return B.onError(nil, msg)
+        end
+    end
+    B.lastAnswer = { at = time(), what = "game message while buying: " .. msg, ms = (gt() - pending.at) * 1000 }
+end
+
 function B.onItemBought(auctionID)
     if pending and pending.kind == "item" and (auctionID == nil or auctionID == pending.auctionID) then
+        B.lastAnswer = { at = time(), what = "bought", ms = (gt() - pending.at) * 1000 }
         local p = bought()
         ns.Deals.boughtAuction(p.id, p.auctionID)
     end
 end
 
-function B.onError(err)
+-- The game's name for an auction house error code (Enum.AuctionHouseError), else the code.
+local function errName(err)
+    local E = Enum and Enum.AuctionHouseError
+    if E then
+        for k, v in pairs(E) do
+            if v == err then
+                return k
+            end
+        end
+    end
+    return tostring(err)
+end
+B.errName = errName
+
+-- What the game answered the last press with (/snipe report): bought, an error, or nothing.
+B.lastAnswer = nil
+
+function B.onError(err, text)
     if pending then
-        local id = pending.id
+        local p = pending
         pending = nil
-        say("purchase failed (" .. tostring(err) .. ")")
-        ns.Deals.done(id)
+        local name = text or errName(err)
+        B.lastAnswer = { at = time(), what = "error " .. name, ms = (gt() - p.at) * 1000 }
+        if p.kind == "item" and (name:find("NotFound", 1, true) or text) then
+            -- Bought by someone else (or cancelled) since the last check: missed, next copy shows.
+            local d = ns.Deals.get(p.id)
+            local dname = d and d.name or ("item " .. p.id)
+            ns.Deals.goneAtPress(p.id, p.auctionID)
+            local left = ns.Deals.get(p.id)
+            say(("not bought: %s was already gone when you pressed (sold or cancelled)%s"):format(dname,
+                left and ("; %d more %s: press again"):format(#left.auctions, #left.auctions == 1 and "copy" or "copies") or ""))
+            return
+        end
+        say("purchase failed (" .. name .. ")")
+        ns.Deals.done(p.id)
     end
 end
 
