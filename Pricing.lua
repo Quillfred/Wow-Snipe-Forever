@@ -18,6 +18,7 @@ P.SALES_MIN_SECS = 6 * 3600 -- ...once at least 6 hours of scan pairs were watch
 P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries would count as sales)
 P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
 P.FLIP_MIN = 2 -- units seen flipped (7 days) before "mostly flips" can hold a resale back
+P.NOSELL_SCANS = 4 -- scans of an item's AH price under its vendor price: no merchant buys it
 P.SOLD_MIN = 5 -- units seen sold (14 days) before their price is trusted
 P.HOLD_SECS = 14 * 86400 -- a version held after a listing sat (Deals) is let go after this, as its sales age out
 P.SNAP_ROWS = 6 -- price levels kept per item for the next scan's sold prices (saved: kept small)
@@ -484,7 +485,8 @@ end
 -- The highest unit price worth buying at, and why. market may be nil (or untrusted: pass nil);
 -- vendor may be 0; de: what disenchanting one is worth (nil for none).
 -- Returns limit, reason, worth (what one unit is worth to us), or nil.
-function P.buyLimit(market, vendor, s, de)
+-- noVendor: no merchant buys it (or it seems so): vendor still sets the deposit, but no vendor deal.
+function P.buyLimit(market, vendor, s, de, noVendor)
     local best, reason, worth
     local function offer(lim, why, w)
         if lim > 0 and (not best or lim > best) then
@@ -495,7 +497,7 @@ function P.buyLimit(market, vendor, s, de)
         local value = floor(market * (1 - P.AH_CUT)) - P.lostDeposit(vendor, s)
         offer(math.min(floor(market * s.maxPct), value - 1), "market", value)
     end
-    if vendor and vendor > 1 then
+    if vendor and vendor > 1 and not noVendor then
         offer(vendor - 1, "vendor", vendor)
     end
     if de and de > 1 then

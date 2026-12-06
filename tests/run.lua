@@ -3499,6 +3499,73 @@ do
     G.rebuild()
 end
 
+-- 0.2.77: items no merchant buys (the bags' hasNoValue): no vendor deals, and Post next offers them.
+do
+    local ID = 14600
+    items[ID] = { name = "Blinding Powder", vendor = 2500 }
+    ns.db.vendor[ID], ns.db.noSell[ID] = nil, nil
+    check(ns.vendorPrice(ID) == 2500, "the item data's sell price")
+    local P = ns.Pricing
+    check(P.buyLimit(nil, 2500, ns.db.settings, nil) == 2499 and P.buyLimit(nil, 2500, ns.db.settings, nil, true) == nil,
+        "noVendor: no vendor limit")
+    -- one cheap listing seen once is a flip, not proof
+    local h = { [today] = { p = { 800 }, s = { 0.1 } } }
+    ns.realm.items[ID] = h
+    ns.Data.clearCache(); ns.Value.clear()
+    check(ns.Value.of(ID, today).noVendor == nil, "one scan under its vendor price: still a vendor flip")
+    h[today].p, h[today].s = { 800, 900, 850, 800 }, { 0.1, 0.1, 0.1, 0.1 }
+    ns.Data.clearCache(); ns.Value.clear()
+    check(ns.Value.of(ID, today).noVendor == "listed under", "4 scans under its vendor price: no vendor deal")
+    ns.realm.items[ID] = nil
+    ns.Data.clearCache(); ns.Value.clear()
+    -- the bags say it can't be sold
+    local led = ns.realm.ledger
+    ns.realm.ledger = { buys = { { at = wall, id = ID, key = ID, name = "Blinding Powder", qty = 20, cost = 10000,
+        reason = "vendor", left = 20 } }, sales = {}, expired = {}, posts = {}, seen = {} }
+    local slots = { [0] = { [1] = { itemID = ID, stackCount = 20, hasNoValue = true,
+        hyperlink = "|cffffffff|Hitem:14600::::::::|h[Blinding Powder]|h|r" },
+        [2] = { itemID = 14601, stackCount = 1, hasNoValue = true },
+        [3] = { itemID = 14602, stackCount = 1, hasNoValue = false } } }
+    items[14601] = { name = "Quest Rock", vendor = 0 }
+    items[14602] = { name = "Linen Shirt", vendor = 100 }
+    local realC = _G.C_Container
+    _G.C_Container = { GetContainerNumSlots = function(b) return slots[b] and 16 or 0 end,
+        GetContainerItemInfo = function(b, sl) return slots[b] and slots[b][sl] end }
+    local inPost = function()
+        for _, c in ipairs(ns.Sell.candidates()) do if c.id == ID then return c end end
+    end
+    check(inPost() == nil, "a vendor deal buy: not offered to post")
+    ns.Value.of(ID, today) -- valued (and cached) before it is learned
+    local said, add = {}, DEFAULT_CHAT_FRAME.AddMessage
+    DEFAULT_CHAT_FRAME.AddMessage = function(_, m) if m:find("can't be sold", 1, true) then said[#said + 1] = m end end
+    fire("BAG_UPDATE_DELAYED")
+    check(ns.db.noSell[ID] and ns.sellPrice(ID) == 2500 and ns.vendorPrice(ID) == 0 and not ns.db.noSell[14601]
+        and not ns.db.noSell[14602]
+        and #said == 1 and said[1]:find("[Blinding Powder]", 1, true), "learned from the bags, said once")
+    check(ns.Value.of(ID, today).noVendor == true, "no vendor deal for it from now on")
+    local c = inPost()
+    check(c and c.qty == 20, "Post next offers the ones bought as vendor deals")
+    check(ns.Value.of(ID, today).vendor == 2500, "the deposit still from its item data's sell price")
+    local dr = ns.db.settings.depositRate
+    ns.db.settings.depositRate = 0 -- the floor's vendor part alone (the game gives the real deposit)
+    local pc = ns.Sell.price(c, { kind = "commodity", rows = { { u = 1000, c = 50 } } })
+    ns.db.settings.depositRate = dr
+    check(pc.price == 900 and pc.floor < 1000, "priced under the 25s no merchant pays (floor " .. tostring(pc.floor) .. ")")
+    ns.db.noSell[ID] = nil
+    ns.db.vendor[ID] = 2500
+    fire("BAG_UPDATE_DELAYED")
+    DEFAULT_CHAT_FRAME.AddMessage = add
+    check(ns.db.noSell[ID] == nil and #said == 1, "each item looked at once a session")
+    ns.bagChecked[ID] = nil
+    -- the item data read again doesn't bring its sell price back
+    ns.db.noSell[ID] = true
+    ns.db.vendor[ID] = nil
+    check(ns.vendorPrice(ID) == 0 and ns.sellPrice(ID) == 2500, "noSell outlasts the item data's sell price")
+    _G.C_Container = realC
+    ns.realm.ledger = led
+    ns.db.noSell[ID], ns.db.vendor[ID] = nil, nil
+end
+
 -- 0.2.52: a resale is one listing, the cheapest copy, against the next listing: a bulk is no deal.
 do
     local Dl, U = ns.Deals, ns.UI
@@ -4091,10 +4158,17 @@ do
     searchResults[GS] = { item = { { 300000, 1, 9901 }, { 320000, 1, 9903 }, { 900000, 1, 9902 } } }
     check(recheck() == nil, "a dearer copy under a sitting listing: no deal")
     -- vendoring it still is a deal
-    items[GS].vendor = 600000
+    items[GS].vendor = 450000 -- under its 50g market: merchants buy it
     ns.db.vendor[GS] = nil
     d = recheck()
     check(d and d.reason == "vendor" and d.auctions[1].auctionID == 9901, "a sitting listing still a vendor deal")
+    -- 0.2.77: its AH price held under its vendor price for days: no merchant buys it, no vendor deal
+    items[GS].vendor = 600000
+    ns.db.vendor[GS] = nil
+    check(recheck() == nil and ns.Value.of(GS, today).noVendor == "listed under",
+        "AH value 50g under a 60g vendor price over many scans: no vendor deal")
+    items[GS].vendor = 450000
+    ns.db.vendor[GS] = nil
     items[GS].vendor = 100
     ns.db.vendor[GS] = nil
     -- old first-seen times are pruned on load

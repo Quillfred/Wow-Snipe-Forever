@@ -35,9 +35,18 @@ function ns.money(c)
     return neg .. k .. "c"
 end
 
--- Vendor price from the saved cache, else the game's item data (which may still be loading).
--- The same read notes Poor quality (ns.isPoor).
+-- What a merchant pays: 0 for an item no merchant buys (noSell), though its item data has a
+-- sell price (ns.sellPrice: what the AH deposit is worked out from).
 function ns.vendorPrice(id)
+    if ns.db.noSell[id] then
+        return 0
+    end
+    return ns.sellPrice(id)
+end
+
+-- The item data's sell price, from the saved cache, else the game's item data (which may still be
+-- loading). The same read notes Poor quality (ns.isPoor).
+function ns.sellPrice(id)
     local v = ns.db.vendor[id]
     if v then
         return v
@@ -61,7 +70,7 @@ function ns.isPoor(id)
     end
     local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
     if q == nil and ns.db.vendor[id] == nil then
-        ns.vendorPrice(id) -- reads (and notes) the quality when the item is loaded
+        ns.sellPrice(id) -- reads (and notes) the quality when the item is loaded
         return ns.db.poor[id] == true
     end
     if q == 0 then
@@ -131,6 +140,14 @@ handlers.ADDON_LOADED = function(name)
     for id, v in pairs(db.vendor) do
         if type(id) ~= "number" or not ns.Pricing.finite(v) or v < 0 then
             db.vendor[id] = nil
+        end
+    end
+    if type(db.noSell) ~= "table" then
+        db.noSell = {}
+    end
+    for id, v in pairs(db.noSell) do
+        if type(id) ~= "number" or v ~= true then
+            db.noSell[id] = nil
         end
     end
     if type(db.poor) ~= "table" then
@@ -259,7 +276,35 @@ local function loaded(id, ok)
         end
     end
 end
+-- Items with a sell price that no merchant buys (Blinding Powder): the bags say so
+-- (hasNoValue), the item data doesn't. Noted once per item (noSell): its vendor price is 0 from
+-- then on, so no vendor deal for it and Post next offers the ones bought as vendor deals.
+local bagChecked = {} -- item id -> true: looked at this session
+ns.bagChecked = bagChecked
+function ns.noteNoSell()
+    local C = C_Container
+    if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo) then
+        return
+    end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C.GetContainerNumSlots(bag) or 0 do
+            local info = C.GetContainerItemInfo(bag, slot)
+            local id = info and info.itemID
+            if id and not bagChecked[id] then
+                bagChecked[id] = true
+                if info.hasNoValue and not ns.db.noSell[id] and (ns.vendorPrice(id) or 0) > 0 then
+                    ns.db.noSell[id] = true
+                    ns.print(("%s can't be sold to a vendor: no more vendor deals for it; Post next offers yours")
+                        :format(info.hyperlink or tostring(id)))
+                    ns.Sell.onBags()
+                end
+            end
+        end
+    end
+end
+
 handlers.BAG_UPDATE_DELAYED = function()
+    ns.noteNoSell()
     ns.DE.onBags()
     ns.Sell.onBags()
 end

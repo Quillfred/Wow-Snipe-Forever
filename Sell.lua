@@ -147,7 +147,7 @@ function S.candidates()
     local left = {} -- name -> { buy, ... } with units left to post
     local units = {}
     for _, b in ipairs(l.buys) do
-        if b.left > 0 and b.id and b.reason ~= "vendor" and not (ns.DE.known() and V.isGear(b.id) and ns.DE.worth(b.id, b.key)) then
+        if b.left > 0 and b.id and (b.reason ~= "vendor" or ns.db.noSell[b.id]) and not (ns.DE.known() and V.isGear(b.id) and ns.DE.worth(b.id, b.key)) then
             left[b.name] = left[b.name] or {}
             table.insert(left[b.name], b)
             units[b.name] = (units[b.name] or 0) + b.left
@@ -230,7 +230,7 @@ function S.price(n, res)
     c.commodity = n.commodity
     local deposit = S.deposit(n.loc, n.id, n.qty, n.commodity)
     local depositPer = deposit / n.qty
-    local vendor = ns.db.vendor[n.id] or 0
+    local vendor = ns.vendorPrice(n.id) or 0 -- what a merchant pays (0: none buys it)
     c.floor = S.floor(n.costPer, vendor, depositPer)
     c.deposit = deposit
     local r = cheapest(res.rows, n.id, n.key)

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.76.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.77.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -790,6 +790,22 @@ Profit now counts everything the sniper's buys earn:
   Profit, vendor sales, gold in the mail and the disenchanting line.
 - **Scroll bar**: at the right of the ledger rows when there are more items than rows: arrows,
   a knob to drag, the track to click. The mouse wheel still scrolls.
+
+### Items no merchant buys: no vendor deals (0.2.77)
+
+Some items have a sell price in their item data but no merchant buys them (Blinding Powder: 25s
+listed, unsellable). The game's item data doesn't say so, so vendor deals were offered for them.
+
+- **Learned from your bags**: an item whose bag slot says it has no sell value is noted for good
+  ("X can't be sold to a vendor: no more vendor deals for it; Post next offers yours"). No vendor
+  deal for it from then on, and no vendor sale is counted for it.
+- **Caught before buying**: an item whose AH value (the days' median) stays under its vendor
+  price over 4 scans or more is treated the same: sellers would vendor it if they could. A real
+  vendor flip is one cheap listing, gone within a scan or two, so it still shows.
+- **Post next offers what you already bought**: vendor-deal buys of such an item go to Post next,
+  floored at their cost (not the vendor price no merchant pays). The AH deposit is still the
+  game's own, worked out from the item's listed sell price, so a deposit can still keep a cheap
+  post under its floor.
 
 ## Not yet
 

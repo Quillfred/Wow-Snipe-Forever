@@ -454,11 +454,17 @@ function V.of(id, day, pk)
         deMat, dePer = V.deMain(id)
     end
     local poor = ns.isPoor(id)
+    -- No vendor deal when no merchant buys it (noSell, from the bags), or when its AH price stays
+    -- under its vendor price (the days' median, over NOSELL_SCANS scans or more): sellers would
+    -- vendor it if they could. A real flip is one cheap listing, gone within a scan or two.
+    local vendor = ns.sellPrice(id) or 0 -- (the deposit's basis even when no merchant buys it)
+    local noVendor = ns.db.noSell[id]
+        or (vendor > 0 and m and m.scans >= P.NOSELL_SCANS and m.value < vendor and "listed under") or nil
     -- market: what a resale is worth (nil: no resale deals, `why`); relist: what a post of it is
     -- worth when nothing is listed (Post next; the buying holds don't apply to selling what you have)
     return { market = market, why = why, relist = relist, held = why == "held" and held or nil,
         m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired,
-        sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
+        sellThrough = st, vendor = vendor, noVendor = noVendor, de = de,
         deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
         flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }
@@ -496,7 +502,7 @@ function V.judge(v, s)
         market, de = nil, nil -- a grey is a vendor flip or nothing
     end
     while true do
-        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de)
+        local limit, reason, worth = P.buyLimit(market, v.vendor, s, de, v.noVendor)
         if reason == "market" then
             local cap = P.speedCap(v.rate, s.sellDays)
             if cap >= 1 then

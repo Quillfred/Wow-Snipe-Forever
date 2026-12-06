@@ -688,7 +688,8 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         v, key = valOf(r)
     end
     local lim, reason, worth = ns.Value.judge(v, s)
-    local lim0 = v.poor and P.buyLimit(nil, v.vendor, s, nil) or P.buyLimit(v.market, v.vendor, s, v.de)
+    local lim0 = v.poor and P.buyLimit(nil, v.vendor, s, nil, v.noVendor)
+        or P.buyLimit(v.market, v.vendor, s, v.de, v.noVendor)
     local d = { cheapest = r.u, qty = r.c, limit = lim, worth = worth, reason = reason, rowKey = key,
         minBid = res.minBid }
     local pk = priceKeyOf(id, hint)
