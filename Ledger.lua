@@ -167,6 +167,30 @@ local function sold(l, name, qty, net, at)
     G.endPost(G.livePost(nil, name), "sold", at)
 end
 
+-- "Auction cancelled" mail: the oldest live post of that name posted before the mail was sent
+-- ends cancelled (if a cancel answer was missed; a repost of the item since is left alone).
+-- A "cancelled" mail. The cancel may already be counted (at the press, or when the
+-- auction left your list): that post takes the mail. Else the oldest live post sent before it ends.
+G.CANCEL_MAIL = 600 -- seconds between a counted cancel and its mail
+local function cancelled(l, name, at)
+    local live
+    for _, p in ipairs(l.posts or {}) do
+        if p.name == name and not p.mailed then
+            if p.state == "cancelled" and p.endAt and math.abs(p.endAt - at) <= G.CANCEL_MAIL then
+                p.mailed = true
+                return
+            end
+            if not live and p.state == "live" and p.at <= at then
+                live = p
+            end
+        end
+    end
+    if live then
+        live.mailed = true
+        G.endPost(live, "cancelled", at)
+    end
+end
+
 local function expired(l, name, qty, at)
     l.expired[#l.expired + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty }
     G.endPost(G.livePost(nil, name), "expired", at)
@@ -220,6 +244,7 @@ function G.readInbox()
     local used, changed, noInvoice = {}, false, 0
     local expiredPat = subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT)
     local soldPat = subjectPattern(AUCTION_SOLD_MAIL_SUBJECT)
+    local removedPat = subjectPattern(AUCTION_REMOVED_MAIL_SUBJECT)
     G.stats.reads, G.stats.mails = G.stats.reads + 1, n
     for i = 1, n do
         local _, _, _, subject, _, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
@@ -258,6 +283,16 @@ function G.readInbox()
                 if not seenBefore(l, "x|" .. subjName, sent, used) then
                     expired(l, name, qty > 0 and qty or tonumber(subjName:match("%((%d+)%)$")) or 1, sent)
                     G.stats.expiries, changed = G.stats.expiries + 1, true
+                end
+            elseif type(subject) == "string" and removedPat and subject:match(removedPat) then
+                local subjName = subject:match(removedPat)
+                local iname
+                for j = 1, (P.finite(itemCount) and itemCount > 0) and (ATTACHMENTS_MAX_RECEIVE or 16) or 0 do
+                    iname = iname or linkName(GetInboxItemLink and GetInboxItemLink(i, j)) or GetInboxItem(i, j)
+                end
+                if not seenBefore(l, "c|" .. subjName, sent, used) then
+                    cancelled(l, iname or subjName:gsub(" %(%d+%)$", ""), sent)
+                    changed = true
                 end
             end
         end

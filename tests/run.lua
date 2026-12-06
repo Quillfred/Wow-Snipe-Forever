@@ -707,6 +707,10 @@ wall = wall + 900
 tick(2)
 check(#callsNamed("ReplicateItems") == 1, "no full scan before the cooldown")
 wall = wall + 21
+_G.AuctionHouseFrame = { IsShown = function() return true end, IsMouseOver = function() return true end }
+tick(2)
+check(#callsNamed("ReplicateItems") == 1, "0.2.62: no full scan while the pointer is on the AH window")
+_G.AuctionHouseFrame = nil
 tick(2)
 check(#callsNamed("ReplicateItems") == 2, "next full scan after the cooldown")
 
@@ -3228,6 +3232,113 @@ do
     for _, p in ipairs(ns.realm.ledger.posts) do if p.auctionID == 8003 then ended = p end end
     check(ended and ended.state == "expired", "an expiry mail ends the post: its deposit is lost")
     _G.GetInboxNumItems, _G.GetInboxHeaderInfo, _G.GetInboxInvoiceInfo, _G.GetInboxItem, _G.GetInboxItemLink = nil, nil, nil, nil, nil
+    -- 0.2.62: a cancel the game never confirmed is settled from your auctions list; the item
+    -- back from the mailbox is offered again; the "cancelled" mail is not counted twice
+    do
+        for _, p in ipairs(ns.realm.ledger.posts) do G.endPost(p, "expired"); p.mailed = p.state == "cancelled" or nil end -- earlier cancels: their mails read
+        local gk = { itemID = PG, itemLevel = 30, itemSuffix = 0 }
+        local p10 = G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 600000, deposit = 1500,
+            cost = 200000, auctionID = 8010 })
+        ownedList = { { auctionID = 8010, itemKey = gk, status = 0, timeLeftSeconds = 80000, quantity = 1 } }
+        fire("OWNED_AUCTIONS_UPDATED")
+        bag[4] = { id = PG, n = 1 }
+        local function offered()
+            for _, c in ipairs(S.candidates()) do if c.id == PG then return c end end
+        end
+        check(offered() == nil, "on the AH: the gloves are not offered to post again")
+        searchResults[PG] = { item = { { 450000, 1, 7010, link(PG) } } }
+        clock = clock + S.OWN_RECHECK + 1
+        tick(20)
+        check(S.cancel and S.cancel.auctionID == 8010, "undercut: a cancel offered")
+        local c0, k0 = S.stats.cancelled, #callsNamed("CancelAuction")
+        key(ns.CancelNext)
+        check(#callsNamed("CancelAuction") == k0 + 1 and S.busy(), "the press cancels; waiting for the game")
+        -- no AUCTION_CANCELED: the next list of your auctions lacks it
+        ownedList = { { auctionID = 8010, itemKey = gk, status = 0, timeLeftSeconds = 80000, quantity = 1 } }
+        fire("OWNED_AUCTIONS_UPDATED")
+        check(p10.state == "live" and S.busy(), "still in your auctions list: not cancelled yet")
+        ownedList = {}
+        fire("OWNED_AUCTIONS_UPDATED")
+        check(p10.state == "cancelled" and S.stats.cancelled == c0 + 1 and not S.busy(),
+            "gone from your auctions: the cancel went through; nothing waits on it")
+        local c = offered()
+        check(c and c.qty == 1 and c.bag == 0 and c.slot == 4, "back from the mailbox: Post next offers it again")
+        fire("OWNED_AUCTIONS_UPDATED")
+        check(S.stats.cancelled == c0 + 1, "settled once")
+        -- a post still live in the ledger but off the AH (cancelled in the game's window) is offered too
+        local p11 = G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 600000, deposit = 1500,
+            cost = 200000, auctionID = 8011, at = wall - 300 })
+        check(offered() ~= nil, "a live post not in your auctions list does not hide the gloves")
+        S.onAH = nil
+        check(offered() == nil, "your auctions not known yet: the live post counts")
+        fire("OWNED_AUCTIONS_UPDATED")
+        -- the mails: the one for 8010 matches its counted cancel; the one for 8011 ends it; a repost
+        -- made after the mail is left live
+        _G.AUCTION_REMOVED_MAIL_SUBJECT = "Auction cancelled: %s"
+        local p12 = G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 550000, deposit = 1500,
+            cost = 200000, auctionID = 8012, at = wall + 3600 })
+        local box2 = { { subject = "Auction cancelled: Posting Gloves", daysLeft = 30 - 60 / 86400, items = { { name = "Posting Gloves", count = 1 } } } }
+        _G.GetInboxNumItems = function() return #box2, #box2 end
+        _G.GetInboxHeaderInfo = function(i) return nil, nil, "Auction House", box2[i].subject, 0, 0, box2[i].daysLeft, #(box2[i].items or {}) end
+        _G.GetInboxInvoiceInfo = function() end
+        _G.GetInboxItem = function(i, j) local it = box2[i].items[j] if it then return it.name, 1, nil, it.count end end
+        _G.GetInboxItemLink = function() return link(PG) end
+        G.readInbox()
+        check(p10.mailed and p11.state == "live" and p12.state == "live", "the mail of a counted cancel ends no other post")
+        G.readInbox()
+        check(p11.state == "live", "the same mail read again: nothing more")
+        local old = G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 600000, deposit = 1500,
+            cost = 200000, auctionID = 8009, at = wall - 3 * 86400 })
+        G.endPost(old, "cancelled", wall - 2 * 86400) -- its mail not read: too long ago to be this one
+        box2[2] = { subject = "Auction cancelled: Posting Gloves", daysLeft = 30 - 30 / 86400, items = { { name = "Posting Gloves", count = 1 } } }
+        G.readInbox()
+        check(p11.state == "cancelled" and p11.mailed and p12.state == "live",
+            "a cancel the addon never saw: its mail ends the oldest live post sent before it, not the later repost")
+        check(not old.mailed, "a cancel counted days before is not this mail's")
+        box2[3] = { subject = "Auction cancelled: Posting Gloves", daysLeft = 30 - 20 / 86400, items = { { name = "Posting Gloves", count = 1 } } }
+        G.readInbox()
+        check(p12.state == "live", "no live post sent before the mail: nothing ends")
+        -- cancel 8012; its mail is read before the next list: counted once
+        ownedList = { { auctionID = 8012, itemKey = gk, status = 0, timeLeftSeconds = 80000, quantity = 1 } }
+        fire("OWNED_AUCTIONS_UPDATED")
+        searchResults[PG] = { item = { { 400000, 1, 7012, link(PG) } } }
+        clock = clock + S.OWN_RECHECK + 1
+        tick(20)
+        local c1 = S.stats.cancelled
+        key(ns.CancelNext)
+        check(S.busy() and #callsNamed("CancelAuction") == k0 + 2, "8012: cancel sent")
+        G.endPost(p12, "cancelled") -- as its mail would
+        ownedList = {}
+        fire("OWNED_AUCTIONS_UPDATED")
+        check(S.stats.cancelled == c1 and not S.busy(), "a cancel already ended by its mail is not counted again")
+        _G.GetInboxNumItems, _G.GetInboxHeaderInfo, _G.GetInboxInvoiceInfo, _G.GetInboxItem, _G.GetInboxItemLink = nil, nil, nil, nil, nil
+        _G.AUCTION_REMOVED_MAIL_SUBJECT = nil
+        bag[4] = nil
+        -- the pointer on the game's AH window: our searches wait, so the player's own post isn't throttled
+        local p13 = G.posted({ id = PG, key = PG, name = "Posting Gloves", qty = 1, unit = 600000, deposit = 1500,
+            cost = 200000, auctionID = 8013 })
+        ownedList = { { auctionID = 8013, itemKey = gk, status = 0, timeLeftSeconds = 80000, quantity = 1 } }
+        fire("OWNED_AUCTIONS_UPDATED")
+        local over = true
+        _G.AuctionHouseFrame = { IsShown = function() return true end, IsMouseOver = function() return over end }
+        check(ns.AH.playerUsingAH(), "pointer on the AH window: the player is using it")
+        local q0 = #callsNamed("SendSearchQuery")
+        clock = clock + S.OWN_RECHECK + 1
+        tick(20)
+        check(#callsNamed("SendSearchQuery") == q0, "no searches of ours while the pointer is on the AH window")
+        over = false
+        check(not ns.AH.playerUsingAH(), "pointer off the window: not in use")
+        tick(20)
+        check(#callsNamed("SendSearchQuery") > q0, "pointer off the window: our searches go on")
+        _G.AuctionHouseFrame = { IsShown = function() return false end, IsMouseOver = function() return true end }
+        check(not ns.AH.playerUsingAH(), "a hidden window is not in use")
+        _G.AuctionHouseFrame = { IsShown = function() return true end }
+        check(not ns.AH.playerUsingAH(), "a window with no pointer test is not held for")
+        _G.AuctionHouseFrame = nil
+        G.endPost(p13, "expired")
+        ownedList = {}
+        fire("OWNED_AUCTIONS_UPDATED")
+    end
     check(not outsidePress(), "every post and cancel came from a press")
     -- saved posts are checked on load
     ns.realm.ledger.posts[#ns.realm.ledger.posts + 1] = { at = wall, name = "Bad", qty = 1, unit = "x", deposit = 1, state = "live" }

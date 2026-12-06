@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.61.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.62.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -532,6 +532,20 @@ once per function, with how to find the cause. Earlier versions wrongly said buy
 doesn't work, and repeated it each time. `/snipe report` lists the blocked calls of the session.
 To trace one: `/console taintLog 1`, play until it happens again, `/reload`, and send
 `Logs/taint.log` (then `/console taintLog 0`).
+
+### Cancels and your own AH use (0.2.62)
+
+- The game sometimes doesn't send its "auction cancelled" message. The addon used to keep that
+  auction as live, so Post next left the returned item alone. Now the next list of your auctions
+  settles it. A cancel you sent whose auction is gone from the list went through. Post next
+  ignores any post that isn't on the AH anymore, so the item is offered again once it's back in
+  your bags.
+- The "Auction cancelled" mail is read too. A cancel the addon already counted takes its mail
+  (within 10 minutes). Otherwise the mail ends the oldest live post of that item sent before it,
+  so a cancel made in the game's own window is counted. A later repost is left alone.
+- While your pointer is on the game's AH window, the addon sends no searches and starts no full
+  scan. The game answers one request at a time, so your own search, post or buy there no longer
+  gets "You're doing that too fast" because of the addon's searches.
 
 ## Not yet
 

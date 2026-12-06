@@ -65,6 +65,14 @@ function A.release()
     A.held = nil
 end
 
+-- The pointer on the game's own AH window: the player is about to search, post or buy there.
+-- The game answers one request at a time, so ours wait (else theirs gets "You're doing that too
+-- fast"). Only read from the window, never changed (no taint).
+function A.playerUsingAH()
+    local F = AuctionHouseFrame or AuctionFrame
+    return F ~= nil and F.IsShown ~= nil and F:IsShown() and F.IsMouseOver ~= nil and F:IsMouseOver() and true or false
+end
+
 function A.ready()
     if not AH or not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
         return true
@@ -211,7 +219,7 @@ function A.step()
         end
         return
     end
-    if not A.open or #queue == 0 or now() < A.pauseUntil or ns.Scan.blocking()
+    if not A.open or #queue == 0 or now() < A.pauseUntil or ns.Scan.blocking() or A.playerUsingAH()
         or (ns.Buy.busy() and queue[1].purpose ~= "press probe") then -- a probe asks about that purchase
         return
     end

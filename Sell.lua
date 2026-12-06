@@ -34,6 +34,10 @@ S.stats = { posted = 0, cancelled = 0, held = 0, checks = 0, ms = 0 }
 local pending -- { kind = "post" | "cancel", at, ... }
 local checked = {} -- "bag:slot:name" -> { at, price, floor, lowest, own, why }
 local owned = {} -- auctionID -> { info, post, checkedAt, lowest, ... }
+-- auctionID -> post: cancels sent and not yet known to have gone through. The game's answer can
+-- come late or not at all; the next list of your auctions settles them (S.onOwned).
+local cancelSent = {}
+S.onAH = nil -- auctionID -> true: every active auction of yours in the last list (nil: not known)
 local dirty = true
 
 local function gt()
@@ -152,9 +156,11 @@ function S.candidates()
     if not next(left) then
         return out
     end
-    -- units already on the AH (live posts) are not in the bags to post again
+    -- units already on the AH (live posts) are not in the bags to post again; a post the last list
+    -- of your auctions no longer has is off the AH, whatever the ledger knows yet
+    local onAH = S.onAH
     for _, p in ipairs(l.posts or {}) do
-        if p.state == "live" and units[p.name] then
+        if p.state == "live" and units[p.name] and not (onAH and p.auctionID and not onAH[p.auctionID]) then
             units[p.name] = units[p.name] - p.qty
         end
     end
@@ -305,11 +311,14 @@ function S.onOwned()
     if not (AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then
         return
     end
-    local seen = {}
+    local seen, onAH = {}, {}
     for i = 1, AH.GetNumOwnedAuctions() or 0 do
         local a = AH.GetOwnedAuctionInfo(i)
         local active = a and (a.status == nil or a.status == 0
             or (Enum and Enum.AuctionStatus and a.status == Enum.AuctionStatus.Active))
+        if active and a.auctionID then
+            onAH[a.auctionID] = true
+        end
         local post = a and active and a.auctionID and ns.Ledger.livePost(a.auctionID)
         if post then
             seen[a.auctionID] = true
@@ -321,6 +330,20 @@ function S.onOwned()
     for id in pairs(owned) do
         if not seen[id] then
             owned[id] = nil -- sold, expired or cancelled: the mail tells the ledger which
+        end
+    end
+    S.onAH = onAH
+    -- a cancel we sent, its auction gone: it went through, even if the game never said so
+    for id, post in pairs(cancelSent) do
+        if not onAH[id] then
+            cancelSent[id] = nil
+            if pending and pending.kind == "cancel" and pending.auctionID == id then
+                pending = nil -- answered by the list: nothing waits on it
+            end
+            if post.state == "live" then
+                ns.Ledger.endPost(post, "cancelled")
+                S.stats.cancelled = S.stats.cancelled + 1
+            end
         end
     end
     dirty = true
@@ -522,6 +545,7 @@ function S.cancelPress()
     end
     if send("CancelAuction", c.auctionID) then
         pending = { kind = "cancel", at = gt(), name = c.name, auctionID = c.auctionID, post = c.post }
+        cancelSent[c.auctionID] = c.post
         say(("cancelling %s (undercut to %s; repost gains %s)"):format(c.name, ns.money(c.lowest), ns.money(c.gain)))
     end
 end
@@ -560,6 +584,7 @@ function S.onCanceled(auctionID)
         return
     end
     pending = nil
+    cancelSent[p.auctionID] = nil
     ns.Ledger.endPost(p.post, "cancelled")
     owned[p.auctionID] = nil
     S.stats.cancelled = S.stats.cancelled + 1
@@ -593,6 +618,7 @@ end
 function S.onClose()
     pending, S.warned = nil, nil
     owned = {}
+    S.onAH = nil -- known again from the next list (cancelSent stays: settled then)
     dirty = true
 end
 
