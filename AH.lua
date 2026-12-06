@@ -8,6 +8,7 @@ ns.AH = A
 A.TIMEOUT = 15 -- seconds to wait for a search's answer
 A.STUCK = 10 -- the throttle can report "not ready" for good after a dropped message
 A.PLAYER_PAUSE = 10 -- seconds of quiet after the player's own search or post
+A.BROWSE_KEEP = 60 -- seconds the player's own browse results are left on show after they last used the window
 A.open = false
 A.pauseUntil = 0
 A.ours = false
@@ -130,6 +131,22 @@ function A.playerActive()
     return now() < A.pauseUntil or A.playerUsingAH()
 end
 
+-- 0.2.72: the game's AH window lists the player's own browse results while they use it. A browse
+-- of ours (a round, its next page, a name lookup) would replace that list under them, and a click
+-- on a row of theirs then errors in the game's own code (itemKeyInfo nil: their results are gone).
+-- So browses of ours wait while the player's results are on show and the player used the window
+-- (pointer on it, or their own search, post or cancel) in the last BROWSE_KEEP seconds. Key
+-- searches (deal checks) do not touch that list and go on.
+A.playerBrowse = false
+A.touchedAt = nil
+local function isBrowse(req)
+    return req.all or req.more or req.browse
+end
+
+function A.playerBrowsing()
+    return A.playerBrowse and A.touchedAt ~= nil and now() - A.touchedAt < A.BROWSE_KEEP
+end
+
 function A.ready()
     if not AH or not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
         return true
@@ -167,6 +184,10 @@ function A.init()
             hooksecurefunc(AH, fn, function()
                 if not A.ours then
                     A.pauseUntil = now() + A.PLAYER_PAUSE
+                    A.touchedAt = now()
+                    if fn == "SendBrowseQuery" or fn == "RequestMoreBrowseResults" then
+                        A.playerBrowse = true -- the game's window now lists the player's results
+                    end
                     A.browseOwner = nil -- someone else's browse replaced a browse round's results
                     A.pausedBy[fn] = (A.pausedBy[fn] or 0) + 1
                 end
@@ -231,6 +252,7 @@ end
 function A.close()
     A.open = false
     A.dealHeld, A.onFree = {}, nil
+    A.playerBrowse = false -- the window's list goes with it
     local q = queue
     queue = {}
     if current then
@@ -270,6 +292,9 @@ function A.step()
         end
     end
     lastStep = t
+    if A.open and A.playerUsingAH() then
+        A.touchedAt = t
+    end
     if current then
         if now() - current.sentAt > A.TIMEOUT then
             A.stats.timeouts = A.stats.timeouts + 1
@@ -290,11 +315,17 @@ function A.step()
     if h and now() >= h.untilT then
         A.held, h = nil, nil
     end
-    if (h or (next(A.dealHeld) and dealHolding())) and not mayGo(queue[1], h) then
-        -- a press is coming: only the held tag's request goes (moved to the front), else nothing
+    local holding = h or (next(A.dealHeld) and dealHolding())
+    local noBrowse = A.playerBrowse and A.playerBrowsing()
+    local function ok(req)
+        return (not holding or mayGo(req, h)) and not (noBrowse and isBrowse(req))
+    end
+    if (holding or noBrowse) and not ok(queue[1]) then
+        -- a press is coming: only the held tag's request goes (moved to the front); the player's
+        -- browse results on show: no browse of ours; else nothing
         local found
         for i = 2, #queue do
-            if mayGo(queue[i], h) then
+            if ok(queue[i]) then
                 found = i
                 break
             end
@@ -326,6 +357,7 @@ function A.step()
             maxLevel = req.maxLevel,
         })
         A.browseOwner = req.all and req.round or nil
+        A.playerBrowse = false -- the window now lists ours: the player's results are gone anyway
     else
         ok = A.call("SendSearchQuery", req.key, priceSort(), true)
     end

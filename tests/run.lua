@@ -1398,7 +1398,7 @@ check(all:find("where the time went") and all:find("paused by other callers: Sen
 local realMore = C_AuctionHouse.RequestMoreBrowseResults
 C_AuctionHouse.RequestMoreBrowseResults = function() end -- the server never answers
 local stoppedBefore = ns.Browse.stopped or 0
-clock = clock + 20
+clock = clock + 20 + ns.AH.BROWSE_KEEP -- past the player's own browse above (0.2.72)
 for _ = 1, 250 do tick(1) end -- 25 s
 check((ns.Browse.stopped or 0) > stoppedBefore and ns.Browse.lastStop.why == "no answer", "stopped round recorded with its reason")
 C_AuctionHouse.RequestMoreBrowseResults = realMore
@@ -4856,6 +4856,59 @@ do
     AHs.IsThrottledMessageSystemReady = realReady
     s.dealHold = 0
     Dl.clear()
+end
+
+-- 0.2.72: the game's AH window lists the player's own browse results: a browse of ours would
+-- replace them, and a click on one of their rows then errors in the game's code (itemKeyInfo nil).
+do
+    local A = ns.AH
+    local realOpen, realFrame, realRunning = A.open, _G.AuctionHouseFrame, ns.running
+    A.open, ns.running = true, false
+    local over = false
+    _G.AuctionHouseFrame = { IsShown = function() return true end, IsMouseOver = function() return over end }
+    local function sent(name, str)
+        local n = 0
+        for _, c in ipairs(callsNamed(name)) do
+            if name ~= "SendBrowseQuery" or c.args[1].searchString == str then n = n + 1 end
+        end
+        return n
+    end
+    tick(50) -- whatever was queued goes first
+    A.playerBrowse = false
+    -- a search of the player's own (not a browse) does not mark it
+    C_AuctionHouse.SendSearchQuery(A.plainKey(13136), {}, true)
+    check(not A.playerBrowse, "the player's item search: their browse list not marked")
+    C_AuctionHouse.SendBrowseQuery({ searchString = "Lil Timmy" })
+    check(A.playerBrowse and A.playerBrowsing(), "the player's own browse: their results on show")
+    A.pauseUntil = 0 -- past the 10 s quiet, to see the browse hold alone
+    local b0, k0, l0 = sent("SendBrowseQuery", "zz72"), #callsNamed("SendSearchQuery"), sent("SendBrowseQuery", "zz72 name")
+    A.request({ all = true, purpose = "test", round = "t72", seen = 0, filters = {}, cb = function() end })
+    A.request({ browse = "zz72 name", id = 13136, purpose = "name lookup", cb = function() end })
+    A.request({ key = A.plainKey(COMMODITY), purpose = "test", cb = function() end })
+    tick(10)
+    check(#callsNamed("SendSearchQuery") == k0 + 1 and not A.busy(),
+        "a deal check's key search still goes")
+    check(A.pending() == 2 and sent("SendBrowseQuery", "zz72 name") == l0, "our browse and name lookup wait")
+    -- the pointer on the window keeps their results: still held 100 s on
+    over = true
+    clock = clock + 50
+    tick(1)
+    over = false
+    clock = clock + 50
+    tick(5)
+    check(A.pending() == 2 and A.playerBrowsing(), "used within the last 60 s: still held")
+    -- 60 s without the player: ours go, and the window lists ours from then on
+    clock = clock + A.BROWSE_KEEP
+    tick(10)
+    check(A.pending() == 0 and not A.playerBrowse and sent("SendBrowseQuery", "zz72 name") == l0 + 1,
+        "60 s unused: our browses go; the window now lists ours")
+    -- the AH closing clears it
+    C_AuctionHouse.SendBrowseQuery({ searchString = "again" })
+    check(A.playerBrowse, "marked again")
+    A.close()
+    check(not A.playerBrowse, "the AH closed: no player list on show")
+    A.open, ns.running, _G.AuctionHouseFrame = realOpen, realRunning, realFrame
+    A.pauseUntil = 0
 end
 
 print(("%d passed, %d failed"):format(passed, failures))
