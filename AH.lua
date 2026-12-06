@@ -238,7 +238,9 @@ local function own(r)
 end
 
 function A.onCommodityResults(id)
-    if not current or current.browse or current.key.itemID ~= id then
+    -- not ours unless a key search is out (a browse page may be: the answer is then a late one,
+    -- or another addon's)
+    if not current or not current.key or current.key.itemID ~= id then
         return
     end
     local rows = {}
@@ -257,7 +259,7 @@ end
 function A.onItemResults(key)
     -- Matched by item id only: the answer's key can carry a level or suffix our key did not.
     -- The rows are read with the answer's own key.
-    if not current or current.browse or type(key) ~= "table" or key.itemID ~= current.key.itemID then
+    if not current or not current.key or type(key) ~= "table" or key.itemID ~= current.key.itemID then
         return
     end
     local rows = {}

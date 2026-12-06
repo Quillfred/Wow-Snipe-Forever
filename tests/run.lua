@@ -1613,6 +1613,16 @@ do
     browseAll = {}
 end
 
+-- A search answer that arrives while a browse page is out (late, or another addon's) is ignored.
+do
+    ns.AH.request({ all = true, purpose = "browse", round = "x", seen = 0, filters = {}, cb = function() end })
+    ns.AH.step() -- sends it
+    local ok1, e1 = pcall(ns.AH.onItemResults, { itemID = GEAR, itemLevel = 0 })
+    local ok2, e2 = pcall(ns.AH.onCommodityResults, COMMODITY)
+    check(ok1 and ok2, "an item or commodity answer during a browse page is ignored: " .. tostring(e1 or e2))
+    tick(5)
+end
+
 -- Window positions: a finished drag is saved; bad saved entries are dropped at load.
 local dragged = 0
 for i, f in ipairs(frames) do
