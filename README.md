@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.56.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.57.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -454,6 +454,7 @@ One press is one post or one cancel; nothing is posted or cancelled without a pr
     `cancelMinProfit` (20s) after what the units cost, the deposit this auction loses, and the
     new deposit, and the auction has 30 minutes or more left.
   - The cancelled item comes back by mail. Take it out and Post next offers it again.
+  - Post next looks in bags 0–4 and the reagent bag, where the game puts crafting reagents (0.2.57).
 - Buy, Post and Cancel wait for each other's answer from the game, so only one is out at a time.
 - Ledger: each post is recorded with its deposit. An expiry mail or a cancel counts the deposit as
   lost against that item's profit (shown in the ledger window); a sale returns it. `/snipe report`

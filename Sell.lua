@@ -157,7 +157,8 @@ function S.candidates()
             units[p.name] = units[p.name] - p.qty
         end
     end
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    -- bags 0-4 and the reagent bag (5) after them, where the game puts crafting reagents
+    for bag = 0, (NUM_BAG_SLOTS or 4) + (NUM_REAGENTBAG_SLOTS or 0) do
         for slot = 1, numSlots(bag) or 0 do
             local id, link, count, bound = slotInfo(bag, slot)
             local name = id and ns.Ledger.linkName(link)

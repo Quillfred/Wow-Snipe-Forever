@@ -3084,6 +3084,26 @@ do
         "the press reads the bags again: the gloves' one buy is already posted, nothing to post")
     bag[3] = nil
     fire("BAG_UPDATE_DELAYED")
+    -- 0.2.57: reagents in the reagent bag (bag 5, after bags 0-4) are offered too
+    do
+        local realC = _G.C_Container
+        _G.C_Container = { GetContainerNumSlots = function(b) return (b == 0 or b == 5) and 16 or 0 end,
+            GetContainerItemInfo = function(b, sl)
+                local x = (b == 0 and bag[sl]) or (b == 5 and sl == 2 and { id = PO, n = 20 }) or nil
+                if x then return { itemID = x.id, hyperlink = link(x.id), stackCount = x.n } end
+            end }
+        local function inReagentBag()
+            for _, c in ipairs(S.candidates()) do
+                if c.bag == 5 then return c end
+            end
+        end
+        check(inReagentBag() == nil, "no reagent bag in this client: bags 0-4 only")
+        _G.NUM_REAGENTBAG_SLOTS = 1
+        local c = inReagentBag()
+        check(c and c.id == PO and c.slot == 2 and c.qty == 20, "ore in the reagent bag is offered to post")
+        _G.NUM_REAGENTBAG_SLOTS = nil
+        _G.C_Container = realC
+    end
     -- Cancel next: the gloves are undercut to 40g; a repost at 39g 99s still makes money
     ownedList = { { auctionID = 8001, itemKey = { itemID = PG, itemLevel = 30, itemSuffix = 0 }, status = 0,
         timeLeftSeconds = 80000, quantity = 1, buyoutAmount = 499900 } }
