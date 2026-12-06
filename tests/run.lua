@@ -287,7 +287,8 @@ local function fire(event, ...)
         end
     end
 end
-local function frameStub()
+local frameStub
+function frameStub()
     local f = { events = {}, scripts = {} }
     function f:RegisterEvent(e) self.events[e] = true end
     function f:SetScript(k, fn) self.scripts[k] = fn end
@@ -303,6 +304,8 @@ local function frameStub()
     function f:SetMinMaxValues(a, b) self.min, self.max = a, b end
     function f:SetEnabled(on) self.enabled = on and true or false end
     function f:GetFrameLevel() return 1 end
+    function f:CreateTexture() return frameStub() end -- its own, so showing one doesn't show the frame
+    function f:CreateFontString() return frameStub() end
     setmetatable(f, { __index = function()
         return function() return f end
     end })
@@ -3215,6 +3218,32 @@ do
     check(W.cells(l[3]).profit:find("-", 1, true) and gl.left:find("DE'd 1"), "other sale: no profit; disenchanted shown")
     check(W.summary(t):find("Profit |cff40ff40+22g 00s|r  (7 days |cff40ff40+20g 00s|r)", 1, true)
         and W.summary(t):find("Disenchanted 1 for 5g 00s:", 1, true), "summary line")
+    -- 0.2.83: the tiles, the disenchanting strip, the tabs and the search box
+    local tl = W.tiles(t)
+    check(#tl == 6 and tl[1].value:find("+22g 00s", 1, true) and tl[1].sub:find("+20g 00s", 1, true)
+        and tl[3].value == "36g 20s" and tl[3].sub == "3 sold, net \194\183 5 other" and tl[3].tip:find("5 for 20s 00c", 1, true)
+        and tl[4].value == "12g 00s" and tl[5].value == "-" and tl[6].sub == "open the mailbox to update",
+        "the six tiles: profit (7 days under it), sold (other sales in its tooltip), unsold, vendors, mail")
+    check(W.deLine(t):find("1 items for 5g 00s", 1, true) and W.deLine({ deN = 0 }) == "", "the disenchanting strip, only when some were")
+    local n = W.tabCounts()
+    check(n.all == 4 and n.unsold == 1 and n.sold == 3 and n.de == 1 and n.vendor == 0, "each tab's count")
+    W.setTab("de")
+    check(#W.shown() == 1 and W.shown()[1].name == "Plain Gloves" and W.offset == 0, "the Disenchanted tab: those items only")
+    W.setTab("sold")
+    check(#W.shown() == 3 and W.shown()[1].name == "Gilded Cuirass" and W.shown()[3].name == "Linen Cloth",
+        "the Sold tab, still by profit")
+    W.setTab("de")
+    W.scrollTo(5)
+    check(W.offset == 0, "scrolling stops at the tab's own rows")
+    local keep = {}
+    for _, tab in ipairs(W.TABS) do keep[tab.key] = tab.keep end
+    check(keep.sold({ sold = 0, waitN = 1 }) and keep.de({ de = 0, deGot = 2 }) and not keep.sold({ sold = 0, waitN = 0 }),
+        "sold includes gold in the mail; disenchanted includes the materials")
+    W.setTab("all")
+    W.setFind("ORE")
+    check(#W.shown() == 1 and W.shown()[1].name == "Copper Ore", "the search box: names holding it, any case")
+    W.setFind("")
+    check(#W.shown() == 4 and reads == 1, "cleared: every item again, the ledger not read again")
     W.sortBy("name")
     l = W.list()
     check(l[1].name == "Copper Ore" and l[4].name == "Plain Gloves", "a column title sorts (names A-Z)")
@@ -3262,12 +3291,12 @@ do
     check(W.offset == 40 and bar.value == 40 and up.enabled,
         "dragging the knob scrolls the rows")
     down.scripts.OnClick(down)
-    check(W.offset == 41 and bar.value == 41, "the down arrow: one row")
+    check(W.offset == 40 + W.ROWS and bar.value == 40 + W.ROWS, "the next-page arrow: a page")
     up.scripts.OnClick(up)
     up.scripts.OnClick(up)
-    check(W.offset == 39, "the up arrow: one row")
+    check(W.offset == 40 - W.ROWS, "the previous-page arrow: a page")
     bar.scripts.OnMouseWheel(bar, -1)
-    check(W.offset == 42 and bar.value == 42, "the wheel on the bar scrolls, and the bar follows")
+    check(W.offset == 43 - W.ROWS and bar.value == 43 - W.ROWS, "the wheel on the bar scrolls, and the bar follows")
     bar.scripts.OnValueChanged(bar, nItems + 50)
     check(W.offset == nItems - W.ROWS and down.enabled == false, "past the end: the last rows")
     local refresh, draws = W.refresh, 0
@@ -3676,7 +3705,7 @@ do
     local text = table.concat(out, "\n")
     check(text:find("game tooltip: 0 lines ; a sell price line seen on some item: yes", 1, true)
         and text:find("game tooltip: no C_TooltipInfo", 1, true), "not known: /snipe price says what the tooltip holds")
-    check(text:find("vendor 25s 00c (no merchant buys it)", 1, true) and text:find("vendor 25s 00c (game tooltip: not known)", 1, true),
+    check(text:find("vendor " .. ns.coins(2500) .. " (no merchant buys it)", 1, true) and text:find("vendor " .. ns.coins(2500) .. " (game tooltip: not known)", 1, true),
         "/snipe price says whether a merchant buys it")
     for k in pairs(ns.tipSells) do ns.tipSells[k] = nil end
     ns.db.tipSellLine = nil
@@ -3730,7 +3759,7 @@ do
     DEFAULT_CHAT_FRAME.AddMessage = function(_, m) said[#said + 1] = m end
     SlashCmdList.FOREVERSNIPER("price 5530")
     DEFAULT_CHAT_FRAME.AddMessage = add
-    check(table.concat(said, "\n"):find("vendor 1s 25c (no merchant buys it)", 1, true), "/snipe price: listed, no merchant buys it")
+    check(table.concat(said, "\n"):find("vendor " .. ns.coins(125) .. " (no merchant buys it)", 1, true), "/snipe price: listed, no merchant buys it")
     -- and the ones already bought as vendor deals go to Post next
     local led = ns.realm.ledger
     ns.realm.ledger = { buys = { { at = wall, id = 5530, key = 5530, name = "Blinding Powder", qty = 20, cost = 2000,
@@ -5735,6 +5764,58 @@ do
     else
         check(false, "sell bar frames reachable")
     end
+end
+
+-- 0.2.83: the game's coin icons for amounts; the new windows' parts
+do
+    local G, S, C = ns.COIN.g, ns.COIN.s, ns.COIN.c
+    check(ns.coins(120500) == "12" .. G .. " 05" .. S and ns.coins(340) == "3" .. S .. " 40" .. C and ns.coins(75) == "75" .. C
+        and ns.coins(-50000) == "-5" .. G .. " 00" .. S, "amounts with the coin icons")
+    check(ns.coinify("round 40/60 10000 items 161s, answer 20s, 3h 05m") == "round 40/60 10000 items 161s, answer 20s, 3h 05m",
+        "seconds, minutes and counts stay as they are")
+    check(ns.coinify("Rank 12cm, x12c, 1g 00sec") == "Rank 12cm, x12c, 1g 00sec", "only whole amounts: not inside words")
+    check(ns.coinify("|cff40ff40+22g 00s|r (5 for 20s 00c)") == "|cff40ff40+22" .. G .. " 00" .. S .. "|r (5 for 20" .. S .. " 00" .. C .. ")",
+        "amounts in colour codes and brackets")
+    local link = "|cff1eff00|Hitem:14200::::::::40|h[Helm 2c]|h|r"
+    check(ns.coinify(link) == link:gsub("2c", "2" .. C), "an item link's codes untouched")
+    check(ns.coinify(ns.coinify("1g 00s")) == ns.coinify("1g 00s") and ns.coinify(nil) == nil, "twice is the same; no text, no change")
+    ns.print("bought for 4g 67s")
+    check(lastChat:find("4" .. G .. " 67" .. S, 1, true), "chat messages show coins")
+    check(ns.UI.thousands(263681) == "263,681" and ns.UI.thousands(999) == "999" and ns.UI.thousands(1000) == "1,000",
+        "thousands separated")
+    _G.GetBindingKey = function(b) return b == "FOREVERSNIPER_BUYNEXT" and "SHIFT-B" or nil end
+    _G.GetBindingText = function(k) return k == "SHIFT-B" and "Shift-B" or k end
+    check(ns.UI.buyKey() == "Shift-B", "the buy key, as the game names it")
+    _G.GetBindingKey = function() return nil end
+    check(ns.UI.buyKey() == "not bound", "no key bound: said")
+    _G.GetBindingKey, _G.GetBindingText = nil, nil
+    local Sc = ns.Scan
+    local last, lr = Sc.last, ns.db.lastReplicate
+    ns.db.lastReplicate = wall - Sc.COOLDOWN / 4
+    Sc.last = { at = wall - 600, rows = 263681, items = 7097, candidates = 2, waitS = 20, source = "our" }
+    local info, done = ns.UI.tiles()
+    check(info[1].value == ("%d:%02d"):format(Sc.COOLDOWN * 0.75 / 60, Sc.COOLDOWN * 0.75 % 60) and math.abs(done - 0.25) < 0.01,
+        "next full scan: the countdown and its bar")
+    check(info[3].label:find("10 min ago", 1, true) and info[3].value:find("263,681", 1, true)
+        and info[3].sub:find("7,097 items \194\183 2 to check \194\183 answer 20 s", 1, true), "last full scan's tile")
+    Sc.last = { at = wall - 60, failed = "no answer" }
+    info = ns.UI.tiles()
+    check(info[3].value:find("failed", 1, true) and info[3].sub == "no answer", "a failed scan says so")
+    Sc.last, ns.db.lastReplicate = last, lr
+    -- the top deal is marked: what the key buys
+    local list = ns.Deals.list
+    ns.Deals.list = { { id = HI, kind = "item", name = "Top", unit = 1, profit = 1, reason = "market", checkedAt = clock, soldN = 1 },
+        { id = HI, kind = "item", name = "Next", unit = 1, profit = 1, reason = "vendor", checkedAt = clock } }
+    ns.UI.show(true)
+    local rows = ns.UI.rows()
+    check(rows[1].top.shown and rows[1].mark.shown and not rows[2].top.shown and rows[1].tag.shown and not rows[3].tag.shown,
+        "the top deal marked, each deal's type as a tag, empty rows bare")
+    for i = 3, 12 do ns.Deals.list[i] = { id = HI, kind = "item", name = "D" .. i, unit = 1, profit = 1, reason = "vendor", checkedAt = clock } end
+    ns.UI.scroll(-2)
+    check(ns.UI.offset() == 2 and not rows[1].top.shown, "scrolled down: the top deal is off the list, no row marked")
+    ns.UI.scroll(10)
+    ns.Deals.list = list
+    ns.UI.refresh()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

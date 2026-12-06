@@ -4,20 +4,23 @@ local _, ns = ...
 local U = {}
 ns.UI = U
 
+local K = ns.Skin
 local ROWS = 8
-local ROW_H = 22
-local WIDTH = 720 -- the window (as wide as the ledger window under it); rows are WIDTH - 24 wide
--- Deal columns: x offset in the row, width, justify (the icon sits at 2).
+local ROW_H = 26
+local WIDTH = 760 -- the window (as wide as the ledger window under it); rows are WIDTH - 24 wide
+U.TILES_TOP, U.TILES_H = -(32 + 1), 62 -- under the title bar
+U.HEAD_TOP = U.TILES_TOP - U.TILES_H - 22 -- the column titles, under the notice line
+-- Deal columns: x offset in the row, width, justify (the icon sits at 4).
 local COLS = {
-    { key = "name", title = "Item", x = 24, w = 206, j = "LEFT" },
-    { key = "type", title = "Type", x = 234, w = 52, j = "LEFT" },
-    { key = "price", title = "Price", x = 288, w = 66, j = "RIGHT" },
-    { key = "market", title = "Market", x = 358, w = 66, j = "RIGHT" },
-    { key = "profit", title = "Profit", x = 428, w = 62, j = "RIGHT" },
-    { key = "speed", title = "Sells", x = 494, w = 34, j = "RIGHT" },
-    { key = "seen", title = "Seen", x = 536, w = 110, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
+    { key = "name", title = "Item", x = 30, w = 214, j = "LEFT" },
+    { key = "type", title = "Type", x = 250, w = 72, j = "LEFT" },
+    { key = "price", title = "Price", x = 324, w = 76, j = "RIGHT" },
+    { key = "market", title = "Market", x = 404, w = 76, j = "RIGHT" },
+    { key = "profit", title = "Profit", x = 484, w = 76, j = "RIGHT" },
+    { key = "speed", title = "Sells", x = 564, w = 38, j = "RIGHT" },
+    { key = "seen", title = "Seen", x = 612, w = 92, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
 }
-local frame, statusText, scanText, rows, startBtn, minSlider, minLabel, missedText, headName
+local frame, statusText, rows, startBtn, minSlider, minLabel, missedText, headName, tiles, noticeText, keyText
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
@@ -46,8 +49,8 @@ function U.remember(f, name)
 end
 
 local function make()
-    frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(WIDTH, 96 + ROWS * ROW_H + 96) -- a four-line header, the deals, the bottom bar
+    frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent)
+    frame:SetSize(WIDTH, -U.HEAD_TOP + 22 + ROWS * ROW_H + 40 + 34 + 46)
     U.place(frame, "main", "CENTER", "CENTER", 300, 100)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -55,39 +58,42 @@ local function make()
     frame:SetScript("OnDragStart", frame.StartMoving)
     U.remember(frame, "main")
     frame:SetClampedToScreen(true)
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 0, -5)
-    title:SetText("Forever Sniper")
+    K.panel(frame)
+    K.titleBar(frame, "Forever Sniper")
     tinsert(UISpecialFrames, "ForeverSniperFrame")
     ns.Sounds.addBell(frame) -- left of the X: the deal sounds window
     frame:HookScript("OnHide", function() -- closed with the sniper window (its X, the AH closing)
         ns.Sounds.show(false)
     end)
 
-    scanText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    scanText:SetPoint("TOPLEFT", 12, -30)
-    scanText:SetWidth(WIDTH - 24)
-    scanText:SetJustifyH("LEFT")
+    -- the status tiles: the next full scan (with its countdown bar), the deal round, the last full scan
+    local _, t = K.tiles(frame, 3, U.TILES_H, U.TILES_TOP, WIDTH)
+    tiles = t
+    local track = K.fill(tiles[1], { 0.149, 0.165, 0.192, 1 }, "ARTWORK")
+    track:SetPoint("BOTTOMLEFT", 10, 8)
+    track:SetPoint("BOTTOMRIGHT", -10, 8)
+    track:SetHeight(3)
+    tiles[1].track = track
+    tiles[1].fill = K.fill(tiles[1], K.C.gold, "OVERLAY")
+    tiles[1].fill:SetPoint("LEFT", track, "LEFT")
+    tiles[1].fill:SetHeight(3)
+    noticeText = K.text(frame, 12, K.C.amber)
+    noticeText:SetPoint("TOPLEFT", 12, U.TILES_TOP - U.TILES_H - 5)
+    noticeText:SetWidth(WIDTH - 24)
 
     -- column titles, then a thin rule
     local head = CreateFrame("Frame", nil, frame)
-    head:SetSize(WIDTH - 24, 14)
-    head:SetPoint("TOPLEFT", scanText, "BOTTOMLEFT", 0, -8) -- below the header, however many lines it takes
+    head:SetSize(WIDTH - 24, 20)
+    head:SetPoint("TOPLEFT", 12, U.HEAD_TOP)
     for _, c in ipairs(COLS) do
-        local t = head:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        t:SetPoint("LEFT", c.x, 0)
-        t:SetWidth(c.w)
-        t:SetJustifyH(c.j)
-        t:SetText(c.title)
+        local h = K.label(head, c.title, c.j)
+        h:SetPoint("LEFT", c.x, 0)
+        h:SetWidth(c.key == "name" and 300 or c.w)
         if c.key == "name" then
-            headName = t
+            headName = h
         end
     end
-    local rule = head:CreateTexture(nil, "ARTWORK")
-    rule:SetColorTexture(1, 0.82, 0, 0.25)
-    rule:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -1)
-    rule:SetPoint("TOPRIGHT", head, "BOTTOMRIGHT", 0, -1)
-    rule:SetHeight(1)
+    K.edge(head, "BOTTOM")
 
     rows = {}
     for i = 1, ROWS do
@@ -101,38 +107,60 @@ local function make()
     frame:SetScript("OnMouseWheel", function(_, delta)
         U.scroll(delta)
     end)
-    missedText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    missedText:SetPoint("BOTTOMLEFT", 12, 54)
+    missedText = K.text(frame, 12, K.C.red)
+    missedText:SetPoint("TOPLEFT", rows[ROWS].frame, "BOTTOMLEFT", 0, -8)
     missedText:SetWidth(WIDTH - 24)
-    missedText:SetJustifyH("LEFT")
-
-    statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    statusText:SetPoint("BOTTOMLEFT", 12, 38)
+    statusText = K.text(frame, 12, K.C.text)
+    statusText:SetPoint("TOPLEFT", missedText, "BOTTOMLEFT", 0, -4)
     statusText:SetWidth(WIDTH - 24)
-    statusText:SetJustifyH("LEFT")
 
-    startBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    startBtn:SetSize(90, 22)
-    startBtn:SetPoint("BOTTOMLEFT", 10, 10)
-    startBtn:SetScript("OnClick", function()
+    -- the key reminder: what buys the top deal
+    local hint = CreateFrame("Frame", nil, frame)
+    hint:SetPoint("BOTTOMLEFT", 12, 46 + 6)
+    hint:SetPoint("BOTTOMRIGHT", -12, 46 + 6)
+    hint:SetHeight(26)
+    K.fill(hint, { 0.106, 0.118, 0.137, 1 }):SetAllPoints()
+    local chip = CreateFrame("Frame", nil, hint)
+    chip:SetHeight(16)
+    chip:SetPoint("LEFT", 8, 0)
+    chip.bg = K.fill(chip, K.C.gold)
+    chip.bg:SetAllPoints()
+    keyText = K.text(chip, 11, { 0.07, 0.08, 0.09 }, "CENTER")
+    keyText:SetPoint("CENTER")
+    hint.chip = chip
+    local say = K.text(hint, 12, { 0.73, 0.75, 0.78 })
+    say:SetPoint("LEFT", chip, "RIGHT", 8, 0)
+    say:SetText("buys the top deal (or a deal's Buy button). Every purchase starts with your key press.")
+    U.hint = hint
+
+    -- the bottom bar: Start/Stop, the minimum profit, Report and Ledger
+    local bottom = CreateFrame("Frame", nil, frame)
+    bottom:SetPoint("BOTTOMLEFT", 1, 1)
+    bottom:SetPoint("BOTTOMRIGHT", -1, 1)
+    bottom:SetHeight(46)
+    K.fill(bottom, K.C.bar):SetAllPoints()
+    K.edge(bottom, "TOP")
+    startBtn = K.button(bottom, "Stop", "danger", 80, 28, function()
         ns.setRunning(not ns.running)
     end)
+    startBtn:SetPoint("LEFT", 11, 0)
 
     -- Minimum profit for a resale (minProfit), between Start and Report.
-    minLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    minLabel:SetPoint("BOTTOMLEFT", 108, 16)
-    minLabel:SetWidth(96)
-    minLabel:SetJustifyH("LEFT")
-    minSlider = CreateFrame("Slider", "ForeverSniperMinProfit", frame)
+    local minTitle = K.text(bottom, 12, K.C.muted)
+    minTitle:SetPoint("LEFT", startBtn, "RIGHT", 14, 0)
+    minTitle:SetText("Min profit")
+    minSlider = CreateFrame("Slider", "ForeverSniperMinProfit", bottom)
     minSlider:SetOrientation("HORIZONTAL")
     minSlider:SetSize(200, 16)
-    minSlider:SetPoint("BOTTOMLEFT", 206, 14)
-    local track = minSlider:CreateTexture(nil, "BACKGROUND")
-    track:SetColorTexture(0.25, 0.25, 0.25, 0.9)
-    track:SetPoint("LEFT", 0, 0)
-    track:SetPoint("RIGHT", 0, 0)
-    track:SetHeight(4)
-    minSlider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    minSlider:SetPoint("LEFT", minTitle, "RIGHT", 10, 0)
+    local strack = K.fill(minSlider, { 0.149, 0.165, 0.192, 1 })
+    strack:SetPoint("LEFT", 0, 0)
+    strack:SetPoint("RIGHT", 0, 0)
+    strack:SetHeight(4)
+    local thumb = minSlider:CreateTexture(nil, "OVERLAY")
+    thumb:SetColorTexture(K.C.gold[1], K.C.gold[2], K.C.gold[3], 1)
+    thumb:SetSize(8, 14)
+    minSlider:SetThumbTexture(thumb)
     minSlider:SetValueStep(U.MIN_STEP)
     if minSlider.SetObeyStepOnDrag then
         minSlider:SetObeyStepOnDrag(true)
@@ -156,24 +184,20 @@ local function make()
     minSlider:SetScript("OnValueChanged", function(_, value)
         U.setMinProfit(value)
     end)
+    minLabel = K.text(bottom, 13, K.C.text)
+    minLabel:SetPoint("LEFT", minSlider, "RIGHT", 10, 0)
+    minLabel:SetWidth(90)
     U.syncSettings()
 
     -- each deal has its own Buy button; the key binding still buys the top deal
-    local report = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    report:SetSize(90, 22)
-    report:SetPoint("BOTTOMRIGHT", -10, 10)
-    report:SetText("Report")
-    report:SetScript("OnClick", function()
+    local ledger = K.button(bottom, "Ledger", "primary", 84, 28, function()
+        ns.LedgerWindow.toggle() -- docked under this one
+    end)
+    ledger:SetPoint("RIGHT", -11, 0)
+    local report = K.button(bottom, "Report", "secondary", 84, 28, function()
         SlashCmdList.FOREVERSNIPER("report")
     end)
-    -- the ledger window, docked under this one
-    local ledger = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    ledger:SetSize(80, 22)
-    ledger:SetPoint("RIGHT", report, "LEFT", -4, 0)
-    ledger:SetText("Ledger")
-    ledger:SetScript("OnClick", function()
-        ns.LedgerWindow.toggle()
-    end)
+    report:SetPoint("RIGHT", ledger, "LEFT", -8, 0)
 end
 
 function U.frame()
@@ -208,7 +232,7 @@ function U.syncSettings()
     minSlider:SetMinMaxValues(0, math.max(U.MIN_TOP, v))
     minSlider:SetValue(v)
     syncing = false
-    minLabel:SetText("min profit " .. ns.money(v))
+    minLabel:SetText(ns.coins(v))
     minSlider.tooltip = "Minimum resale profit, for every item. Gear and other one-per-press items: the cheapest copy alone, against the next listing"
 end
 
@@ -238,7 +262,7 @@ end
 function U.status(text)
     lastStatus = text or ""
     if statusText then
-        statusText:SetText(lastStatus)
+        statusText:SetText(ns.coinify(lastStatus))
     end
     if not (frame and frame:IsShown()) and text then
         ns.print(text)
@@ -413,11 +437,11 @@ local function hover(row)
         end
         local set = U.setText(d)
         if set then
-            GameTooltip:AddLine(set, 1, 0.82, 0, true)
+            GameTooltip:AddLine(ns.coinify(set), 1, 0.82, 0, true)
         end
         local ev = d.reason == "market" and U.evidence(d)
         if ev then
-            GameTooltip:AddLine(ev, 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(ns.coinify(ev), 0.8, 0.8, 0.8, true)
         end
         GameTooltip:AddLine(("checked %s ago; click: search the AH; shift-click: link in chat"):format(
             ns.ago(ns.Deals.age(d))), 0.6, 0.6, 0.6)
@@ -430,27 +454,37 @@ function U.makeRow(i, above)
     local f = CreateFrame("Button", nil, frame)
     row.frame = f
     f:SetSize(WIDTH - 24, ROW_H)
-    f:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, i == 1 and -3 or 0)
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.035 or 0)
+    f:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, i == 1 and -2 or 0)
+    if i % 2 == 0 then
+        K.fill(f, K.C.rowAlt):SetAllPoints()
+    end
+    row.top = K.fill(f, { 0.851, 0.643, 0.255, 0.07 }) -- the top deal: what the key buys
+    row.top:SetAllPoints()
+    row.mark = K.fill(f, K.C.gold, "ARTWORK")
+    row.mark:SetPoint("TOPLEFT")
+    row.mark:SetPoint("BOTTOMLEFT")
+    row.mark:SetWidth(2)
     local hl = f:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.82, 0, 0.08)
+    hl:SetColorTexture(K.C.hover[1], K.C.hover[2], K.C.hover[3], K.C.hover[4])
+    K.edge(f, "BOTTOM", { 0.122, 0.137, 0.161, 1 })
+    row.iconBorder = K.fill(f, K.C.line, "BORDER")
+    row.iconBorder:SetSize(20, 20)
+    row.iconBorder:SetPoint("LEFT", 6, 0)
     row.icon = f:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
-    row.icon:SetPoint("LEFT", 2, 0)
+    row.icon:SetPoint("CENTER", row.iconBorder, "CENTER")
+    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.cells = {}
     for _, c in ipairs(COLS) do
-        local t = f:CreateFontString(nil, "OVERLAY", c.key == "name" and "GameFontHighlightSmall" or "GameFontHighlightSmall")
+        local t = K.text(f, c.key == "seen" and 11 or 13, nil, c.j)
         t:SetPoint("LEFT", c.x, 0)
         t:SetWidth(c.w)
-        t:SetJustifyH(c.j)
-        if t.SetWordWrap then
-            t:SetWordWrap(false)
-        end
         row.cells[c.key] = t
     end
+    row.cells.type:Hide() -- the type shows as a tag
+    row.tag = K.tag(f)
+    row.tag:SetPoint("LEFT", COLS[2].x, 0)
     -- the row: click searches the AH, shift-click links it in chat
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnClick", function()
@@ -472,15 +506,13 @@ function U.makeRow(i, above)
             GameTooltip:Hide()
         end
     end)
-    row.buy = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    row.buy:SetSize(44, 18)
-    row.buy:SetPoint("RIGHT", -2, 0)
-    row.buy:SetText("Buy")
-    row.buy:SetScript("OnClick", function()
+    row.buy = K.button(f, "Buy", "secondary", 44, 20, function()
         if row.deal then
             ns.Buy.press(row.deal.id) -- a click is a hardware event, like the key binding
         end
     end)
+    row.buy.skinText:SetFont(K.FONT, 12, "")
+    row.buy:SetPoint("RIGHT", -4, 0)
     row.buy:SetScript("OnEnter", function()
         if row.deal then
             ns.AH.hold(row.deal.id, U.HOVER_HOLD) -- a click is coming: only this deal's re-check is sent
@@ -501,23 +533,138 @@ function U.rows()
 end
 
 -- Show one deal in a row (nil: an empty row, or `note` across it).
-function U.fillRow(row, d, note)
+function U.fillRow(row, d, note, top)
     row.deal = d
+    row.top:SetShown(top and d and true or false)
+    row.mark:SetShown(top and d and true or false)
     if not d then
         row.icon:SetTexture(nil)
+        row.iconBorder:Hide()
         for k, t in pairs(row.cells) do
             t:SetText(k == "name" and note or "")
         end
+        row.tag:Hide()
         row.buy:Hide()
         return
     end
     local cells, stale = U.cells(d)
     row.icon:SetTexture(d.icon or (GetItemIcon and GetItemIcon(d.id)))
+    local q = d.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id))
+    local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    row.iconBorder:SetColorTexture(qc and qc.r or 0.3, qc and qc.g or 0.33, qc and qc.b or 0.37, 1)
+    row.iconBorder:Show()
     for k, t in pairs(row.cells) do
-        t:SetText(cells[k])
+        t:SetText(ns.coinify(cells[k]))
+    end
+    local tag = K.TAGS[d.reason]
+    if tag then
+        K.setTag(row.tag, tag[1], tag[2], tag[3])
+    else
+        K.setTag(row.tag, d.reason or "", K.C.muted, { 0.15, 0.15, 0.15 })
     end
     row.frame:SetAlpha(stale and 0.6 or 1) -- not checked lately: dimmed (a click on Buy checks it first)
     row.buy:Show()
+end
+
+-- The status tiles: { label, value, sub } for the next full scan, the deal round and the last full
+-- scan; the next scan's countdown as a share done (nil: no bar); and the notices under them.
+function U.tiles()
+    local S = ns.Scan
+    local out, done = {}, nil
+    -- the full scan
+    local first = { label = "Next full scan", value = "", sub = "" }
+    if not S.available then
+        first.value, first.sub = K.HEX.red .. "not available|r", "no full scan API on this client"
+    elseif S.state == "waiting" then
+        local w = S.waitInfo()
+        first.value = "waiting"
+        first.sub = ("for the server (%s call, %ds, %d rows)"):format(w.source, w.secs, w.rows)
+    elseif S.state == "reading" or S.state == "evaluating" then
+        first.value = S.state
+    else
+        local left = S.cooldownLeft()
+        if left > 0 then
+            first.value = ("%d:%02d"):format(left / 60, left % 60)
+            done = 1 - left / S.COOLDOWN
+        else
+            first.value = "ready"
+            first.sub = GetTime() < ns.AH.pauseUntil and "waiting for a quiet AH" or ""
+            done = 1
+        end
+        if S.watch then
+            first.sub = "watching for a late answer"
+        end
+    end
+    out[1] = first
+    -- the browse cycle: round x/n, then its kind (items so far while it runs, else how long it took)
+    local round = { label = "Deal round", value = "-", sub = "" }
+    local su = ns.Browse.startupRound()
+    local x, n = ns.Browse.cycle()
+    if su then
+        round.value = ("start-up %d / 2"):format(su)
+    elseif x then
+        round.value = ("%d %s/ %d|r"):format(x, K.HEX.muted, n)
+    end
+    if ns.Browse.running() then
+        local items, secs, k = ns.Browse.progress()
+        round.sub = ("%s \194\183 %d items \194\183 %d s"):format(k, items, secs)
+    elseif ns.Browse.last then
+        round.sub = ("%s took %.0f s"):format(ns.Browse.last.kind, ns.Browse.last.secs)
+    end
+    out[2] = round
+    -- the last full scan
+    local l = ns.Scan.last
+    local last = { label = "Last full scan", value = "-", sub = "none read yet this session" }
+    if l then
+        local ago = math.floor((time() - l.at) / 60)
+        last.label = ("Last full scan \194\183 %d min ago"):format(ago)
+        if l.failed then
+            last.value, last.sub = K.HEX.red .. "failed|r", l.failed
+        else
+            last.value = ("%s %sauctions|r"):format(U.thousands(l.rows), K.HEX.muted)
+            last.sub = ("%s items \194\183 %d to check \194\183 answer %.0f s%s"):format(U.thousands(l.items), l.candidates,
+                l.waitS, l.source and l.source ~= "our" and (" \194\183 " .. l.source) or "")
+        end
+    end
+    out[3] = last
+    -- notices: deals waiting for a check, what holds deals back, disenchant next
+    local notes = {}
+    local waiting = ns.Deals.waiting()
+    if waiting > 0 then
+        notes[#notes + 1] = K.HEX.text .. waiting .. " to check|r"
+    end
+    if ns.db.settings.disenchant == 1 and not ns.Value.api() then
+        notes[#notes + 1] = K.HEX.red .. "disenchant deals need SkillRoute|r"
+    end
+    local de = ns.DE.text()
+    if de then
+        notes[#notes + 1] = "|cffc9a8ff" .. de .. "|r"
+    end
+    local need = ns.Pricing.SALES_MIN_SECS
+    local watched = ns.Data.watched(ns.realm, ns.Data.today())
+    if not ns.marketReady() then
+        notes[#notes + 1] = K.HEX.amber .. "building market data (vendor and disenchant deals only)|r"
+    elseif watched < need then
+        notes[#notes + 1] = (K.HEX.amber .. "resale deals need %d h of watched scans (%.1f h so far): "
+            .. "disenchant and vendor deals only for now|r"):format(need / 3600, watched / 3600)
+    end
+    return out, done, table.concat(notes, K.HEX.muted .. "  \194\183  |r")
+end
+
+-- 263681 -> "263,681"
+function U.thousands(n)
+    local s = tostring(math.floor(n or 0))
+    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return (out:gsub("^,", ""))
+end
+
+-- The key that buys the top deal, as the game names it ("not bound" if none).
+function U.buyKey()
+    local key = GetBindingKey and GetBindingKey("FOREVERSNIPER_BUYNEXT")
+    if not key then
+        return "not bound"
+    end
+    return GetBindingText and GetBindingText(key) or key
 end
 
 function U.scanLine()
@@ -612,19 +759,36 @@ function U.refresh()
         return
     end
     startBtn:SetText(ns.running and "Stop" or "Start")
-    scanText:SetText(U.scanLine() .. "\n" .. U.lastScanLine())
+    K.setKind(startBtn, ns.running and "danger" or "primary")
+    local info, done, notes = U.tiles()
+    for i, t in ipairs(tiles) do
+        t.label:SetText(info[i].label:upper())
+        t.value:SetText(info[i].value)
+        t.sub:SetText(info[i].sub)
+    end
+    local bar = tiles[1]
+    bar.track:SetShown(done ~= nil)
+    bar.fill:SetShown(done ~= nil and done > 0)
+    if done and done > 0 then
+        bar.fill:SetWidth(math.max(1, (WIDTH / 3 - 22) * math.min(1, done)))
+    end
+    noticeText:SetText(notes)
+    keyText:SetText(U.buyKey())
+    local kw = keyText:GetStringWidth()
+    U.hint.chip:SetWidth((type(kw) == "number" and kw or 40) + 14)
     local list = ns.Deals.list
     offset = math.max(0, math.min(offset, #list - ROWS))
     for i = 1, ROWS do
-        U.fillRow(rows[i], list[offset + i], i == 1 and #list == 0 and "|cff888888no deals right now|r" or nil)
+        U.fillRow(rows[i], list[offset + i], i == 1 and #list == 0 and "|cff9aa3adno deals right now|r" or nil,
+            offset + i == 1)
     end
-    headName:SetText(U.listHead(#list, offset))
+    headName:SetText(U.listHead(#list, offset):upper())
     -- The last missed deal, under the list.
     local m = ns.Deals.missed[1]
-    missedText:SetText(m and ("|cffff8040missed %d|r, last: %s +%s%s, gone by %s (up %s+)"):format(
+    missedText:SetText(m and ns.coinify(("missed %d, last: %s +%s%s, gone by %s (up %s+)"):format(
         ns.Deals.missedCount, m.name, ns.money(m.profit or 0), ns.Deals.copiesText(m), date("%H:%M:%S", m.goneAt),
-        ns.ago(m.seenAt - m.firstAt)) or "")
-    statusText:SetText(lastStatus)
+        ns.ago(m.seenAt - m.firstAt))) or "")
+    statusText:SetText(ns.coinify(lastStatus))
 end
 
 -- The report window: all status lines in small, selectable text.
@@ -641,7 +805,7 @@ function U.report(lines)
         :gsub("\001", "||")
     U.reportText = text
     if not reportFrame then
-        reportFrame = CreateFrame("Frame", "ForeverSniperReport", UIParent, "BasicFrameTemplateWithInset")
+        reportFrame = CreateFrame("Frame", "ForeverSniperReport", UIParent)
         local size = ns.db.sizes.report
         local width = size and size[1] or 760
         reportFrame:SetSize(width, size and size[2] or 600)
@@ -678,11 +842,10 @@ function U.report(lines)
         U.remember(reportFrame, "report")
         reportFrame:SetClampedToScreen(true)
         tinsert(UISpecialFrames, "ForeverSniperReport")
-        local title = reportFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        title:SetPoint("TOP", 0, -5)
-        title:SetText("Forever Sniper report  (Ctrl+A, Ctrl+C to copy)")
+        K.panel(reportFrame)
+        K.titleBar(reportFrame, "Forever Sniper report  (Ctrl+A, Ctrl+C to copy)")
         local scroll = CreateFrame("ScrollFrame", nil, reportFrame, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", 10, -28)
+        scroll:SetPoint("TOPLEFT", 10, -(K.TITLE_H + 8))
         scroll:SetPoint("BOTTOMRIGHT", -30, 22) -- room for the resize grip
         reportBox = CreateFrame("EditBox", nil, scroll)
         reportBox:SetMultiLine(true)
@@ -709,7 +872,7 @@ function U.alert(d)
     local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 1
     local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (%d copies)"):format(n) or "")
     if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
-        RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo["RAID_WARNING"])
+        RaidNotice_AddMessage(RaidWarningFrame, ns.coinify(text), ChatTypeInfo["RAID_WARNING"])
     end
     ns.print(text)
 end

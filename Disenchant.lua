@@ -194,7 +194,8 @@ function E.init()
     if button or not CreateFrame then
         return
     end
-    button = CreateFrame("Button", "ForeverSniperDEButton", UIParent, "SecureActionButtonTemplate,UIPanelButtonTemplate")
+    button = ns.Skin.button(UIParent, "", "primary", 120, 28, nil, "ForeverSniperDEButton", "SecureActionButtonTemplate")
+    ns.Skin.setKind(button, "primary")
     button:SetFrameStrata("DIALOG") -- above the windows, over Post next
     button:RegisterForClicks("AnyUp", "AnyDown")
     -- Just before the secure click: pick again (the bags may have changed) and remember the target.

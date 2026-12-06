@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.82.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.83.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -879,6 +879,25 @@ Measured in game (Vision Dust x20, sell price 1c): 1c, 4c and 12c, so 1/12, 1/3 
   `postDuration`: at 8 h, a third of what it counted before. Leave `depositRate` at 0.6 (the
   24 h rate); if you had set it to 0.2 for 8 h posts, set it back to 0.6.
 - The deposit estimate when the game can't give one uses the same shares.
+
+### A new look, with the game's coins (0.2.83)
+
+The sniper, ledger, report and deal-sounds windows are rebuilt in one flat style: dark panels,
+thin borders, one gold accent, the game's Arial Narrow for text (no art or font files shipped).
+Every amount shows the game's gold, silver and copper icons in place of g, s and c: in the
+windows, tooltips, chat messages and the raid-warning alert. The report keeps the letters, as
+its text is for copying.
+
+- Sniper window: three tiles (the next full scan with a countdown bar, the deal round, the last
+  full scan), notices under them (deals to check, what holds deals back, disenchant next), the
+  deals with their type as a coloured tag and the top deal (what your key buys) marked in gold,
+  a line naming your Buy next key, then Stop/Start, the minimum profit, Report and Ledger.
+- Ledger window: six tiles (Profit with the last 7 days, Spent, Sold, Unsold, To vendors, In the
+  mail; hover Profit, Sold or In the mail for more), the disenchanting strip, tabs (All, Unsold,
+  Sold, Disenchanted, Vendor, with counts), a search box, the table (click a title to sort),
+  a slim scroll bar, page buttons (a page at a time), and Post next / Cancel next.
+- Disenchant next keeps its place over Post next, in the same style.
+- A missing character in the game's font would show as a box: report it if you see one.
 
 ## Not yet
 

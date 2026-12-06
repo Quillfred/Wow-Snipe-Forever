@@ -7,26 +7,38 @@ local _, ns = ...
 local W = {}
 ns.LedgerWindow = W
 
-W.ROWS, W.ROW_H = 10, 18
-W.WIDTH = 720
+local K = ns.Skin
+W.ROWS, W.ROW_H = 10, 22
+W.WIDTH = 760
 W.BAR_TEXT_H = 26 -- the sell bar's texts: two small lines
 W.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on Post next or Cancel next
+W.TILES_TOP, W.TILES_H = -(32 + 1), 58
 local COLS = {
-    { key = "name", title = "Item", x = 24, w = 150, j = "LEFT" },
-    { key = "bought", title = "Bought", x = 178, w = 38, j = "RIGHT" },
-    { key = "sold", title = "Sold", x = 218, w = 34, j = "RIGHT" },
-    { key = "expired", title = "Exp.", x = 254, w = 34, j = "RIGHT" },
-    { key = "left", title = "Unsold", x = 290, w = 42, j = "RIGHT" },
-    { key = "spent", title = "Spent", x = 336, w = 64, j = "RIGHT" },
-    { key = "net", title = "Sales net", x = 404, w = 64, j = "RIGHT" },
-    { key = "profit", title = "Profit", x = 472, w = 64, j = "RIGHT" },
-    { key = "rate", title = "Sells", x = 540, w = 34, j = "RIGHT" },
+    { key = "name", title = "Item", x = 30, w = 196, j = "LEFT" },
+    { key = "bought", title = "Bought", x = 230, w = 48, j = "RIGHT" },
+    { key = "sold", title = "Sold", x = 282, w = 38, j = "RIGHT" },
+    { key = "expired", title = "Exp.", x = 324, w = 34, j = "RIGHT" },
+    { key = "left", title = "Unsold", x = 370, w = 60, j = "LEFT" },
+    { key = "spent", title = "Spent", x = 432, w = 72, j = "RIGHT" },
+    { key = "net", title = "Sales net", x = 508, w = 72, j = "RIGHT" },
+    { key = "profit", title = "Profit", x = 584, w = 72, j = "RIGHT" },
+    { key = "rate", title = "Sells", x = 660, w = 40, j = "RIGHT" },
 }
 W.COLS = COLS
 W.sortKey, W.sortDesc = "profit", true
 W.offset = 0
-local frame, sumText, footText, rows, heads, postText, cancelText, bar, barUp, barDown
+-- The tabs: which items the table shows (counts in their titles), and the search box's text.
+W.TABS = {
+    { key = "all", title = "All" },
+    { key = "unsold", title = "Unsold", keep = function(it) return it.left > 0 end },
+    { key = "sold", title = "Sold", keep = function(it) return it.sold > 0 or it.waitN > 0 end },
+    { key = "de", title = "Disenchanted", keep = function(it) return it.de > 0 or it.deGot > 0 end },
+    { key = "vendor", title = "Vendor", keep = function(it) return it.vendor > 0 end },
+}
+W.tab, W.find = "all", ""
+local frame, footText, rows, heads, postText, cancelText, bar, barUp, barDown, tiles, deText, tabButtons, findBox
 local list, totals = {}, nil
+local shown = {} -- the rows the tab and search leave
 local dirty = true
 
 W.DE_COLOR = "|cffc080ff" -- disenchanting: the items, their materials, the cost carried between
@@ -62,10 +74,45 @@ function W.sort()
 end
 
 -- Read the ledger again (only after it changed).
+-- The items the tab and the search box leave.
+function W.filter()
+    local keep
+    for _, t in ipairs(W.TABS) do
+        if t.key == W.tab then
+            keep = t.keep
+        end
+    end
+    local find = W.find ~= "" and W.find:lower() or nil
+    shown = {}
+    for _, it in ipairs(list) do
+        if (not keep or keep(it)) and (not find or it.name:lower():find(find, 1, true)) then
+            shown[#shown + 1] = it
+        end
+    end
+    return shown
+end
+
+-- How many items each tab holds.
+function W.tabCounts()
+    local n = {}
+    for _, t in ipairs(W.TABS) do
+        local c = 0
+        for _, it in ipairs(list) do
+            if not t.keep or t.keep(it) then
+                c = c + 1
+            end
+        end
+        n[t.key] = c
+    end
+    return n
+end
+
 local function load()
     if dirty then
         list, totals = ns.Ledger.items()
         W.sort()
+        W.filter()
+        W.counts = W.tabCounts()
         dirty = false
     end
 end
@@ -73,6 +120,41 @@ end
 function W.list()
     load()
     return list, totals
+end
+
+function W.shown()
+    load()
+    return shown
+end
+
+-- The six tiles: { label, value, sub } (values with the AH's coin icons), and each one's tooltip.
+function W.tiles(t)
+    local mail = t.waitN > 0
+    return {
+        { label = "Profit", value = signed(t.profit), sub = "7 days: " .. signed(t.week),
+            tip = "Sales net (and gold in the mail, less the AH cut) against what the items cost; lost deposits count against it." },
+        { label = "Spent", value = ns.money(t.spent), sub = ("on %d items"):format(t.units) },
+        { label = "Sold", value = ns.money(t.net), sub = ("%d sold, net%s"):format(t.sales,
+            t.otherN > 0 and (" \194\183 %d other"):format(t.otherN) or ""),
+            tip = t.otherN > 0 and ("other sales (not bought by the sniper, not in the profit): %d for %s"):format(t.otherN,
+                ns.money(t.otherNet)) or nil },
+        { label = "Unsold", value = ns.money(t.stock), sub = ("%d items, at cost"):format(t.left) },
+        { label = "To vendors", value = t.vendorN > 0 and ns.money(t.vendorNet) or "-",
+            sub = t.vendorN > 0 and ("%d sold"):format(t.vendorN) or "none" },
+        { label = "In the mail", value = mail and (K.HEX.amber .. "about " .. ns.money(t.waitNet) .. "|r") or "-",
+            sub = mail and ("%d sold \194\183 open the mailbox"):format(t.waitN) or "open the mailbox to update",
+            tip = "Sold, the gold waiting in your mailbox: its price less the AH cut, until you open the mailbox." },
+    }
+end
+
+-- The disenchanting strip ("" when nothing was disenchanted).
+function W.deLine(t)
+    if t.deN == 0 then
+        return ""
+    end
+    return ("%d items for %s: %d materials \194\183 %d sold for %s net \194\183 %d unsold (%s at cost)    profit %s")
+        :format(t.deN, ns.money(t.deCost), t.matGot, t.matSold, ns.money(t.matNet), t.matLeft, ns.money(t.matStock),
+            signed(t.matProfit))
 end
 
 function W.summary(t)
@@ -197,7 +279,7 @@ local function hover(row)
     end
     GameTooltip:AddLine(" ")
     for _, line in ipairs(W.details(it)) do
-        GameTooltip:AddLine(line, 1, 1, 1, true)
+        GameTooltip:AddLine(ns.coinify(line), 1, 1, 1, true)
     end
     GameTooltip:AddLine("click: search the AH; shift-click: link in chat", 0.6, 0.6, 0.6)
     GameTooltip:Show()
@@ -208,27 +290,30 @@ local function makeRow(i, above)
     local f = CreateFrame("Button", nil, frame)
     row.frame = f
     f:SetSize(W.WIDTH - 24, W.ROW_H)
-    f:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, i == 1 and -3 or 0)
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.035 or 0)
+    f:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, i == 1 and -2 or 0)
+    if i % 2 == 0 then
+        K.fill(f, K.C.rowAlt):SetAllPoints()
+    end
     local hl = f:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    hl:SetColorTexture(1, 0.82, 0, 0.08)
+    hl:SetColorTexture(K.C.hover[1], K.C.hover[2], K.C.hover[3], K.C.hover[4])
+    K.edge(f, "BOTTOM", { 0.122, 0.137, 0.161, 1 })
+    row.iconBorder = K.fill(f, K.C.line, "BORDER")
+    row.iconBorder:SetSize(18, 18)
+    row.iconBorder:SetPoint("LEFT", 6, 0)
     row.icon = f:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(16, 16)
-    row.icon:SetPoint("LEFT", 2, 0)
+    row.icon:SetPoint("CENTER", row.iconBorder, "CENTER")
+    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.cells = {}
     for _, c in ipairs(COLS) do
-        local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local t = K.text(f, 13, nil, c.j)
         t:SetPoint("LEFT", c.x, 0)
         t:SetWidth(c.w)
-        t:SetJustifyH(c.j)
-        if t.SetWordWrap then
-            t:SetWordWrap(false)
-        end
         row.cells[c.key] = t
     end
+    row.tag = K.tag(f) -- "DE'd 2" in the Unsold column
+    row.tag:SetPoint("LEFT", COLS[5].x, 0)
     f:RegisterForClicks("LeftButtonUp")
     f:SetScript("OnClick", function()
         local it = row.item
@@ -249,6 +334,10 @@ local function makeRow(i, above)
             GameTooltip:Hide()
         end
     end)
+    f:EnableMouseWheel(true)
+    f:SetScript("OnMouseWheel", function(_, delta)
+        W.scroll(-delta * 3)
+    end)
     return row
 end
 
@@ -256,81 +345,164 @@ local function fill(row, it, note)
     row.item = it
     if not it then
         row.icon:SetTexture(nil)
+        row.iconBorder:Hide()
+        row.tag:Hide()
         for k, t in pairs(row.cells) do
             t:SetText(k == "name" and note or "")
         end
         return
     end
     row.icon:SetTexture(it.id and GetItemIcon and GetItemIcon(it.id) or nil)
+    local q = it.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(it.id))
+    local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    row.iconBorder:SetColorTexture(qc and qc.r or 0.3, qc and qc.g or 0.33, qc and qc.b or 0.37, 1)
+    row.iconBorder:Show()
     local cells = W.cells(it)
     for k, t in pairs(row.cells) do
-        t:SetText(cells[k])
+        t:SetText(ns.coinify(cells[k]))
+    end
+    -- the disenchanted count as a tag, in place of the plain unsold count
+    if it.left == 0 and it.de > 0 then
+        row.cells.left:SetText("")
+        local c = K.TAGS.de
+        K.setTag(row.tag, ("DE'd %d"):format(it.de), c[2], c[3])
+    else
+        row.tag:Hide()
     end
 end
 
 local function make()
     local main = ns.UI.frame()
-    frame = CreateFrame("Frame", "ForeverSniperLedger", main, "BasicFrameTemplateWithInset")
-    frame:SetSize(W.WIDTH, 132 + W.ROWS * W.ROW_H) -- summary, the table, its footer, the sell bar
-    frame:SetPoint("TOP", main, "BOTTOM", 0, -2) -- docked: moves, shows and hides with the sniper window
+    frame = CreateFrame("Frame", "ForeverSniperLedger", main)
+    frame:SetSize(W.WIDTH, -W.TILES_TOP + W.TILES_H + 26 + 32 + 22 + W.ROWS * W.ROW_H + 26 + 50)
+    frame:SetPoint("TOP", main, "BOTTOM", 0, -4) -- docked: moves, shows and hides with the sniper window
     frame:EnableMouse(true)
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("TOP", 0, -5)
-    title:SetText("Ledger")
-    local close = frame.CloseButton
-    if type(close) == "table" and close.SetScript then
-        close:SetScript("OnClick", function() -- closed by hand: stays closed next time
-            W.show(false)
+    K.panel(frame)
+    K.titleBar(frame, "Ledger", function() -- closed by hand: stays closed next time
+        W.show(false)
+    end)
+    local _, t = K.tiles(frame, 6, W.TILES_H, W.TILES_TOP, W.WIDTH)
+    tiles = t
+    for _, tile in ipairs(tiles) do
+        tile:EnableMouse(true)
+        tile:SetScript("OnEnter", function(self)
+            if GameTooltip and self.tip then
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                GameTooltip:SetText(self.tipTitle or "", 1, 1, 1)
+                GameTooltip:AddLine(ns.coinify(self.tip), nil, nil, nil, true)
+                GameTooltip:Show()
+            end
+        end)
+        tile:SetScript("OnLeave", function()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
         end)
     end
-    sumText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    sumText:SetPoint("TOPLEFT", 12, -30)
-    sumText:SetWidth(W.WIDTH - 24)
-    sumText:SetJustifyH("LEFT")
+    -- the disenchanting strip
+    local strip = CreateFrame("Frame", nil, frame)
+    strip:SetPoint("TOPLEFT", 1, W.TILES_TOP - W.TILES_H)
+    strip:SetPoint("TOPRIGHT", -1, W.TILES_TOP - W.TILES_H)
+    strip:SetHeight(26)
+    K.fill(strip, { 0.090, 0.078, 0.122, 1 }):SetAllPoints()
+    K.edge(strip, "BOTTOM")
+    local deTag = K.tag(strip)
+    deTag:SetPoint("LEFT", 12, 0)
+    K.setTag(deTag, "Disenchanted", K.TAGS.de[2], K.TAGS.de[3])
+    deText = K.text(strip, 12, { 0.81, 0.77, 0.90 })
+    deText:SetPoint("LEFT", deTag, "RIGHT", 8, 0)
+    deText:SetPoint("RIGHT", -12, 0)
+    W.strip = strip
+    -- the tabs and the search box
+    local tabsTop = W.TILES_TOP - W.TILES_H - 26 - 4
+    tabButtons = {}
+    local prev
+    for _, tab in ipairs(W.TABS) do
+        local b = CreateFrame("Button", nil, frame)
+        b:SetHeight(26)
+        b.text = K.text(b, 13, K.C.muted, "CENTER")
+        b.text:SetPoint("CENTER", 0, 1)
+        b.line = K.fill(b, K.C.gold, "ARTWORK")
+        b.line:SetPoint("BOTTOMLEFT")
+        b.line:SetPoint("BOTTOMRIGHT")
+        b.line:SetHeight(2)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.04)
+        if prev then
+            b:SetPoint("LEFT", prev, "RIGHT", 2, 0)
+        else
+            b:SetPoint("TOPLEFT", 12, tabsTop)
+        end
+        b:SetScript("OnClick", function()
+            W.setTab(tab.key)
+        end)
+        tabButtons[tab.key] = b
+        prev = b
+    end
+    findBox = CreateFrame("EditBox", "ForeverSniperLedgerFind", frame)
+    findBox:SetSize(170, 22)
+    findBox:SetPoint("TOPRIGHT", -12, tabsTop - 2)
+    findBox:SetAutoFocus(false)
+    findBox:SetFont(K.FONT, 12, "")
+    findBox:SetTextColor(K.C.text[1], K.C.text[2], K.C.text[3])
+    findBox:SetTextInsets(8, 8, 0, 0)
+    K.fill(findBox, { 0.106, 0.118, 0.137, 1 }):SetAllPoints()
+    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        K.edge(findBox, side, { 0.208, 0.231, 0.267, 1 })
+    end
+    local hint = K.text(findBox, 12, K.C.muted)
+    hint:SetPoint("LEFT", 8, 0)
+    hint:SetText("Find item")
+    findBox:SetScript("OnTextChanged", function(self)
+        local text = self:GetText() or ""
+        hint:SetShown(text == "")
+        W.setFind(text)
+    end)
+    findBox:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    findBox:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+    end)
+    -- the column titles (click: sort), then a rule
     local head = CreateFrame("Frame", nil, frame)
-    head:SetSize(W.WIDTH - 24, 14)
-    head:SetPoint("TOPLEFT", sumText, "BOTTOMLEFT", 0, -6)
+    head:SetSize(W.WIDTH - 24, 22)
+    head:SetPoint("TOPLEFT", 12, tabsTop - 32)
+    K.edge(head, "TOP")
+    K.edge(head, "BOTTOM")
     heads = {}
     for _, c in ipairs(COLS) do
         local b = CreateFrame("Button", nil, head)
-        b:SetSize(c.w, 14)
+        b:SetSize(c.w, 20)
         b:SetPoint("LEFT", c.x, 0)
-        local t = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        local t = K.label(b, c.title, c.j)
         t:SetAllPoints()
-        t:SetJustifyH(c.j)
         b.label = t
         b:SetScript("OnClick", function()
             W.sortBy(c.key)
         end)
         heads[c.key] = b
     end
-    local rule = head:CreateTexture(nil, "ARTWORK")
-    rule:SetColorTexture(1, 0.82, 0, 0.25)
-    rule:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -1)
-    rule:SetPoint("TOPRIGHT", head, "BOTTOMRIGHT", 0, -1)
-    rule:SetHeight(1)
     rows = {}
     for i = 1, W.ROWS do
         rows[i] = makeRow(i, i == 1 and head or rows[i - 1].frame)
     end
-    -- the scroll bar, at the rows' right edge (the columns end well before it): arrows, a knob to
-    -- drag, the track to click; shown only when there are more items than rows
+    -- the scroll bar, at the rows' right edge (the columns end before it): a knob to drag, the
+    -- track to click; shown only when there are more items than rows
     bar = CreateFrame("Slider", nil, frame)
     W.bar = bar
     bar:SetOrientation("VERTICAL")
-    bar:SetWidth(16)
-    bar:SetPoint("TOPRIGHT", rows[1].frame, "TOPRIGHT", 0, -16)
-    bar:SetPoint("BOTTOMRIGHT", rows[W.ROWS].frame, "BOTTOMRIGHT", 0, 16)
+    bar:SetWidth(6)
+    bar:SetPoint("TOPRIGHT", rows[1].frame, "TOPRIGHT", -2, -2)
+    bar:SetPoint("BOTTOMRIGHT", rows[W.ROWS].frame, "BOTTOMRIGHT", -2, 2)
     bar:SetFrameLevel(rows[1].frame:GetFrameLevel() + 2)
-    local track = bar:CreateTexture(nil, "BACKGROUND")
-    track:SetColorTexture(0, 0, 0, 0.4)
-    track:SetAllPoints()
-    bar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
-    local knob = bar.GetThumbTexture and bar:GetThumbTexture()
-    if knob and knob.SetTexCoord then
-        knob:SetSize(18, 24)
-        knob:SetTexCoord(0.2, 0.8, 0.125, 0.875)
-    end
+    K.fill(bar, { 0.106, 0.118, 0.137, 1 }):SetAllPoints()
+    local knob = bar:CreateTexture(nil, "OVERLAY")
+    knob:SetColorTexture(0.40, 0.43, 0.47, 1)
+    knob:SetSize(6, 28)
+    bar:SetThumbTexture(knob)
     bar:SetValueStep(1)
     if bar.SetObeyStepOnDrag then
         bar:SetObeyStepOnDrag(true)
@@ -343,41 +515,37 @@ local function make()
     bar:SetScript("OnMouseWheel", function(_, delta)
         W.scroll(-delta * 3)
     end)
-    local function arrow(dir, by)
-        local b = CreateFrame("Button", nil, frame)
-        b:SetSize(16, 16)
-        b:SetFrameLevel(rows[1].frame:GetFrameLevel() + 2)
-        local base = "Interface\\Buttons\\UI-ScrollBar-Scroll" .. dir .. "Button-"
-        b:SetNormalTexture(base .. "Up")
-        b:SetPushedTexture(base .. "Down")
-        b:SetDisabledTexture(base .. "Disabled")
-        b:SetHighlightTexture(base .. "Highlight", "ADD")
-        b:SetScript("OnClick", function()
-            W.scroll(by)
+    -- under the table: which items show, and the page buttons
+    footText = K.text(frame, 12, K.C.muted)
+    footText:SetPoint("TOPLEFT", rows[W.ROWS].frame, "BOTTOMLEFT", 0, -7)
+    footText:SetWidth(W.WIDTH - 120)
+    local function page(label, by)
+        local b = K.button(frame, label, "secondary", 24, 20, function()
+            W.scroll(by * W.ROWS)
         end)
+        b.skinText:SetFont(K.FONT, 15, "")
         return b
     end
-    barUp, barDown = arrow("Up", -1), arrow("Down", 1)
-    barUp:SetPoint("BOTTOM", bar, "TOP", 0, 0)
-    barDown:SetPoint("TOP", bar, "BOTTOM", 0, 0)
+    barDown = page("\226\128\186", 1)
+    barDown:SetPoint("TOPRIGHT", rows[W.ROWS].frame, "BOTTOMRIGHT", 0, -4)
+    barUp = page("\226\128\185", -1)
+    barUp:SetPoint("RIGHT", barDown, "LEFT", -4, 0)
     W.barUp, W.barDown = barUp, barDown
-    footText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    footText:SetPoint("BOTTOMLEFT", 12, 38)
-    footText:SetWidth(W.WIDTH - 24)
-    footText:SetJustifyH("LEFT")
     -- the sell bar: Post next and Cancel next (key bindings too), each showing what a press does
-    local function bar(label, x, w, tw, fn)
-        local b = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        b:SetSize(w, 22)
-        b:SetPoint("BOTTOMLEFT", x, 9)
-        b:SetText(label)
-        b:SetScript("OnClick", fn)
+    local bottom = CreateFrame("Frame", nil, frame)
+    bottom:SetPoint("BOTTOMLEFT", 1, 1)
+    bottom:SetPoint("BOTTOMRIGHT", -1, 1)
+    bottom:SetHeight(46)
+    K.fill(bottom, K.C.bar):SetAllPoints()
+    K.edge(bottom, "TOP")
+    local function sellButton(label, kind, x, w, tw, fn)
+        local b = K.button(bottom, label, kind, w, 28, fn)
+        b:SetPoint("LEFT", x, 0)
         -- the pointer on the button: a press is coming, other searches wait (AH.hold)
-        local t = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        t:SetPoint("LEFT", b, "RIGHT", 6, 0)
+        local t = K.text(bottom, 12, K.C.muted)
+        t:SetPoint("LEFT", b, "RIGHT", 8, 0)
         t:SetWidth(tw)
         t:SetHeight(W.BAR_TEXT_H)
-        t:SetJustifyH("LEFT")
         -- 0.2.75: two lines when long (the bar's height holds two small lines), then cut off
         if t.SetJustifyV then
             t:SetJustifyV("MIDDLE")
@@ -411,22 +579,22 @@ local function make()
             ns.AH.release()
             untip()
         end)
-        local hit = CreateFrame("Frame", nil, frame)
+        local hit = CreateFrame("Frame", nil, bottom)
         hit:SetAllPoints(t)
         hit:EnableMouse(true)
         hit:SetScript("OnEnter", tip)
         hit:SetScript("OnLeave", untip)
         return b, t, hit
     end
-    -- 0.2.75: the bar split in two halves (Cancel next from the middle), each text as wide as its
-    -- half leaves: about 255 px each instead of 196 for Post next's
+    -- 0.2.75: the bar split in two halves (Cancel next from the middle), each text as wide as its half leaves
     local mid = W.WIDTH / 2
-    W.postButton, postText, W.postHit = bar("Post next", 10, 80, mid - 96 - 8, function()
+    W.postButton, postText, W.postHit = sellButton("Post next", "primary", 11, 92, mid - 92 - 11 - 8 - 12, function()
         ns.Sell.postPress() -- a click is a hardware event, like the key binding
     end)
-    W.cancelButton, cancelText, W.cancelHit = bar("Cancel next", mid, 90, W.WIDTH - (mid + 96) - 12, function()
-        ns.Sell.cancelPress()
-    end)
+    W.cancelButton, cancelText, W.cancelHit = sellButton("Cancel next", "secondary", mid, 100,
+        W.WIDTH - mid - 100 - 8 - 12, function()
+            ns.Sell.cancelPress()
+        end)
     W.postLabel, W.cancelLabel = postText, cancelText
     -- Disenchant next covers Post next while there is something to disenchant (DE.place)
     local function place()
@@ -443,6 +611,25 @@ local function make()
     end)
 end
 
+function W.setTab(key)
+    if W.tab ~= key then
+        W.tab, W.offset = key, 0
+        load()
+        W.filter()
+        W.refresh()
+    end
+end
+
+function W.setFind(text)
+    text = text or ""
+    if W.find ~= text then
+        W.find, W.offset = text, 0
+        load()
+        W.filter()
+        W.refresh()
+    end
+end
+
 function W.sortBy(key)
     if W.sortKey == key then
         W.sortDesc = not W.sortDesc
@@ -450,12 +637,13 @@ function W.sortBy(key)
         W.sortKey, W.sortDesc = key, key ~= "name" -- names A-Z first, numbers largest first
     end
     W.sort()
+    W.filter()
     W.offset = 0
     W.refresh()
 end
 
 function W.scrollTo(offset)
-    offset = math.max(0, math.min(offset, #list - W.ROWS))
+    offset = math.max(0, math.min(offset, #shown - W.ROWS))
     if offset ~= W.offset then
         W.offset = offset
         W.refresh()
@@ -495,21 +683,42 @@ function W.refresh()
         return
     end
     load()
-    W.offset = math.max(0, math.min(W.offset, #list - W.ROWS))
-    sumText:SetText(W.summary(totals))
-    for _, c in ipairs(COLS) do
-        local mark = c.key == W.sortKey and (W.sortDesc and " v" or " ^") or ""
-        heads[c.key].label:SetText(c.title .. mark)
+    W.offset = math.max(0, math.min(W.offset, #shown - W.ROWS))
+    for i, info in ipairs(W.tiles(totals)) do
+        local tile = tiles[i]
+        tile.label:SetText(info.label:upper())
+        tile.value:SetText(ns.coinify(info.value))
+        tile.sub:SetText(ns.coinify(info.sub))
+        tile.tip, tile.tipTitle = info.tip, info.label
     end
+    local deLine = W.deLine(totals)
+    deText:SetText(deLine ~= "" and ns.coinify(deLine) or "|cff9aa3adno bought gear disenchanted yet|r")
+    local counts = W.counts
+    for _, tab in ipairs(W.TABS) do
+        local b = tabButtons[tab.key]
+        local on = tab.key == W.tab
+        b.text:SetText(("%s %s%d|r"):format(tab.title, K.HEX.muted, counts[tab.key]))
+        local c = on and K.C.text or K.C.muted
+        b.text:SetTextColor(c[1], c[2], c[3])
+        b.line:SetShown(on)
+        local tw = b.text:GetStringWidth()
+        b:SetWidth((type(tw) == "number" and tw or 60) + 20)
+    end
+    for _, c in ipairs(COLS) do
+        local mark = c.key == W.sortKey and (W.sortDesc and " \226\150\188" or " \226\150\178") or ""
+        heads[c.key].label:SetText(c.title:upper() .. mark)
+    end
+    local empty = #list == 0
+        and "|cff9aa3adnothing yet: buys show here as you make them, sales and expiries when you open the mailbox|r"
+        or "|cff9aa3adno items match|r"
     for i = 1, W.ROWS do
-        fill(rows[i], list[W.offset + i], i == 1 and #list == 0
-            and "|cff888888nothing yet: buys show here as you make them, sales and expiries when you open the mailbox|r" or nil)
+        fill(rows[i], shown[W.offset + i], i == 1 and #shown == 0 and empty or nil)
     end
     if ns.Sell then
-        postText:SetText(ns.Sell.postText())
-        cancelText:SetText(ns.Sell.cancelText())
+        postText:SetText(ns.coinify(ns.Sell.postText()))
+        cancelText:SetText(ns.coinify(ns.Sell.cancelText()))
     end
-    local most = math.max(0, #list - W.ROWS)
+    local most = math.max(0, #shown - W.ROWS)
     bar:SetShown(most > 0)
     barUp:SetShown(most > 0)
     barDown:SetShown(most > 0)
@@ -519,9 +728,9 @@ function W.refresh()
         barUp:SetEnabled(W.offset > 0)
         barDown:SetEnabled(W.offset < most)
     end
-    footText:SetText(#list > W.ROWS and ("items %d-%d of %d (scroll bar or mouse wheel); last %d days"):format(W.offset + 1,
-        math.min(W.offset + W.ROWS, #list), #list, ns.Ledger.KEEP_DAYS)
-        or ("%d items; last %d days"):format(#list, ns.Ledger.KEEP_DAYS))
+    footText:SetText(#shown > W.ROWS and ("Items %d-%d of %d (wheel, bar or arrows) \194\183 last %d days"):format(W.offset + 1,
+        math.min(W.offset + W.ROWS, #shown), #shown, ns.Ledger.KEEP_DAYS)
+        or ("%d items \194\183 last %d days"):format(#shown, ns.Ledger.KEEP_DAYS))
 end
 
 return W

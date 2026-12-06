@@ -10,7 +10,7 @@ BINDING_NAME_FOREVERSNIPER_CANCELNEXT = "Cancel next (undercut posts)"
 ns.running = false
 
 function ns.print(text)
-    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffSniper:|r " .. tostring(text))
+    DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffSniper:|r " .. ns.coinify(tostring(text)))
 end
 
 -- "3m 05s": plain text (the game's own time format carries codes only chat renders).
@@ -20,6 +20,34 @@ function ns.ago(secs)
         return ("%dh %02dm"):format(secs / 3600, secs % 3600 / 60)
     end
     return ("%dm %02ds"):format(secs / 60, secs % 60)
+end
+
+-- The game's coin icons in place of g, s and c (windows, tooltips and chat; the report keeps
+-- the letters, as its text is for copying).
+ns.COIN = { g = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t", s = "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
+    c = "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t" }
+
+function ns.coins(c)
+    return ns.coinify(ns.money(c))
+end
+
+-- Amounts written by ns.money ("12g 05s", "3s 40c", "75c") in a text, with coin icons. Only those
+-- shapes: "161s" (seconds) or "20s answer" stay as they are.
+local function gs(g, s)
+    return g .. ns.COIN.g .. " " .. s .. ns.COIN.s
+end
+local function sc(s, c)
+    return s .. ns.COIN.s .. " " .. c .. ns.COIN.c
+end
+local function cc(c)
+    return c .. ns.COIN.c
+end
+function ns.coinify(text)
+    if type(text) ~= "string" then
+        return text
+    end
+    return (text:gsub("%f[%w](%d+)g (%d%d)s%f[%W]", gs):gsub("%f[%w](%d+)s (%d%d)c%f[%W]", sc)
+        :gsub("%f[%w](%d+)c%f[%W]", cc))
 end
 
 function ns.money(c)
