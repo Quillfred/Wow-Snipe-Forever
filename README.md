@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.38.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.39.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -144,6 +144,13 @@ Commodities are not held to the minimum per unit: a real deal is often many unit
 each; `/snipe report` counts the commodity deals that reached the minimum only over several units.
 Full-scan candidates are checked only when no browse candidate is waiting. greenLow rounds start at
 level 21 (`greenLowFrom`; a saved 1 moves to 21 once): greens 1-20 are left to the full scan.
+
+Scan depth (0.2.39): a full scan keeps each commodity's cheapest listings (up to maxUnits units)
+and its total. A browse commodity candidate is not checked when that scan, under 20 minutes old,
+had too few units under the limit to reach the minimum profit and nothing changed since: the browse
+price is not below the scan's cheapest and the listed total is exactly the scan's. Anything else (a
+new cheaper listing, units added or sold, an unknown quantity) is checked as usual. `/snipe report`
+counts the checks this saved (each item at each price once).
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh

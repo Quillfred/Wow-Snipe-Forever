@@ -84,7 +84,8 @@ local function judgeRow(id, key, pk, price, kindName, day, listed)
     local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
     local limit, reason, worth, cap = V.limit(val)
     if (reason == "vendor" or not B.KINDS[kindName].vendorOnly)
-        and V.mayPay(id, price, limit, reason, worth, cap, listed) then
+        and V.mayPay(id, price, limit, reason, worth, cap, listed)
+        and (V.isGear(id) or not V.depthTooThin(id, price, listed, limit, reason, worth, cap)) then
         local last = recent[id]
         if not last or last.price ~= price or time() - last.at > B.RECHECK then
             recent[id] = { price = price, at = time() }

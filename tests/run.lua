@@ -1815,6 +1815,8 @@ do
     check(V.scanMay(COMMODITY, deep, 120, "market", 100 + math.ceil(m / 10), 20), "scan: enough units under the limit")
     check(not V.scanMay(COMMODITY, { { u = 100, c = 3 }, { u = 150, c = 30 } }, 120, "market", 100 + math.ceil(m / 10), 20),
         "scan: too few units under the limit is no candidate")
+    local dc = ns.Scan.depth[COMMODITY]
+    check(dc and dc.total == 40 and dc.cheapest == 8000 and dc.rows[1].c == 20, "a full scan keeps each commodity's depth")
     -- order: priority (Rare+/greenHigh round, or 2x minProfit expected) first, then by profit
     Dl.clear()
     Dl.candidate(VENDOR, nil, 100, 10, "scan")
@@ -2095,6 +2097,32 @@ do
         ns.setRunning(false)
         return (Dl.found.all or 0) - f0
     end
+    -- the last full scan's depth: 3 units at this price, the rest far above the limit
+    local few = need - 1
+    ns.Scan.depth[TQ] = { rows = { { u = price, c = few }, { u = price * 3, c = 200 } }, total = few + 200, cheapest = price,
+        cap = st.maxUnits, at = time() }
+    local V = ns.Value
+    local sk = V.depthSkips
+    local function thin(p, listed) return V.depthTooThin(TQ, p, listed, limit, "market", worth, nil) end
+    check(thin(price, few + 200) and V.depthSkips == sk + 1, "scan depth: too few units under the limit, nothing changed: skipped")
+    check(thin(price, few + 200) and V.depthSkips == sk + 1, "the same item at the same price counts once")
+    check(not thin(price, few + 201) and not thin(price, few + 199), "scan depth: the listed total changed: checked")
+    check(not thin(price - 1, few + 200), "scan depth: a price under the scan's cheapest (a new listing): checked")
+    check(not thin(price, nil), "scan depth: listed quantity not known: checked")
+    ns.Scan.depth[TQ].at = time() - V.DEPTH_AGE - 1
+    check(not thin(price, few + 200), "scan depth: an old scan: checked")
+    ns.Scan.depth[TQ] = { rows = { { u = price, c = need } }, total = need, cheapest = price, cap = st.maxUnits, at = time() }
+    check(not thin(price, need), "scan depth: enough units under the limit: checked")
+    ns.Scan.depth[TQ] = { rows = { { u = price, c = few } }, total = few + 200, cheapest = price, cap = 1, at = time() }
+    check(not thin(price, few + 200), "scan depth kept for fewer units than now allowed: checked")
+    check(V.depthSkips == sk + 1, "only the thin, unchanged case was skipped")
+    -- a browse round honours it
+    ns.Scan.depth[TQ] = { rows = { { u = price, c = few }, { u = price * 3, c = 200 } }, total = few + 200, cheapest = price,
+        cap = st.maxUnits, at = time() }
+    V.depthSeen[TQ] = nil
+    check(round(few + 200) == 0 and V.depthSkips == sk + 2, "browse: a thin, unchanged commodity is not checked")
+    wall = wall + 4000
+    ns.Scan.depth[TQ] = nil
     check(round(need - 1) == 0, "too few listed to reach the minimum: no candidate")
     wall = wall + 4000 -- past the browse re-check memory
     check(round(need) == 1, "enough listed: a candidate")

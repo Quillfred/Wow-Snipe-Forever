@@ -20,6 +20,7 @@ S.SPOILED_WAIT = 120
 
 S.state = "idle" -- idle | waiting | reading | evaluating
 S.last = nil -- timings of the last scan, for /snipe status
+S.depth = {} -- [commodity id] = { rows, total, cheapest, cap, at }: the last scan's listings
 
 local AH
 local job -- the scan in progress
@@ -350,7 +351,7 @@ local function readStep()
         end
     end
     local items = job.items
-    job.ids, job.k, job.seen, job.at = {}, 0, {}, time()
+    job.ids, job.k, job.seen, job.at, job.depth = {}, 0, {}, time(), {}
     for key in pairs(items) do -- price keys: item ids, or "id:of the X" for gear versions
         job.ids[#job.ids + 1] = key
         job.seen[key] = true
@@ -382,6 +383,19 @@ local function evalStep()
         local key = ids[job.k] -- the price key: snapshots and history are kept per key
         local id = job.items[key].id
         local rows = sortedRows(job.items[key])
+        if key == id and not V.isGear(id) then
+            -- A commodity's depth (cheapest rows up to maxUnits units, and all its units) for
+            -- browse candidates until the next scan (V.depthTooThin).
+            local keep, cum, all = {}, 0, 0
+            for _, r in ipairs(rows) do
+                all = all + r.c
+                if cum < s.maxUnits then
+                    keep[#keep + 1] = { u = r.u, c = r.c }
+                    cum = cum + r.c
+                end
+            end
+            job.depth[id] = { rows = keep, total = all, cheapest = rows[1].u, cap = s.maxUnits, at = job.at }
+        end
         job.items[key] = nil
         local price, _, share = P.scanPrice(rows)
         -- Judge against history only, never this scan's own listings.
@@ -426,6 +440,7 @@ local function evalStep()
         if not peak or job.n > peak.total or time() - peak.at > 86400 then
             realm.peak = { total = job.n, at = time() }
         end
+        S.depth = job.depth -- this scan's commodity depths replace the last one's
         table.sort(job.cands, function(a, b)
             return a.est > b.est
         end)

@@ -422,6 +422,33 @@ function V.scanMay(id, rows, limit, reason, worth, cap)
     return qty > 0 and P.profit(worth, qty, total) >= P.minProfit(reason, s)
 end
 
+-- A browse commodity candidate the last full scan already shows can't reach the minimum profit:
+-- too few units under the limit then, and nothing changed since: its price is not below the scan's
+-- cheapest and its listed total is exactly the scan's (sales and new listings would change it),
+-- the scan under DEPTH_AGE old. Anything else is checked as usual: a fresh cheap listing is the
+-- deal we want.
+V.DEPTH_AGE = 1200
+V.depthSkips = 0 -- checks saved: each item at each price counted once
+V.depthSeen = {} -- [id] = the price last skipped
+function V.depthTooThin(id, price, listed, limit, reason, worth, cap)
+    local d = ns.Scan.depth and ns.Scan.depth[id]
+    local s = ns.db.settings
+    local units = math.min(s.maxUnits, cap or s.maxUnits)
+    if not d or not listed or time() - d.at > V.DEPTH_AGE or price < d.cheapest or listed ~= d.total
+        or units > d.cap then
+        return false
+    end
+    local qty, total = P.pickCommodity(d.rows, limit, units, s.maxSpend, GetMoney and GetMoney() or math.huge)
+    if qty > 0 and P.profit(worth, qty, total) >= P.minProfit(reason, s) then
+        return false
+    end
+    if V.depthSeen[id] ~= price then
+        V.depthSeen[id] = price
+        V.depthSkips = V.depthSkips + 1
+    end
+    return true
+end
+
 function V.mayPay(id, price, limit, reason, worth, cap, listed)
     local s = ns.db.settings
     local money = GetMoney and GetMoney() or math.huge

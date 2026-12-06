@@ -552,6 +552,8 @@ local function status(out)
         out(("commodity deals found: %d, of which %d reached the minimum profit only over several units")
             :format(ud.deals, ud.several))
     end
+    out(("browse commodity candidates skipped because the last full scan had too few units under the limit (nothing new listed since): %d")
+        :format(ns.Value.depthSkips))
     local why = {}
     for k, n in pairs(Dl.failWhy) do
         why[#why + 1] = { k = k, n = n }
