@@ -458,7 +458,7 @@ function V.of(id, day, pk)
     -- under its vendor price (the days' median, over NOSELL_SCANS scans or more): sellers would
     -- vendor it if they could. A real flip is one cheap listing, gone within a scan or two.
     local vendor = ns.sellPrice(id) or 0 -- (the deposit's basis even when no merchant buys it)
-    local noVendor = ns.db.noSell[id]
+    local noVendor = ns.noVendor(id)
         or (vendor > 0 and m and m.scans >= P.NOSELL_SCANS and m.value < vendor and "listed under") or nil
     -- market: what a resale is worth (nil: no resale deals, `why`); relist: what a post of it is
     -- worth when nothing is listed (Post next; the buying holds don't apply to selling what you have)

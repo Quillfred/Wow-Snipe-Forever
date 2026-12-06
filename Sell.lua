@@ -147,7 +147,7 @@ function S.candidates()
     local left = {} -- name -> { buy, ... } with units left to post
     local units = {}
     for _, b in ipairs(l.buys) do
-        if b.left > 0 and b.id and (b.reason ~= "vendor" or ns.db.noSell[b.id]) and not (ns.DE.known() and V.isGear(b.id) and ns.DE.worth(b.id, b.key)) then
+        if b.left > 0 and b.id and (b.reason ~= "vendor" or ns.noVendor(b.id)) and not (ns.DE.known() and V.isGear(b.id) and ns.DE.worth(b.id, b.key)) then
             left[b.name] = left[b.name] or {}
             table.insert(left[b.name], b)
             units[b.name] = (units[b.name] or 0) + b.left

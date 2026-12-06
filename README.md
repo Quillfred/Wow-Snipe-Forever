@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.79.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.80.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -829,6 +829,25 @@ not filled in yet and never decided ("game tooltip: not known"). Once the item i
 name known) its tooltip is whole, so one line is enough. When it still can't tell, `/snipe price`
 adds what the game's tooltip data holds (its lines' types and texts) and whether a sell price
 line has been seen on some item.
+
+### The client's no-vendor-value items, built in (0.2.80)
+
+Forever's item data marks 57 items with a "no vendor value" flag (ItemSparse Flags[1] & 0x1000)
+while still giving them a sell price, which GetItemInfo reports (Blinding Powder: 1s 25c, checked
+in game). They are every enchanting material (all dusts, essences and shards, Nexus Crystal),
+Blinding Powder, Instant Toxin, the Bloated fish, the Bloodsail gear, Creeping Anguish/Pain/
+Torment, Elementium Bar and a few legendaries.
+
+- `NoVendor.lua` lists their ids, generated from the client's own data (not another addon's):
+  `tools/novendor_lua.py` turns the list the local `novendor.py` writes after a patch into it.
+- Their vendor price is 0 for everything that asks what a merchant pays: vendor deals, Post
+  next's floor, vendor sales in the ledger. `/snipe price` says "(no merchant buys it)". No item
+  load is needed, so it works for items you have never held.
+- The AH deposit estimate still uses their listed sell price (the higher, safer guess) until it
+  is checked in game; Post next uses the game's own deposit anyway. To check: start posting one
+  Strange Dust and look at the deposit shown.
+- Material values for disenchanting come only from AH prices: no vendor value or floor anywhere.
+- The tooltip, bag and AH-price checks (0.2.77-0.2.79) stay, for items a later build adds.
 
 ## Not yet
 

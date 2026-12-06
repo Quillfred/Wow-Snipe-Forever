@@ -526,7 +526,13 @@ local function callsNamed(name)
 end
 
 ns = {}
-for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "Sell.lua", "UI.lua", "Sounds.lua", "LedgerWindow.lua", "Core.lua" }) do
+local tocFiles = {} -- the addon's files, as the game loads them (the toc's order)
+for line in io.lines("ForeverSniper.toc") do
+    if line:match("%.lua$") then
+        tocFiles[#tocFiles + 1] = line
+    end
+end
+for _, f in ipairs(tocFiles) do
     load(f)
 end
 check(ForeverSniper == ns, "global entry for the key binding")
@@ -3632,6 +3638,48 @@ do
         "/snipe price says whether a merchant buys it")
     for k in pairs(ns.tipSells) do ns.tipSells[k] = nil end
     ns.db.tipSellLine = nil
+end
+
+-- 0.2.80: the client's no-vendor-value items (NoVendor.lua): vendor value 0 with no item load.
+do
+    local inToc = {}
+    for _, f in ipairs(tocFiles) do inToc[f] = true end
+    local missing = {}
+    for f in io.popen("ls *.lua"):lines() do
+        if not inToc[f] then missing[#missing + 1] = f end
+    end
+    check(#missing == 0 and inToc["NoVendor.lua"], "every addon file is in the toc: " .. table.concat(missing, ", "))
+    local n = 0
+    for id, v in pairs(ns.NO_VENDOR) do
+        n = n + 1
+        check(type(id) == "number" and id > 0 and id == math.floor(id) and v == true, "a no-vendor entry is an item id")
+    end
+    check(ns.NO_VENDOR[5530] and n >= 1, "Blinding Powder is in the list")
+    items[5530] = { name = "Blinding Powder", vendor = 125 }
+    ns.db.vendor[5530], ns.db.noSell[5530] = nil, nil
+    check(ns.noVendor(5530) and ns.vendorPrice(5530) == 0 and ns.sellPrice(5530) == 125 and not ns.db.noSell[5530],
+        "listed: no vendor value, its sell price kept for the deposit, nothing to learn")
+    local v = ns.Value.of(5530, today)
+    check(v.noVendor and select(2, ns.Value.judge(v, ns.db.settings)) == nil, "listed: no vendor deal")
+    local said, add = {}, DEFAULT_CHAT_FRAME.AddMessage
+    DEFAULT_CHAT_FRAME.AddMessage = function(_, m) said[#said + 1] = m end
+    SlashCmdList.FOREVERSNIPER("price 5530")
+    DEFAULT_CHAT_FRAME.AddMessage = add
+    check(table.concat(said, "\n"):find("vendor 1s 25c (no merchant buys it)", 1, true), "/snipe price: listed, no merchant buys it")
+    -- and the ones already bought as vendor deals go to Post next
+    local led = ns.realm.ledger
+    ns.realm.ledger = { buys = { { at = wall, id = 5530, key = 5530, name = "Blinding Powder", qty = 20, cost = 2000,
+        reason = "vendor", left = 20 } }, sales = {}, expired = {}, posts = {}, seen = {} }
+    local realC = _G.C_Container
+    _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end,
+        GetContainerItemInfo = function(b, sl) if b == 0 and sl == 1 then return { itemID = 5530, stackCount = 20,
+            hyperlink = "|cffffffff|Hitem:5530::::::::|h[Blinding Powder]|h|r" } end end }
+    local found
+    for _, c in ipairs(ns.Sell.candidates()) do if c.id == 5530 then found = c end end
+    _G.C_Container = realC
+    ns.realm.ledger = led
+    check(found and found.qty == 20, "listed: Post next offers the vendor-deal buys")
+    ns.db.vendor[5530] = nil
 end
 
 -- 0.2.52: a resale is one listing, the cheapest copy, against the next listing: a bulk is no deal.

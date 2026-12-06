@@ -37,8 +37,13 @@ end
 
 -- What a merchant pays: 0 for an item no merchant buys (noSell), though its item data has a
 -- sell price (ns.sellPrice: what the AH deposit is worked out from).
+-- No merchant buys it: the client's flag (NoVendor.lua), or the bags said so (noSell).
+function ns.noVendor(id)
+    return ns.NO_VENDOR[id] or ns.db.noSell[id] or false
+end
+
 function ns.vendorPrice(id)
-    if ns.db.noSell[id] then
+    if ns.noVendor(id) then
         return 0
     end
     return ns.sellPrice(id)
@@ -329,7 +334,7 @@ function ns.noteNoSell()
             local id = info and info.itemID
             if id and not bagChecked[id] then
                 bagChecked[id] = true
-                if info.hasNoValue and not ns.db.noSell[id] and (ns.vendorPrice(id) or 0) > 0 then
+                if info.hasNoValue and (ns.vendorPrice(id) or 0) > 0 then
                     ns.db.noSell[id] = true
                     ns.print(("%s can't be sold to a vendor: no more vendor deals for it; Post next offers yours")
                         :format(info.hyperlink or tostring(id)))
@@ -602,7 +607,7 @@ local function priceReport(id, arg, out)
     end
     local v = V.of(id, day, key ~= id and key or nil)
     local gs = ns.gameSells(id)
-    out(("  vendor %s%s, disenchant %s"):format(ns.money(v.vendor or 0), (ns.db.noSell[id] or gs == false)
+    out(("  vendor %s%s, disenchant %s"):format(ns.money(v.vendor or 0), (ns.noVendor(id) or gs == false)
         and " (no merchant buys it)" or gs == nil and v.vendor and v.vendor > 0 and " (game tooltip: not known)" or "",
         v.de and ns.money(v.de) or "-"))
     if gs == nil and v.vendor and v.vendor > 0 then

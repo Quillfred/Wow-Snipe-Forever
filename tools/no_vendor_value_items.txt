@@ -1,0 +1,57 @@
+Atiesh, Greatstaff of the Guardian              22589  sell 562016
+Atiesh, Greatstaff of the Guardian              22630  sell 563844
+Atiesh, Greatstaff of the Guardian              22631  sell 526276
+Atiesh, Greatstaff of the Guardian              22632  sell 528264
+Blinding Powder                                  5530  sell 125
+Bloated Brilliant Smallfish                      6643  sell 6
+Bloated Bristle Whisker Catfish                  6647  sell 40
+Bloated Firefin Snapper                         21163  sell 40
+Bloated Glossy Mightfish                        21243  sell 100
+Bloated Mithril Head Trout                       8366  sell 100
+Bloated Mud Snapper                              6645  sell 25
+Bloated Oily Blackmouth                         21162  sell 25
+Bloated Redgill                                 13881  sell 100
+Bloated Rockscale Cod                           21164  sell 100
+Bloated Whitescale Salmon                       13891  sell 100
+Bloodsail Admiral's Hat                         12185  sell 20000
+Bloodsail Boots                                 22744  sell 6250
+Bloodsail Pants                                 22745  sell 6250
+Bloodsail Sash                                  22743  sell 6250
+Bloodsail Shirt                                 22742  sell 6250
+Creeping Anguish                                 2896  sell 25
+Creeping Pain                                    2895  sell 12
+Creeping Torment                                 2927  sell 50
+Dream Dust                                      11176  sell 1
+Elementium Bar                                  17771  sell 100000
+Eye of Sulfuras                                 17204  sell 200000
+Greater Astral Essence                          11082  sell 1
+Greater Eternal Essence                         16203  sell 1
+Greater Magic Essence                           10939  sell 1
+Greater Mystic Essence                          11135  sell 1
+Greater Nether Essence                          11175  sell 1
+Illusion Dust                                   16204  sell 1
+Instant Toxin                                    5654  sell 100
+Large Brilliant Shard                           14344  sell 1
+Large Glimmering Shard                          11084  sell 1
+Large Glowing Shard                             11139  sell 1
+Large Radiant Shard                             11178  sell 1
+Lesser Astral Essence                           10998  sell 1
+Lesser Eternal Essence                          16202  sell 1
+Lesser Magic Essence                            10938  sell 1
+Lesser Mystic Essence                           11134  sell 1
+Lesser Nether Essence                           11174  sell 1
+Nexus Crystal                                   20725  sell 1
+Shard of the Defiler                            17142  sell 159115
+Small Brilliant Shard                           14343  sell 1
+Small Glimmering Shard                          10978  sell 1
+Small Glowing Shard                             11138  sell 1
+Small Radiant Shard                             11177  sell 1
+Soul Dust                                       11083  sell 1
+Strange Dust                                    10940  sell 1
+Sulfuras, Hand of Ragnaros                      17182  sell 332623
+TEST Legendary                                   3895  sell 10287
+TEST Ragnaros Hammer                            18881  sell 314707
+TEST Sulfuras, Hand of Ragnaros                 19158  sell 314707
+Thunderfury, Blessed Blade of the Windseeker    19019  sell 255355
+Vision Dust                                     11137  sell 1
+e of the Scarlet Highlord                       13262  sell 261407
