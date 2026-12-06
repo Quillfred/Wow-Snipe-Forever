@@ -3228,5 +3228,19 @@ do
     ns.realm.items[WB .. ":of the Bear"] = nil
 end
 
+-- 0.2.55: Bindings.xml declares its header once (more is a LUA_WARNING at login); each binding's
+-- function exists and each binding has its name.
+do
+    local x = assert(io.open("Bindings.xml")):read("*a")
+    local _, headers = x:gsub('header="', "")
+    check(headers == 1, "Bindings.xml: the header is declared once")
+    for fn in x:gmatch("ForeverSniper%.(%w+)%(%)") do
+        check(type(ForeverSniper[fn]) == "function", "binding calls ForeverSniper." .. fn)
+    end
+    for name in x:gmatch('<Binding name="([^"]+)"') do
+        check(_G["BINDING_NAME_" .. name] ~= nil, "binding " .. name .. " has its name")
+    end
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

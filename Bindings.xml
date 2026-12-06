@@ -2,11 +2,11 @@
     <Binding name="FOREVERSNIPER_BUYNEXT" header="FOREVERSNIPER" category="ADDONS">
         ForeverSniper.BuyNext()
     </Binding>
-    <Binding name="CLICK ForeverSniperDEButton:LeftButton" header="FOREVERSNIPER" category="ADDONS"/>
-    <Binding name="FOREVERSNIPER_POSTNEXT" header="FOREVERSNIPER" category="ADDONS">
+    <Binding name="CLICK ForeverSniperDEButton:LeftButton" category="ADDONS"/>
+    <Binding name="FOREVERSNIPER_POSTNEXT" category="ADDONS">
         ForeverSniper.PostNext()
     </Binding>
-    <Binding name="FOREVERSNIPER_CANCELNEXT" header="FOREVERSNIPER" category="ADDONS">
+    <Binding name="FOREVERSNIPER_CANCELNEXT" category="ADDONS">
         ForeverSniper.CancelNext()
     </Binding>
 </Bindings>
