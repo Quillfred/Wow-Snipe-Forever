@@ -310,6 +310,23 @@ function U.setText(d)
         :format(n, ns.money(d.cost or 0), ns.money(d.profit))
 end
 
+-- The evidence behind a resale: sale speed, what units were seen to sell for, how long its
+-- cheapest listing has been seen. nil when there is none.
+function U.evidence(d)
+    local parts = {}
+    if d.rate then
+        parts[#parts + 1] = ("sells %.1f/day"):format(d.rate)
+    end
+    if d.soldPrice and (d.soldN or 0) > 0 then
+        parts[#parts + 1] = ("seen selling for about %s (%d units, 14 days)%s"):format(ns.money(d.soldPrice), d.soldN,
+            d.soldLower and ": valued at that, under the listings" or "")
+    end
+    if d.listedSince then
+        parts[#parts + 1] = ("its cheapest listing seen for %s"):format(ns.ago(time() - d.listedSince))
+    end
+    return #parts > 0 and table.concat(parts, "; ") or nil
+end
+
 -- Hovering a deal: its tooltip, and a re-check if it is getting old, so a click on Buy finds it fresh.
 local function hover(row)
     local d = row.deal
@@ -330,6 +347,10 @@ local function hover(row)
         local set = U.setText(d)
         if set then
             GameTooltip:AddLine(set, 1, 0.82, 0, true)
+        end
+        local ev = d.reason == "market" and U.evidence(d)
+        if ev then
+            GameTooltip:AddLine(ev, 0.8, 0.8, 0.8, true)
         end
         GameTooltip:AddLine(("checked %s ago; click: search the AH; shift-click: link in chat"):format(
             ns.ago(ns.Deals.age(d))), 0.6, 0.6, 0.6)

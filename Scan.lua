@@ -405,10 +405,25 @@ local function evalStep()
         local snap = realm.snap[key]
         if snap and job.at > snap.at and job.at - snap.at <= P.SNAP_MAX then
             D.recordSales(realm, key, P.soldBetween(snap.units, P.unitsAtOrBelow(rows, snap.level)), job.at - snap.at, day)
+            -- and what they sold for (resale is valued at it when it is well under the listings)
+            local gp, gn = P.soldPrices(snap.levels, rows)
+            if gp then
+                D.recordGone(realm, key, gp, gn, day)
+            end
         end
         if price then
             local level = math.floor(price * P.CHEAP_LEVEL)
-            realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
+            -- the cheapest price level: since when it has sat with the same units (nobody buying)
+            local cu, cc = rows[1].u, 0
+            for i = 1, #rows do
+                if rows[i].u ~= cu then
+                    break
+                end
+                cc = cc + rows[i].c
+            end
+            local since = snap and snap.sitU == cu and snap.sitC == cc and snap.sitSince or job.at
+            realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level),
+                levels = P.levels(rows, level), sitU = cu, sitC = cc, sitSince = since }
         end
         if V.scanMay(id, rows, limit, reason, worth, cap) then
             job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }

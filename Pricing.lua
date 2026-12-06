@@ -16,6 +16,9 @@ P.SALES_DAYS = 7 -- sale speed from the last 7 days
 P.SALES_MIN_SECS = 6 * 3600 -- ...once at least 6 hours of scan pairs were watched (an hour made 2 sales of a slow item look like 50 a day)
 P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries would count as sales)
 P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
+P.SOLD_MIN = 5 -- units seen sold (14 days) before their price is trusted
+P.SOLD_GAP = 0.85 -- a resale is valued at the sold price when that is under 85% of the listed value
+P.SNAP_ROWS = 6 -- price levels kept per item for the next scan's sold prices (saved: kept small)
 
 local floor, ceil, abs, sqrt = math.floor, math.ceil, math.abs, math.sqrt
 
@@ -231,10 +234,17 @@ function P.marketValue(days, today)
     local nDays, nScans, last = 0, 0, nil
     local recent = {} -- every scan price of today and yesterday, for the early (cautious) value
     local sold, secs = 0, 0
+    local gp, gw, gn = {}, {}, 0 -- prices units sold for, weights (units x day weight), units
     for d, e in pairs(days) do
         local age = today - d
         if age >= 0 and age < P.SALES_DAYS and e.secs then
             sold, secs = sold + e.sold, secs + e.secs
+        end
+        if age >= 0 and age < P.HISTORY_DAYS and e.gp then
+            local w = 0.5 ^ (age / P.HALF_LIFE)
+            for i, price in ipairs(e.gp) do
+                gp[#gp + 1], gw[#gw + 1], gn = price, e.gn[i] * w, gn + e.gn[i]
+            end
         end
         if age >= 0 and age < P.HISTORY_DAYS and #e.p > 0 then
             local w = 0.5 ^ (age / P.HALF_LIFE)
@@ -267,6 +277,9 @@ function P.marketValue(days, today)
         -- units sold per day, from the cheap units that disappeared between close scans
         rate = secs >= P.SALES_MIN_SECS and sold / secs * 86400 or nil,
         sold = sold, watched = secs, -- units gone and seconds of scan pairs watched (last 7 days)
+        -- what the units seen sold went for (14 days, recent days weigh more), and how many
+        soldPrice = gn > 0 and floor(P.weightedMedian(gp, gw) + 0.5) or nil,
+        soldN = gn,
     }
 end
 
@@ -398,6 +411,59 @@ function P.soldBetween(prevUnits, unitsNow)
     return math.max(0, prevUnits - unitsNow)
 end
 
+-- A scan's cheap price levels, for the next scan: { u1, c1, u2, c2, ... } (flat: small when saved)
+-- up to `level`, at most SNAP_ROWS levels.
+function P.levels(rows, level)
+    local out = {}
+    for i = 1, #rows do
+        local r = rows[i]
+        if r.u > level then
+            break
+        end
+        if out[#out - 1] == r.u then
+            out[#out] = out[#out] + r.c
+        elseif #out < 2 * P.SNAP_ROWS then
+            out[#out + 1], out[#out + 2] = r.u, r.c
+        else
+            break
+        end
+    end
+    return out
+end
+
+-- What the units gone since the last look sold for: per price level of the last look, the units
+-- fewer at that price now. Returns their median price (by units) and how many, or nil.
+-- (Buyers take the cheapest, so these are the prices that clear; new listings at a price hide
+-- sales there, so this errs low on the count, never on the price.)
+function P.soldPrices(prevLevels, rows)
+    if not prevLevels or #prevLevels == 0 then
+        return nil
+    end
+    local now = {}
+    for i = 1, #rows do
+        now[rows[i].u] = (now[rows[i].u] or 0) + rows[i].c
+    end
+    local gone, n = {}, 0
+    for i = 1, #prevLevels - 1, 2 do
+        local u = prevLevels[i]
+        local g = prevLevels[i + 1] - (now[u] or 0)
+        if g > 0 then
+            gone[#gone + 1] = { u, g }
+            n = n + g
+        end
+    end
+    if n == 0 then
+        return nil
+    end
+    local half, acc = n / 2, 0
+    for _, g in ipairs(gone) do -- cheapest first
+        acc = acc + g[2]
+        if acc >= half then
+            return g[1], n
+        end
+    end
+end
+
 -- How many to buy at most: what sells in `sellDays` days.
 function P.speedCap(rate, sellDays)
     return rate and floor(rate * sellDays) or 0
@@ -473,8 +539,22 @@ function P.cleanDays(days, today)
             if (e.sold ~= nil and not sold) or (e.secs ~= nil and not secs) then
                 dropped = dropped + 1
             end
-            if #p > 0 or (sold and secs) then
-                out[d], any = { p = p, s = s, sold = secs and sold or nil, secs = sold and secs or nil }, true
+            local gp, gn
+            if e.gp ~= nil then
+                local ok2 = type(e.gp) == "table" and type(e.gn) == "table" and #e.gp == #e.gn
+                for i = 1, ok2 and #e.gp or 0 do
+                    if not (finite(e.gp[i]) and e.gp[i] > 0 and e.gp[i] < P.MAX_PRICE and finite(e.gn[i]) and e.gn[i] > 0) then
+                        ok2 = false
+                    end
+                end
+                if ok2 and #e.gp > 0 then
+                    gp, gn = e.gp, e.gn
+                elseif not ok2 then
+                    dropped = dropped + 1
+                end
+            end
+            if #p > 0 or (sold and secs) or gp then
+                out[d], any = { p = p, s = s, sold = secs and sold or nil, secs = sold and secs or nil, gp = gp, gn = gn }, true
             end
         else
             dropped = dropped + 1

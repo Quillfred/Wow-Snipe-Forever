@@ -387,10 +387,16 @@ function V.of(id, day, pk)
     if st then
         rate = rate * st
     end
-    local market
+    local market, soldLower
     if P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
         market = m.value
+        -- listed for more than it sells for: a resale is worth what the units seen sold went for
+        if m.soldPrice and m.soldN >= P.SOLD_MIN and m.soldPrice < m.value * P.SOLD_GAP then
+            market, soldLower = m.soldPrice, true
+        end
     end
+    -- the cheapest price level of the last full scan, and since when it has sat unbought
+    local snap = ns.realm.snap and ns.realm.snap[pk or id]
     local de = V.de(id, day)
     local deMat, dePer
     if de then
@@ -398,7 +404,8 @@ function V.of(id, day, pk)
     end
     local poor = ns.isPoor(id)
     return { market = market, m = m, rate = rate, sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
-        deMat = deMat, dePer = dePer, day = day, poor = poor }
+        deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = m and m.soldN or 0,
+        soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince }
 end
 
 -- The buy limit for an item from its valuation: limit, reason, worth.

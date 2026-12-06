@@ -17,6 +17,7 @@ D.SETTINGS = {
     maxUnits = { 20, 1, 10000 }, -- commodity units per deal
     maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
     postDuration = { 2, 1, 3 }, -- Post next: 1 = 12 h, 2 = 24 h, 3 = 48 h
+    sittingHours = { 12, 1, 72 }, -- a cheapest listing seen unsold this long is no resale deal
     cancelMinProfit = { 2000, 0, P.MAX_PRICE }, -- Cancel next: a repost must still make this after both deposits (20s)
     minDays = { 3, 1, 14 }, -- days of data before market deals are offered
     staleDays = { 2, 0, 13 }, -- newest data must be at most this many days old
@@ -169,6 +170,29 @@ function D.load(raw, day)
                 if not P.validKey(id) or type(sn) ~= "table" or not P.finite(sn.at) or not P.finite(sn.level)
                     or not P.finite(sn.units) or sn.units < 0 then
                     r.snap[id] = nil
+                else
+                    -- 0.2.56: price levels (sold prices) and the cheapest level's sitting time; a bad one is dropped
+                    local ok = type(sn.levels) == "table" and #sn.levels % 2 == 0
+                    for _, x in ipairs(ok and sn.levels or {}) do
+                        if not P.finite(x) or x < 0 then
+                            ok = false
+                        end
+                    end
+                    if not ok then
+                        sn.levels = nil
+                    end
+                    if not (P.finite(sn.sitU) and P.finite(sn.sitC) and P.finite(sn.sitSince)) then
+                        sn.sitU, sn.sitC, sn.sitSince = nil, nil, nil
+                    end
+                end
+            end
+            -- 0.2.56: when each gear auction a deal check saw was first seen (auctionID -> time)
+            if type(r.seenAuctions) ~= "table" then
+                r.seenAuctions = {}
+            end
+            for aid, at in pairs(r.seenAuctions) do
+                if not P.finite(aid) or not P.finite(at) or time() - at > ns.Deals.SEEN_KEEP then
+                    r.seenAuctions[aid] = nil
                 end
             end
             -- purchases for disenchanting, per material: { { time, units it will yield }, ... }
@@ -226,7 +250,7 @@ end
 function D.realm(db, key)
     local r = db.realms[key]
     if not r then
-        r = { items = {}, snap = {}, deBuys = {}, watch = {}, ledger = ns.Ledger.clean(nil, time()) }
+        r = { items = {}, snap = {}, deBuys = {}, watch = {}, seenAuctions = {}, ledger = ns.Ledger.clean(nil, time()) }
         db.realms[key] = r
     end
     return r
@@ -299,6 +323,29 @@ function D.recordSales(realm, id, sold, secs, day)
         days[day] = e
     end
     e.sold, e.secs = (e.sold or 0) + sold, (e.secs or 0) + secs
+    cache[id] = nil
+end
+
+-- What the units gone between two scans sold for (their median price) and how many, on the day
+-- of the second; at most SCANS_PER_DAY pairs a day.
+function D.recordGone(realm, id, price, n, day)
+    local days = realm.items[id]
+    if not days then
+        days = {}
+        realm.items[id] = days
+    end
+    local e = days[day]
+    if not e then
+        e = { p = {}, s = {} }
+        days[day] = e
+    end
+    e.gp, e.gn = e.gp or {}, e.gn or {}
+    if #e.gp < D.SCANS_PER_DAY then
+        e.gp[#e.gp + 1], e.gn[#e.gn + 1] = price, n
+    else
+        local i = math.random(D.SCANS_PER_DAY)
+        e.gp[i], e.gn[i] = price, n
+    end
     cache[id] = nil
 end
 

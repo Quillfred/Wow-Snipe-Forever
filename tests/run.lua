@@ -679,7 +679,9 @@ check(#callsNamed("SendSearchQuery") == sent, "no searches while the full scan a
 replicate[#replicate + 1] = { 6000, 1, 100, "z" } -- the answer arrives
 for i, r in ipairs(replicate) do -- the cheap gear sold since the first scan
     if r[1] == GEAR then replicate[i] = { 6002, 1, 100, "q" } end
+    if r[1] == COMMODITY and r[3] == 20 * 8000 then replicate[i] = { COMMODITY, 16, 16 * 8000, "cheap" } end -- 4 sold at 8000 (under SOLD_MIN)
 end
+local sit10001 = ns.realm.snap[10001] and ns.realm.snap[10001].sitSince
 clock = clock + 6
 n = 0
 repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
@@ -690,6 +692,14 @@ do -- sale speed from the two scans 921 s apart
     local c = ns.realm.items[10001][today]
     check(c.sold == 0 and c.secs == 921, "unchanged item: nothing sold")
     check(ns.realm.snap[GEAR] == nil and ns.realm.snap[10001] ~= nil, "snapshots follow the house")
+    -- 0.2.56: what the gone units sold for, and how long the cheapest level has sat
+    local cm = ns.realm.items[COMMODITY][today]
+    check(cm.gp and cm.gp[1] == 8000 and cm.gn[1] == 4, "units gone between scans: their price recorded")
+    check(c.gp == nil, "nothing gone: no sold price recorded")
+    local s1, sc = ns.realm.snap[10001], ns.realm.snap[COMMODITY]
+    check(sit10001 and s1.sitSince == sit10001 and s1.sitSince < s1.at, "cheapest level unchanged: its sitting time kept")
+    check(sc.sitU == 8000 and sc.sitC == 16 and sc.sitSince == sc.at, "cheapest level changed: sitting from this scan")
+    check(#s1.levels % 2 == 0 and #s1.levels <= 2 * ns.Pricing.SNAP_ROWS, "levels saved flat and capped")
 end
 
 -- Test buy: buys one, capped.
@@ -1833,7 +1843,7 @@ do
     check(not V.scanMay(COMMODITY, { { u = 100, c = 3 }, { u = 150, c = 30 } }, 120, "market", 100 + math.ceil(m / 10), 20),
         "scan: too few units under the limit is no candidate")
     local dc = ns.Scan.depth[COMMODITY]
-    check(dc and dc.total == 40 and dc.cheapest == 8000 and dc.rows[1].c == 20, "a full scan keeps each commodity's depth")
+    check(dc and dc.total == 36 and dc.cheapest == 8000 and dc.rows[1].c == 16, "a full scan keeps each commodity's depth")
     -- order: priority (Rare+/greenHigh round, or 2x minProfit expected) first, then by profit
     Dl.clear()
     Dl.candidate(VENDOR, nil, 100, 10, "scan")
@@ -3240,6 +3250,155 @@ do
     for name in x:gmatch('<Binding name="([^"]+)"') do
         check(_G["BINDING_NAME_" .. name] ~= nil, "binding " .. name .. " has its name")
     end
+end
+
+-- 0.2.56: false resale deals. (1) A resale is valued at what units were seen to sell for, when
+-- that is well under the listings; (2) a cheapest listing seen unsold for sittingHours is no
+-- resale deal; (3) the evidence is in the tooltip and /snipe price.
+do
+    local Dl, V, U = ns.Deals, ns.Value, ns.UI
+    local function lvl(rows) local o = {} for i, r in ipairs(rows) do o[i] = { u = r[1], c = r[2] } end return o end
+    local lv = P.levels(lvl({ { 100, 1 }, { 100, 1 }, { 150, 3 }, { 200, 5 }, { 300, 1 } }), 250)
+    check(table.concat(lv, ",") == "100,2,150,3,200,5", "levels: units summed per price, up to the level: " .. table.concat(lv, ","))
+    local many = {}
+    for i = 1, 10 do many[i] = { u = i, c = 1 } end
+    check(#P.levels(many, 100) == 2 * P.SNAP_ROWS, "levels: at most SNAP_ROWS kept")
+    local gp, gn = P.soldPrices({ 100, 2, 150, 3, 200, 5 }, lvl({ { 150, 1 }, { 200, 5 }, { 250, 2 } }))
+    check(gp == 100 and gn == 4, "sold prices: 2 gone at 100, 2 at 150: median 100 of 4")
+    gp, gn = P.soldPrices({ 100, 1, 150, 3 }, lvl({ { 150, 1 } }))
+    check(gp == 150 and gn == 3, "sold prices: the median is by units")
+    check(P.soldPrices({ 100, 2 }, lvl({ { 100, 2 } })) == nil and P.soldPrices(nil, {}) == nil
+        and P.soldPrices({}, {}) == nil, "nothing gone: no sold price")
+    -- 14 days of sold prices, recent days weigh more
+    local function hist(price, goneAt, goneN, days)
+        local h = {}
+        for d = today - 5, today - 1 do
+            h[d] = { p = { price }, s = { 0.1 }, sold = 20, secs = 7200 }
+            if goneAt and d >= today - (days or 5) then h[d].gp, h[d].gn = { goneAt }, { goneN } end
+        end
+        return h
+    end
+    local mv = P.marketValue(hist(500000, 200000, 2), today)
+    check(mv.soldPrice == 200000 and mv.soldN == 10, "market value carries the sold price and units")
+    local mixed = hist(500000, 200000, 2)
+    mixed[today - 1].gp, mixed[today - 1].gn = { 300000 }, { 10 } -- 10 x 0.84 outweighs 2 x (0.71 + 0.59 + 0.5 + 0.42)
+    mv = P.marketValue(mixed, today)
+    check(mv.soldPrice == 300000 and mv.soldN == 18, "sold price: weighted by units and recency")
+    check(P.marketValue(hist(500000), today).soldPrice == nil, "no units seen sold: no sold price")
+    -- validation of saved sold prices
+    local bad = hist(500000, 200000, 2)
+    bad[today - 1].gp, bad[today - 1].gn = { 200000, -1 }, { 1, 1 }
+    bad[today - 2].gn = { 1, 2 }
+    local cleaned = P.cleanDays(bad, today)
+    check(cleaned[today - 1].gp == nil and cleaned[today - 2].gp == nil and cleaned[today - 3].gp[1] == 200000,
+        "bad saved sold prices dropped, good kept")
+    -- valuation: listed at 50g, units seen selling at 20g -> a resale is worth 20g
+    local GS = 13701
+    items[GS] = { name = "Sitting Cloak", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local function value(h)
+        ns.realm.items[GS] = h
+        ns.Data.clearCache(); V.clear()
+        return V.of(GS, today)
+    end
+    local v = value(hist(500000, 200000, 2))
+    check(v.market == 200000 and v.soldLower and v.soldN == 10, "sold well under the listings: valued at the sold price")
+    v = value(hist(500000, 200000, 2, 2))
+    check(v.market ~= 200000 and not v.soldLower and v.soldN == 4, "under SOLD_MIN units seen sold: listings value kept")
+    v = value(hist(500000, 450000, 2))
+    check(v.market ~= 450000 and not v.soldLower, "sold near the listings: listings value kept")
+    -- (1) in a deal check: 30g is a deal on 50g listings, not on a 20g sold price
+    searchResults[GS] = { item = { { 300000, 1, 9901 }, { 900000, 1, 9902 } } }
+    local function recheck()
+        local why
+        Dl.clear()
+        clock = clock + 30
+        Dl.check(GS, true, nil, function(_, w) why = w end)
+        tick(10)
+        return Dl.get(GS), why
+    end
+    value(hist(500000))
+    local d = recheck()
+    check(d and d.reason == "market" and d.auctions[1].auctionID == 9901, "30g under 50g listings: a deal")
+    check(d and d.listedSince == wall and ns.realm.seenAuctions[9901] == wall and ns.realm.seenAuctions[9902] == wall,
+        "a check notes when each auction was first seen")
+    value(hist(500000, 200000, 2))
+    d = recheck()
+    check(d == nil, "units seen selling at 20g: 30g is no deal")
+    -- (2) the same 30g auction seen unsold for 13 h: no resale deal
+    value(hist(500000))
+    ns.realm.seenAuctions[9901] = wall - 13 * 3600
+    local why
+    local f0 = Dl.failWhy["cheapest listed unsold for hours"] or 0
+    d, why = recheck()
+    check(Dl.failWhy["cheapest listed unsold for hours"] == f0 + 1 and Dl.fails[1].class == "cheapest listed unsold for hours",
+        "misses list: its own class")
+    check(d == nil and tostring(why):find("cheapest listed 13 h unsold", 1, true), "listed 13 h unsold: no resale deal: " .. tostring(why))
+    check(ns.realm.seenAuctions[9901] == wall - 13 * 3600, "first seen is kept across checks")
+    ns.realm.seenAuctions[9901] = wall - 11 * 3600
+    check(recheck() ~= nil, "11 h: still a deal (sittingHours 12)")
+    ns.realm.seenAuctions[9901] = wall - 13 * 3600
+    -- a newer, dearer copy is capped by the sitting one: a relist must undercut 30g
+    searchResults[GS] = { item = { { 300000, 1, 9901 }, { 320000, 1, 9903 }, { 900000, 1, 9902 } } }
+    check(recheck() == nil, "a dearer copy under a sitting listing: no deal")
+    -- vendoring it still is a deal
+    items[GS].vendor = 600000
+    ns.db.vendor[GS] = nil
+    d = recheck()
+    check(d and d.reason == "vendor" and d.auctions[1].auctionID == 9901, "a sitting listing still a vendor deal")
+    items[GS].vendor = 100
+    ns.db.vendor[GS] = nil
+    -- old first-seen times are pruned on load
+    local seen = ns.realm.seenAuctions
+    seen[1] = wall - Dl.SEEN_KEEP - 1
+    seen.x = wall
+    seen[2] = "bad"
+    ns.realm.snap[GS] = { at = wall, level = 1, units = 1, levels = { 1, 2, 3 }, sitU = 5, sitC = "x", sitSince = wall }
+    local raw = ns.db
+    ns.Data.load(raw, today)
+    seen = ns.realm.seenAuctions
+    check(seen[1] == nil and seen.x == nil and seen[2] == nil and seen[9901] == wall - 13 * 3600,
+        "saved first-seen times: old and bad dropped")
+    local sn = ns.realm.snap[GS]
+    check(sn and sn.levels == nil and sn.sitU == nil and sn.sitSince == nil, "a bad saved level or sitting time is dropped")
+    ns.realm.snap[GS] = nil
+    -- commodity: its cheapest level unchanged for 13 h
+    local realC, realSnap = searchResults[COMMODITY], ns.realm.snap[COMMODITY]
+    searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
+    local function crecheck()
+        local w
+        Dl.clear()
+        clock = clock + 30
+        Dl.check(COMMODITY, true, nil, function(_, x) w = x end)
+        tick(10)
+        return Dl.get(COMMODITY), w
+    end
+    ns.realm.snap[COMMODITY] = { at = wall, level = 9600, units = 20, sitU = 8000, sitC = 20, sitSince = wall - 3600 }
+    local cd = crecheck()
+    check(cd and cd.listedSince == wall - 3600, "commodity: cheapest level 1 h: a deal, with its listed time")
+    ns.realm.snap[COMMODITY].sitSince = wall - 13 * 3600
+    cd, why = crecheck()
+    check(cd == nil and tostring(why):find("cheapest listed 13 h unsold", 1, true), "commodity: cheapest level 13 h unsold: no deal")
+    ns.realm.snap[COMMODITY].sitU = 7000
+    check(crecheck() ~= nil, "commodity: the cheapest level changed since: a deal")
+    searchResults[COMMODITY], ns.realm.snap[COMMODITY] = realC, realSnap
+    -- (3) the evidence
+    local ev = U.evidence({ rate = 2.5, soldPrice = 200000, soldN = 10, soldLower = true, listedSince = wall - 7200 })
+    check(ev and ev:find("sells 2.5/day", 1, true) and ev:find("seen selling for about", 1, true)
+        and ev:find("10 units", 1, true) and ev:find("valued at that", 1, true)
+        and ev:find("its cheapest listing seen for", 1, true), "evidence line: " .. tostring(ev))
+    check(U.evidence({}) == nil, "no evidence: no line")
+    value(hist(500000, 200000, 2))
+    ns.realm.snap[GS] = { at = wall, level = 1, units = 1, sitU = 300000, sitC = 1, sitSince = wall - 7200 }
+    local out = {}
+    local realPrint = ns.print
+    ns.print = function(t) out[#out + 1] = t end
+    SlashCmdList.FOREVERSNIPER("price " .. GS)
+    ns.print = realPrint
+    local txt = table.concat(out, "\n")
+    check(txt:find("seen selling for about", 1, true) and txt:find("under 85% of the listings", 1, true)
+        and txt:find("unchanged for", 1, true), "/snipe price shows the sold price and sitting time:\n" .. txt)
+    ns.realm.snap[GS], ns.realm.items[GS] = nil, nil
+    ns.Data.clearCache(); V.clear(); Dl.clear()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

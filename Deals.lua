@@ -268,6 +268,33 @@ local function judge(v, s)
     return ns.Value.judge(v, s)
 end
 
+-- When each gear auction a deal check saw was first seen (saved per realm, kept SEEN_KEEP).
+L.SEEN_KEEP = 3 * 86400
+L.SEEN_ROWS = 20 -- the cheapest rows of a check are noted
+function L.noteSeen(rows)
+    local seen = ns.realm and ns.realm.seenAuctions
+    if not seen then
+        return
+    end
+    local now = time()
+    for i = 1, math.min(#rows, L.SEEN_ROWS) do
+        local id = rows[i].auctionID
+        if id and not seen[id] then
+            seen[id] = now
+        end
+    end
+end
+
+function L.listedSince(auctionID)
+    local seen = ns.realm and ns.realm.seenAuctions
+    return seen and auctionID and seen[auctionID] or nil
+end
+
+-- Listed unsold for sittingHours: nobody buys it at that price, so it is no resale deal.
+local function sitting(since, s)
+    return since and time() - since >= s.sittingHours * 3600
+end
+
 -- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
 -- valOf(row) -> val, price key: a gear row's own valuation (its random suffix), when given.
 function L.evaluate(id, kind, rows, val, s, money, test, valOf)
@@ -308,13 +335,26 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         if qty == 0 then
             return nil, "no listing under the limit"
         end
+        -- the cheapest price level unchanged (same price, same units) since sittingHours ago
+        local first
+        for _, r in ipairs(rows) do
+            if not r.own then
+                first = r
+                break
+            end
+        end
+        local since = first and val.sitU == first.u and val.sitSince or nil
+        if reason == "market" and sitting(since, s) then
+            return nil, ("cheapest listed %.0f h unsold"):format((time() - since) / 3600)
+        end
         local profit = P.profit(worth, qty, total)
         if profit < ns.Value.minProfit(reason, s, id) then
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
             profit = profit, reason = reason, market = v.market, rate = val.rate,
-            deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full }
+            deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full,
+            soldPrice = val.soldPrice, soldN = val.soldN, soldLower = val.soldLower, listedSince = since }
     end
     -- Gear: one row is a bucket of identical auctions; PlaceBid buys one of them per press.
     -- A resale is one listing: the cheapest copy of its version, against the next listing of that
@@ -337,7 +377,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         end
         valOfRow[r], keyOf[r] = v, key
     end
-    local auctions, valued
+    local auctions, valued, sat
     for _ = 1, 8 do
         auctions, valued = {}, false
         local perKey, spend, resold = {}, 0, {}
@@ -352,6 +392,13 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             end
             local limit, reason, worth, cap, deRoom, deFull = judge(v, s)
             valued = valued or limit ~= nil
+            local since = L.listedSince(r.auctionID)
+            if reason == "market" and not r.own and sitting(since, s) then
+                -- unsold for hours: no resale (left unpicked, it is the price a relist must undercut);
+                -- disenchanting or vendoring it still can be
+                sat = sat or since
+                limit, reason, worth, cap, deRoom, deFull = judge(setmetatable({ market = false }, { __index = v }), s)
+            end
             if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and spend + r.u <= money
                 and worth - r.u >= ns.Value.minProfit(reason, s, id)
                 and (perKey[key] or 0) + (copiesBought[id] or 0) < cap
@@ -363,7 +410,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
                     market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
-                    link = r.link }
+                    link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since }
             end
         end
         local picked, tightened = {}, false
@@ -395,6 +442,9 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         return nil, "no value"
     end
     if #auctions == 0 then
+        if sat then
+            return nil, ("cheapest listed %.0f h unsold"):format((time() - sat) / 3600)
+        end
         return nil, "no listing under the limit"
     end
     -- The next press buys the first (cheapest) auction; the profit is the whole set's.
@@ -418,6 +468,7 @@ function L.setTotals(d)
     d.unit, d.worth, d.reason = a.u, a.worth, a.reason
     d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
     L.nameOf(d)
+    d.soldPrice, d.soldN, d.soldLower, d.listedSince = a.soldPrice, a.soldN, a.soldLower, a.since
     local profit, cost, each = 0, 0, nil
     for _, x in ipairs(d.auctions) do
         profit, cost = profit + x.worth - x.u, cost + x.u
@@ -536,6 +587,8 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         cls = "listed as another version than seen"
     elseif why == "profit below minimum" then
         cls = "profit under the minimum"
+    elseif why and why:find("^cheapest listed") then
+        cls = "cheapest listed unsold for hours"
     elseif not lim then
         cls = "no value at check"
     elseif r.u > lim then
@@ -607,6 +660,9 @@ function L.check(id, front, test, done)
             end
             if #res.rows > 0 then
                 ns.Value.noteKind(id, res.kind) -- one per auction, or a commodity (Value.single)
+            end
+            if res.kind == "item" then
+                L.noteSeen(res.rows)
             end
             deal, why = L.evaluate(id, res.kind, res.rows, val, ns.db.settings, GetMoney(), test or (old and old.test),
                 valOf)

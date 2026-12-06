@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.55.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.56.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -459,6 +459,30 @@ One press is one post or one cancel; nothing is posted or cancelled without a pr
   lost against that item's profit (shown in the ledger window); a sale returns it. `/snipe report`
   shows posts live, sold, expired and cancelled, and the deposits lost.
 - Picking the next post over 80 bag slots and 50 unsold buys: about 0.05 ms.
+
+### False resale deals (0.2.56)
+
+A low listing is only a resale deal if the item really sells near the price it's valued at. Three
+checks guard this:
+
+- **Sold price.** Between two full scans at most 2 h apart, the units gone from each cheap price
+  level show what buyers actually paid. Each item keeps a 14-day median of those prices, with recent
+  days weighing more. Once 5 or more units have been seen sold, and if that price is under 85% of
+  the listed value, a resale is valued at the sold price.
+  - Example: an item listed at 5g whose units go at 2g is worth 2g, so a 2g listing is no deal.
+  - The count errs low: a new listing at the same price hides a sale. It never errs on the price.
+- **Sitting listing.** A cheapest listing seen unsold for `sittingHours` (12 h) is no resale deal.
+  - Gear: each auction is noted when a deal check first sees it.
+  - Commodities: the scan notes when the cheapest price level last changed (same price, same units).
+  - A sitting gear listing still caps the copies above it, because a relist must undercut it. It can
+    still be a disenchant or vendor deal.
+  - Misses list class: "cheapest listed unsold for hours".
+- **Evidence.** A market deal's tooltip shows its sale speed, what units were seen selling for, and
+  how long its cheapest listing has been seen. `/snipe price` shows both the sold price and the
+  sitting time.
+- Saved data: up to 6 cheap price levels per item from the last scan, and auction first-seen times
+  for 3 days.
+- Scan cost: about 0.01 ms more per item (evaluate 272 → 305 ms on a 250k-row test house).
 
 ## Not yet
 

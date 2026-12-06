@@ -407,6 +407,19 @@ local function priceReport(id, arg, out)
             out(("  sale speed unknown: %.1f h of scan pairs watched, needs %d h (%d gone so far)")
                 :format(h, P.SALES_MIN_SECS / 3600, m.sold or 0))
         end
+        if m.soldPrice then
+            out(("  seen selling for about %s (median of %d units gone between scans, 14 days)%s"):format(
+                ns.money(m.soldPrice), m.soldN, m.soldN < P.SOLD_MIN and (": not used until %d units"):format(P.SOLD_MIN)
+                    or m.soldPrice < m.value * P.SOLD_GAP and ": under 85% of the listings, so a resale is valued at it"
+                    or ""))
+        else
+            out("  sold price: no units seen sold yet")
+        end
+        local sn = ns.realm.snap and ns.realm.snap[key]
+        if sn and sn.sitSince then
+            out(("  cheapest listing %s, unchanged for %s (%d h or more: no resale deal)"):format(ns.money(sn.sitU),
+                ns.ago(time() - sn.sitSince), s.sittingHours))
+        end
         local st, nSold, nExp = ns.Ledger.sellThrough(key)
         local rate = m.rate and st and m.rate * st or m.rate
         if st then
