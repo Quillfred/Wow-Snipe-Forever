@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.65.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.66.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -473,7 +473,8 @@ checks guard this:
   the listed value, a resale is valued at the sold price.
   - Example: an item listed at 5g whose units go at 2g is worth 2g, so a 2g listing is no deal.
   - The count errs low: a new listing at the same price hides a sale. It never errs on the price.
-- **Sitting listing.** A cheapest listing seen unsold for `sittingHours` (12 h) is no resale deal.
+- **Sitting listing.** A cheapest listing seen unsold for 3x the item's time between sales (4 h
+  to `sittingHours`, 12 h; see 0.2.66) is no resale deal.
   - Gear: each auction is noted when a deal check first sees it.
   - Commodities: the scan notes when the cheapest price level last changed (same price, same units).
   - A sitting gear listing still caps the copies above it, because a relist must undercut it. It can
@@ -584,6 +585,25 @@ is used only for a listing with no link.
 Taint logging (`/console taintLog 1`) slows the game and fills `Logs/taint.log`. The addon turns
 it off at every login and `/reload`, and says so in chat when it was on. A `/reload` ends a
 session's log, so a log covers one session: turn logging on, reproduce the problem, then `/reload`.
+
+### Adaptive sitting time, 2-day sale speed, expired posts (0.2.66)
+
+When signals disagree the addon now leans toward not buying: a dud costs gold, a missed deal
+doesn't.
+
+- **Sitting time follows sale speed.** A cheapest listing is "sitting" once it has gone unsold for
+  3x the item's expected time between sales (24 h / sales per day), between 4 h and
+  `sittingHours` (12 h, the upper limit). An item selling 18 a day sits after 4 h; one selling
+  6 a day after 12 h. The faster of the 2-day and 7-day speeds sets this, so a burst of sales
+  flags a stuck listing sooner.
+- **Buying goes by the slower of 2-day and 7-day sale speed.** An item that stops selling drops
+  out of deals in 1-2 days instead of 7; a quiet day only skips a deal. The Sells column, the
+  price report and pricing keep the 7-day figure. The 2-day figure needs 6 h of watching in those
+  2 days; until then the 7-day one is used. The evidence line and `/snipe price` show both, and
+  the deal-miss report says "slower in the last 2 days".
+- **Your post expired unsold.** Once one of your own posts of an item expires unsold, that item
+  gets no resale deals until one of your posts of it sells or it has 3 results. Results older
+  than 60 days drop out of the ledger, so the hold also ends then.
 
 ## Not yet
 

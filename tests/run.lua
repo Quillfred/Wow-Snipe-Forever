@@ -3026,6 +3026,8 @@ do
     ns.db.settings.onePress = 0
     searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
     ns.Data.clearCache(); ns.Value.clear()
+    local sitC = ns.realm.snap[COMMODITY] and ns.realm.snap[COMMODITY].sitSince
+    if sitC then ns.realm.snap[COMMODITY].sitSince = wall end -- a fresh cheapest listing (not sitting)
     Dl.check(COMMODITY, true)
     tick(10)
     if Dl.get(COMMODITY) then
@@ -3701,8 +3703,25 @@ do
         "misses list: its own class")
     check(d == nil and tostring(why):find("cheapest listed 13 h unsold", 1, true), "listed 13 h unsold: no resale deal: " .. tostring(why))
     check(ns.realm.seenAuctions[9901] == wall - 13 * 3600, "first seen is kept across checks")
-    ns.realm.seenAuctions[9901] = wall - 11 * 3600
-    check(recheck() ~= nil, "11 h: still a deal (sittingHours 12)")
+    -- 0.2.66: how long is "sitting" depends on sale speed: 3x the time between sales, 4-12 h
+    local function speedHist(perDay)
+        local h = hist(500000)
+        for dd = today - 5, today - 1 do h[dd].sold, h[dd].secs = perDay, 86400 end
+        return h
+    end
+    local function sitFor(hours)
+        ns.realm.seenAuctions[9901] = wall - hours * 3600
+        return recheck() ~= nil
+    end
+    value(hist(500000)) -- 240 a day: 18 min between sales, so 4 h at least
+    check(sitFor(3) and not sitFor(5), "a fast seller: unsold 5 h is sitting (4 h floor), 3 h is not")
+    value(speedHist(12)) -- 2 h between sales: 6 h
+    check(sitFor(5.5) and not sitFor(6.5), "12 a day: sitting after 6 h")
+    value(speedHist(1.5)) -- 16 h between sales: 48 h, capped at sittingHours 12
+    check(sitFor(11) and not sitFor(13), "1.5 a day: capped at sittingHours (12 h)")
+    check(P.sitHours(nil, 12) == 12 and P.sitHours(240, 12) == 4 and P.sitHours(12, 12) == 6 and P.sitHours(1.5, 12) == 12
+        and P.sitHours(240, 2) == 2 and P.sitHours(0, 12) == 12, "sitting hours: 3x between sales, 4 h to sittingHours")
+    value(hist(500000))
     ns.realm.seenAuctions[9901] = wall - 13 * 3600
     -- a newer, dearer copy is capped by the sitting one: a relist must undercut 30g
     searchResults[GS] = { item = { { 300000, 1, 9901 }, { 320000, 1, 9903 }, { 900000, 1, 9902 } } }
@@ -3812,6 +3831,104 @@ do
     ns.Data.load(ns.db, today)
     check(ns.realm.snap[GS].flip == nil and ns.realm.snap[GS .. ":5"] and ns.realm.snap[GS .. ":5"].flip.to == 5,
         "a bad saved flip dropped, a good one kept")
+    -- 0.2.66: buying goes by the slower of the 7- and 2-day sale speeds; shown and priced by 7 days
+    local dnow = ns.Data.today()
+    local function stopHist(recentSold, recentSecs)
+        local h = {}
+        for dd = dnow - 5, dnow - 2 do h[dd] = { p = { 500000 }, s = { 0.1 }, sold = 10, secs = 21600 } end
+        h[dnow - 1] = { p = { 500000 }, s = { 0.1 }, sold = recentSold, secs = recentSecs }
+        return h
+    end
+    local mm = P.marketValue(stopHist(0, 21600), dnow)
+    check(math.abs(mm.rate - 40 / 108000 * 86400) < 1e-9 and mm.rate2 == 0 and P.buyRate(mm) == 0,
+        "stopped for a day: 7 days say 32/day, the last 2 say 0: buying goes by 0")
+    mm = P.marketValue(stopHist(0, 3600), dnow)
+    check(mm.rate2 == nil and P.buyRate(mm) == mm.rate, "under 6 h watched in 2 days: the 7-day speed")
+    mm = P.marketValue(stopHist(60, 21600), dnow)
+    check(mm.rate2 > mm.rate and P.buyRate(mm) == mm.rate, "faster lately: buying still goes by the 7 days")
+    check(P.buyRate(nil) == nil and P.buyRate({ rate2 = 3 }) == nil, "no 7-day speed: none")
+    local function valueNow(h)
+        ns.realm.items[GS] = h
+        ns.Data.clearCache(); V.clear()
+        return V.of(GS, dnow)
+    end
+    v = valueNow(stopHist(0, 21600))
+    check(v.market == nil and v.rate == 0 and math.abs(v.rate7 - 32) < 1e-9 and math.abs(v.rateFast - 32) < 1e-9,
+        "stopped: no resale value; 32/day still shown")
+    searchResults[GS] = { item = { { 300000, 1, 9906 }, { 900000, 1, 9907 } } }
+    ns.realm.seenAuctions[9906] = nil
+    check(recheck() == nil and Dl.fails[1].class == "slower in the last 2 days", "a deal check: held, its own miss class")
+    v = valueNow(stopHist(3, 21600)) -- 3 in the last 6 h: 12/day lately, 34.4/day over 7 days
+    local _, _, _, capB = V.judge(v, ns.db.settings)
+    check(math.abs(v.rate - 12) < 1e-9 and capB == P.speedCap(12, ns.db.settings.sellDays), "the buy cap from the slower speed")
+    local fd2 = recheck()
+    check(fd2 and math.abs(fd2.rate - 12) < 1e-9 and math.abs(fd2.rate7 - 43 / 108000 * 86400) < 1e-9,
+        "a deal: bought at 12/day, shown at 34.4")
+    local ev2 = U.evidence(fd2)
+    check(ev2:find("sells 34.4/day (12.0/day in the last 2 days: bought for that)", 1, true), "evidence names both: " .. ev2)
+    check(not U.evidence({ rate = 32, rate7 = 32 }):find("last 2 days", 1, true), "the same speed: one figure")
+    -- a commodity: sitting time from the faster speed (34.4/day: 4 h), the list shows the 7-day speed
+    local realCH, realCS, realCR = ns.realm.items[COMMODITY], ns.realm.snap[COMMODITY], searchResults[COMMODITY]
+    searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
+    ns.realm.items[COMMODITY] = stopHist(3, 21600)
+    ns.Data.clearCache(); V.clear()
+    ns.realm.snap[COMMODITY] = { at = wall, level = 9600, units = 20, sitU = 8000, sitC = 20, sitSince = wall - 5 * 3600 }
+    local cd5, why5 = crecheck()
+    check(cd5 == nil and tostring(why5):find("cheapest listed 5 h unsold", 1, true), "commodity, 34/day: 5 h unsold is sitting: " .. tostring(why5))
+    ns.realm.snap[COMMODITY].sitSince = wall - 3 * 3600
+    local cd3 = crecheck()
+    check(cd3 and math.abs(cd3.rate - 12) < 1e-9 and math.abs(cd3.rate7 - 43 / 108000 * 86400) < 1e-9,
+        "commodity, 3 h unsold: a deal, bought at 12/day, shown at 34.4")
+    check(cd3 and U.cells(cd3).speed:find("34/d", 1, true) and not U.cells(cd3).speed:find("12/d", 1, true), "the Sells column shows the 7-day speed: " .. tostring(cd3 and U.cells(cd3).speed))
+    ns.realm.items[COMMODITY], ns.realm.snap[COMMODITY], searchResults[COMMODITY] = realCH, realCS, realCR
+    ns.Data.clearCache(); V.clear()
+    out = {}
+    ns.print = function(t) out[#out + 1] = t end
+    valueNow(stopHist(3, 21600))
+    SlashCmdList.FOREVERSNIPER("price " .. GS)
+    ns.print = realPrint
+    check(table.concat(out, "\n"):find("last 2 days: 12.0/day: buying goes by this (the slower)", 1, true),
+        "/snipe price: the 2-day speed and that buying uses it:\n" .. table.concat(out, "\n"))
+    v = valueNow(stopHist(60, 21600)) -- faster lately: a listing may sit for less long
+    check(v.rateFast == P.marketValue(stopHist(60, 21600), dnow).rate2, "sitting time from the faster speed")
+    -- disenchant room goes by the slower speed too
+    ns.realm.items[GS] = stopHist(0, 21600)
+    ns.Data.clearCache(); V.clear()
+    check(V.deRoom(GS, 1, dnow) == P.deRoom(0, ns.db.settings.deSellDays, 0, 1), "disenchant room from the slower speed")
+    -- 0.2.66: one of your posts expired unsold: no resale until one sells or 3 results
+    local led = ns.realm.ledger
+    local function outcome(kind)
+        local list = kind == "sold" and led.sales or led.expired
+        list[#list + 1] = { at = wall, name = "Sitting Cloak", key = GS, qty = 1, net = 1, matched = 0 }
+        ns.Ledger.rebuild()
+    end
+    local nS, nE = #led.sales, #led.expired
+    v = value(hist(500000))
+    check(v.market and not v.postExpired, "no posts yet: valued")
+    outcome("expired")
+    v = value(hist(500000))
+    check(v.market == nil and v.postExpired, "the first post expired unsold: held at once")
+    check(recheck() == nil and Dl.fails[1].class == "your post expired unsold", "a deal check: its own miss class")
+    out = {}
+    ns.print = function(t) out[#out + 1] = t end
+    SlashCmdList.FOREVERSNIPER("price " .. GS)
+    ns.print = realPrint
+    check(table.concat(out, "\n"):find("your post expired unsold: none until one sells or 3 results", 1, true),
+        "/snipe price says why")
+    outcome("expired")
+    check(value(hist(500000)).postExpired, "two expired: still held")
+    outcome("expired")
+    v = value(hist(500000))
+    check(v.market and not v.postExpired and v.sellThrough == 0.2 and v.rate == v.rate7 and math.abs(v.rate - 48) < 1e-9,
+        "3 results: sell-through takes over (240/day x 0.2)")
+    for _ = 1, 3 do table.remove(led.expired) end
+    outcome("expired")
+    outcome("sold")
+    v = value(hist(500000))
+    check(v.market and not v.postExpired, "one sold: no longer held")
+    while #led.sales > nS do table.remove(led.sales) end
+    while #led.expired > nE do table.remove(led.expired) end
+    ns.Ledger.rebuild()
     ns.realm.snap[GS .. ":5"] = nil
     ns.realm.snap[GS], ns.realm.items[GS] = nil, nil
     ns.Data.clearCache(); V.clear(); Dl.clear()

@@ -268,7 +268,8 @@ function U.cells(d)
     local qty = d.kind == "commodity" and ("%d\195\151 "):format(d.qty) or ""
     local copies = d.auctions and #d.auctions or 0
     local name = qty .. U.linkOf(d) .. ((d.kind ~= "commodity" and copies > 1) and (" |cffffd100\195\151%d|r"):format(copies) or "")
-    local speed = d.rate and ("%.0f/d"):format(d.rate) or ""
+    local shown = d.rate7 or d.rate -- the 7-day speed (buying used the slower of 7 and 2 days)
+    local speed = shown and ("%.0f/d"):format(shown) or ""
     if d.reason == "disenchant" and d.room then
         speed = ("%d/%d"):format(d.room, d.full) -- items still worth disenchanting / the material's sales allow
     end
@@ -327,8 +328,10 @@ end
 -- cheapest listing has been seen. nil when there is none.
 function U.evidence(d)
     local parts = {}
-    if d.rate then
-        parts[#parts + 1] = ("sells %.1f/day"):format(d.rate)
+    local r7 = d.rate7 or d.rate
+    if r7 then
+        parts[#parts + 1] = ("sells %.1f/day"):format(r7)
+            .. ((d.rate and d.rate < r7 - 0.05) and (" (%.1f/day in the last 2 days: bought for that)"):format(d.rate) or "")
     end
     if d.soldPrice and (d.soldN or 0) > 0 then
         parts[#parts + 1] = ("seen selling for about %s (%d units, 14 days)%s"):format(ns.money(d.soldPrice), d.soldN,

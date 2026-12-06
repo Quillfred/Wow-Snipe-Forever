@@ -13,6 +13,7 @@ P.JUMP = 1.2
 P.OUTLIER_SD = 1.5
 P.MAX_PRICE = 1e11 -- 10 million gold: any larger number in saved data is corrupt
 P.SALES_DAYS = 7 -- sale speed from the last 7 days
+P.RECENT_DAYS = 2 -- ...and from the last 2: buying goes by the slower of the two
 P.SALES_MIN_SECS = 6 * 3600 -- ...once at least 6 hours of scan pairs were watched (an hour made 2 sales of a slow item look like 50 a day)
 P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries would count as sales)
 P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
@@ -235,11 +236,15 @@ function P.marketValue(days, today)
     local nDays, nScans, last = 0, 0, nil
     local recent = {} -- every scan price of today and yesterday, for the early (cautious) value
     local sold, secs, flips = 0, 0, 0
+    local sold2, secs2 = 0, 0 -- the last two days (today and yesterday)
     local gp, gw, gn = {}, {}, 0 -- prices units sold for, weights (units x day weight), units
     for d, e in pairs(days) do
         local age = today - d
         if age >= 0 and age < P.SALES_DAYS and e.secs then
             sold, secs, flips = sold + e.sold, secs + e.secs, flips + (e.flips or 0)
+            if age < P.RECENT_DAYS then
+                sold2, secs2 = sold2 + e.sold, secs2 + e.secs
+            end
         end
         if age >= 0 and age < P.HISTORY_DAYS and e.gp then
             local w = 0.5 ^ (age / P.HALF_LIFE)
@@ -277,6 +282,8 @@ function P.marketValue(days, today)
         recentScans = #recent,
         -- units sold per day, from the cheap units that disappeared between close scans
         rate = secs >= P.SALES_MIN_SECS and sold / secs * 86400 or nil,
+        -- the same over the last two days (nil under SALES_MIN_SECS watched): a stop shows here first
+        rate2 = secs2 >= P.SALES_MIN_SECS and sold2 / secs2 * 86400 or nil,
         sold = sold, watched = secs, -- units gone and seconds of scan pairs watched (last 7 days)
         flips = flips, -- units another reseller bought and relisted (not in sold; last 7 days)
         -- what the units seen sold went for (14 days, recent days weigh more), and how many
@@ -539,6 +546,28 @@ end
 -- The flip a snapshot keeps: this look's, else the last one while under a day old.
 function P.keepFlip(new, old, at)
     return new or (old and at - old.at < 86400 and old) or nil
+end
+
+-- The sale speed buying goes by: the slower of the 7-day and 2-day speeds (a stop shows in the
+-- 2-day one first; a quiet day only skips a deal). The 7-day one when the 2-day isn't known.
+function P.buyRate(m)
+    local r = m and m.rate
+    if r and m.rate2 and m.rate2 < r then
+        return m.rate2
+    end
+    return r
+end
+
+-- How long a cheapest listing may sit unsold before its item is no resale deal: 3 times the
+-- expected time between sales (24 h / sales a day), within SIT_MIN h and sittingHours.
+-- `rate` is the faster of the two speeds (the shorter wait: when they disagree, no buy).
+P.SIT_GAPS, P.SIT_MIN = 3, 4
+function P.sitHours(rate, maxHours)
+    local lo = math.min(P.SIT_MIN, maxHours)
+    if not rate then -- no speed; a speed of 0 gives 24 / 0 = inf, so maxHours too
+        return maxHours
+    end
+    return math.max(lo, math.min(maxHours, P.SIT_GAPS * 24 / rate))
 end
 
 -- How many to buy at most: what sells in `sellDays` days.

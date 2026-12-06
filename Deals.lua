@@ -334,10 +334,12 @@ function L.cluster(id, key, price)
     return n, lo, hi
 end
 
--- Listed unsold for sittingHours: nobody buys it at that price, so it is no resale deal.
-local function sitting(since, s)
-    return since and time() - since >= s.sittingHours * 3600
+-- Listed unsold for 3 times the expected time between its sales (4 h to sittingHours): nobody
+-- buys it at that price, so it is no resale deal. v: its valuation (Value.of).
+local function sitting(since, s, v)
+    return since and time() - since >= P.sitHours(v and v.rateFast, s.sittingHours) * 3600
 end
+L.sitting = sitting
 
 -- What a vendor pays for one listing: its own link's sell price. On Forever a link's bonus IDs
 -- (random suffix, item level) can make it another price than the base item's, so the base
@@ -401,7 +403,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             end
         end
         local since = first and val.sitU == first.u and val.sitSince or nil
-        if reason == "market" and sitting(since, s) then
+        if reason == "market" and sitting(since, s, val) then
             return nil, ("cheapest listed %.0f h unsold"):format((time() - since) / 3600)
         end
         local profit = P.profit(worth, qty, total)
@@ -409,7 +411,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             return nil, "profit below minimum"
         end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
-            profit = profit, reason = reason, market = v.market, rate = val.rate,
+            profit = profit, reason = reason, market = v.market, rate = val.rate, rate7 = val.rate7,
             deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full,
             soldPrice = val.soldPrice, soldN = val.soldN, soldLower = val.soldLower, listedSince = since,
             flips = val.flips, flip = val.flip }
@@ -456,7 +458,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             local limit, reason, worth, cap, deRoom, deFull = judge(v, s)
             valued = valued or limit ~= nil
             local since = L.listedSince(r.auctionID)
-            if reason == "market" and not r.own and sitting(since, s) then
+            if reason == "market" and not r.own and sitting(since, s, v) then
                 -- unsold for hours: no resale (left unpicked, it is the price a relist must undercut);
                 -- disenchanting or vendoring it still can be
                 sat = sat or since
@@ -487,7 +489,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                     resold[key] = true -- one resale copy per version
                 end
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
-                    market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
+                    market = v.market, rate = v.rate, rate7 = v.rate7, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
                     link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since,
                     cluster = reason == "market" and cl or nil, flips = v.flips, flip = v.flip }
@@ -550,7 +552,7 @@ end
 function L.setTotals(d)
     local a = d.auctions[1]
     d.unit, d.worth, d.reason = a.u, a.worth, a.reason
-    d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
+    d.market, d.rate, d.rate7, d.room, d.full = a.market, a.rate, a.rate7, a.room, a.full
     L.nameOf(d)
     d.soldPrice, d.soldN, d.soldLower, d.listedSince = a.soldPrice, a.soldN, a.soldLower, a.since
     d.cluster, d.flips, d.flip = a.cluster, a.flips, a.flip
@@ -676,8 +678,12 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         cls = "cheapest listed unsold for hours"
     elseif why and why:find("^listed like") then
         cls = "priced like its other versions"
+    elseif v.postExpired then
+        cls = "your post expired unsold"
     elseif v.flipped then
         cls = "mostly bought by resellers"
+    elseif v.rate and v.rate7 and v.rate < s.minSales and v.rate7 >= s.minSales then
+        cls = "slower in the last 2 days"
     elseif not lim then
         cls = "no value at check"
     elseif r.u > lim then

@@ -155,7 +155,7 @@ end
 -- less what recent disenchant purchases yield. Returns room, full room; nil without a sale speed.
 function V.deRoom(mat, per, day)
     local m = D.market(ns.realm, mat, day)
-    return P.deRoom(m and m.rate, ns.db.settings.deSellDays, deRecent(mat), per)
+    return P.deRoom(P.buyRate(m), ns.db.settings.deSellDays, deRecent(mat), per)
 end
 
 -- A purchase for disenchanting: n items of `per` units of `mat` each.
@@ -402,17 +402,24 @@ end
 function V.of(id, day, pk)
     local s = ns.db.settings
     local m = D.market(ns.realm, pk or id, day)
-    -- sale speed, scaled by how much of this version we posted sold rather than expired (Ledger)
-    local rate = m and m.rate
-    local st = rate and ns.Ledger.sellThrough(pk or id)
+    -- sale speed, scaled by how much of this version we posted sold rather than expired (Ledger):
+    -- `rate` (buying) is the slower of the 7- and 2-day speeds, `rate7` (shown) the 7-day one,
+    -- `rateFast` (how long a listing may sit) the faster one
+    local rate7 = m and m.rate
+    local rate, rateFast = P.buyRate(m), rate7 and math.max(rate7, m.rate2 or rate7)
+    local st = rate7 and ns.Ledger.sellThrough(pk or id)
     if st then
-        rate = rate * st
+        rate, rate7, rateFast = rate * st, rate7 * st, rateFast * st
     end
+    -- one of your own posts of it expired unsold and none sold yet: no resale until it sells or
+    -- MIN_OUTCOMES results say how well it sells (sellThrough)
+    local o = ns.Ledger.outcomes(pk or id)
+    local postExpired = o and o.expired > 0 and o.sold == 0 and o.sold + o.expired < ns.Ledger.MIN_OUTCOMES or nil
     local market, soldLower
     -- bought and relisted by other resellers more than end buyers bought it: the sales were mostly
     -- resellers' (flips), so its sale speed and price are not what a relist would meet
     local flipped = m and (m.flips or 0) >= P.FLIP_MIN and m.flips > (m.sold or 0)
-    if not flipped and P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
+    if not flipped and not postExpired and P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
         market = m.value
         -- listed for more than it sells for: a resale is worth what the units seen sold went for
         if m.soldPrice and m.soldN >= P.SOLD_MIN and m.soldPrice < m.value * P.SOLD_GAP then
@@ -427,7 +434,8 @@ function V.of(id, day, pk)
         deMat, dePer = V.deMain(id)
     end
     local poor = ns.isPoor(id)
-    return { market = market, m = m, rate = rate, sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
+    return { market = market, m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired,
+        sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
         deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = m and m.soldN or 0,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
         flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }

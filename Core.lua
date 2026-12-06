@@ -443,6 +443,9 @@ local function priceReport(id, arg, out)
         local h = (m.watched or 0) / 3600
         if m.rate then
             out(("  sells %.1f/day: %d gone in %.1f h of scan pairs (last 7 days)"):format(m.rate, m.sold, h))
+            out(m.rate2 and ("  last 2 days: %.1f/day%s"):format(m.rate2, m.rate2 < m.rate
+                and ": buying goes by this (the slower)" or "")
+                or ("  last 2 days: under %d h watched, so buying goes by the 7 days"):format(P.SALES_MIN_SECS / 3600))
         else
             out(("  sale speed unknown: %.1f h of scan pairs watched, needs %d h (%d gone so far)")
                 :format(h, P.SALES_MIN_SECS / 3600, m.sold or 0))
@@ -466,8 +469,9 @@ local function priceReport(id, arg, out)
                 sn.flip.n, ns.money(sn.flip.from), ns.money(sn.flip.to)))
         end
         if sn and sn.sitSince then
-            out(("  cheapest listing %s, unchanged for %s (%d h or more: no resale deal)"):format(ns.money(sn.sitU),
-                ns.ago(time() - sn.sitSince), s.sittingHours))
+            local sitH = P.sitHours(V.of(id, day, key ~= id and key or nil).rateFast, s.sittingHours)
+            out(("  cheapest listing %s, unchanged for %s (%.1f h or more: no resale deal; 3x its time between sales, 4-%d h)")
+                :format(ns.money(sn.sitU), ns.ago(time() - sn.sitSince), sitH, s.sittingHours))
             local n, lo, hi = ns.Deals.cluster(id, key, sn.sitU)
             if n > 0 then
                 out(("  %d other versions' cheapest within %d%% of it (%s-%s)%s"):format(n, ns.Deals.CLUSTER_GAP * 100,
@@ -477,16 +481,20 @@ local function priceReport(id, arg, out)
             end
         end
         local st, nSold, nExp = ns.Ledger.sellThrough(key)
-        local rate = m.rate and st and m.rate * st or m.rate
+        local rate = P.buyRate(m)
+        rate = rate and st and rate * st or rate
+        local o = ns.Ledger.outcomes(key)
         if st then
-            out(("  your sell-through %.0f%% (%d sold, %d expired by mail): counted as %.1f/day"):format(st * 100,
+            out(("  your sell-through %.0f%% (%d sold, %d expired by mail): bought as %.1f/day"):format(st * 100,
                 nSold, nExp, rate))
         else
-            local o = ns.Ledger.outcomes(key)
             out(("  your sell-through: %d sold, %d expired by mail (used from %d)"):format(o and o.sold or 0,
                 o and o.expired or 0, ns.Ledger.MIN_OUTCOMES))
         end
         local problem = P.marketProblem(m, day, s)
+        if not problem and o and o.expired > 0 and o.sold == 0 and o.expired < ns.Ledger.MIN_OUTCOMES then
+            problem = ("your post expired unsold: none until one sells or %d results"):format(ns.Ledger.MIN_OUTCOMES)
+        end
         if not problem and not (rate and rate >= s.minSales) then
             problem = rate and ("sells under " .. s.minSales .. "/day") or "sale speed unknown"
         end
