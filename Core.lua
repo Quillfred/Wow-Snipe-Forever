@@ -256,6 +256,62 @@ local function itemIdFrom(arg)
     end
 end
 
+-- /snipe price: how one item (or one random-suffix version, from a shift-clicked link) is
+-- valued: each day's median and scans, sale speed and the hours it rests on, and the buy limit.
+local function priceReport(id, arg, out)
+    local P, V, s = ns.Pricing, ns.Value, ns.db.settings
+    local link = arg:match("|H(item:[^|]+)|h%[.-%]|h") and arg or nil
+    local key = link and V.priceKey(id, P.suffixOf(link), link) or id
+    local name = (C_Item and C_Item.GetItemInfo or GetItemInfo)(id) or ("item " .. id)
+    local day = ns.Data.today()
+    local days = ns.realm.items[key]
+    local m = ns.Data.market(ns.realm, key, day)
+    out(("%s%s:"):format(name, key ~= id and (" (" .. tostring(key):match(":(.*)") .. ")") or ""))
+    if not m then
+        out("  no price data in the last 14 days")
+    else
+        out(("  14-day value %s from %d days, %d scans (recent days weigh more: half every %d days)")
+            :format(ns.money(m.value), m.days, m.scans, P.HALF_LIFE))
+        local list = {}
+        for d in pairs(days) do
+            if day - d < P.HISTORY_DAYS then
+                list[#list + 1] = d
+            end
+        end
+        table.sort(list, function(a, b) return a > b end)
+        for _, d in ipairs(list) do
+            local e = days[d]
+            local med = P.median(e.p)
+            local sales = e.secs and ("; %d gone in %.1f h watched"):format(e.sold or 0, e.secs / 3600) or ""
+            out(("    %s: %s, %d scans%s"):format(date("!%Y-%m-%d", d * 86400), med and ns.money(med) or "-",
+                #e.p, sales))
+        end
+        local h = (m.watched or 0) / 3600
+        if m.rate then
+            out(("  sells %.1f/day: %d gone in %.1f h of scan pairs (last 7 days)"):format(m.rate, m.sold, h))
+        else
+            out(("  sale speed unknown: %.1f h of scan pairs watched, needs %d h (%d gone so far)")
+                :format(h, P.SALES_MIN_SECS / 3600, m.sold or 0))
+        end
+        local problem = P.marketProblem(m, day, s)
+        if not problem and not (m.rate and m.rate >= s.minSales) then
+            problem = m.rate and ("sells under " .. s.minSales .. "/day") or "sale speed unknown"
+        end
+        if problem then
+            out("  no market deals: " .. problem)
+        end
+    end
+    local v = V.of(id, day, key ~= id and key or nil)
+    out(("  vendor %s, disenchant %s"):format(ns.money(v.vendor or 0), v.de and ns.money(v.de) or "-"))
+    local limit, reason, worth = V.limit(v)
+    if limit then
+        out(("  buys at %s or less (%s value %s); a resale is also capped at the next listing left"):format(
+            ns.money(limit), reason, ns.money(worth)))
+    else
+        out("  no buy limit: nothing to value it by")
+    end
+end
+
 -- out(line): where each line goes (chat by default; /snipe report collects them for its window).
 local function status(out)
     out = out or ns.print
@@ -431,6 +487,12 @@ SlashCmdList.FOREVERSNIPER = function(msg)
                 ns.UI.status("test: " .. tostring(why))
             end
         end)
+    elseif cmd == "price" then
+        local id = itemIdFrom(rest)
+        if not id then
+            return ns.print("usage: /snipe price <shift-clicked item, item name or id>")
+        end
+        priceReport(id, rest, ns.print)
     elseif cmd == "filtertest" then
         if not ns.AH.open then
             return ns.print("open the auction house first")
@@ -482,6 +544,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | filtertest | census [levels] | report | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | price <item> | filtertest | census [levels] | report | set [name value] | reset yes]")
     end
 end

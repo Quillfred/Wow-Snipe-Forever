@@ -13,7 +13,7 @@ P.JUMP = 1.2
 P.OUTLIER_SD = 1.5
 P.MAX_PRICE = 1e11 -- 10 million gold: any larger number in saved data is corrupt
 P.SALES_DAYS = 7 -- sale speed from the last 7 days
-P.SALES_MIN_SECS = 3600 -- ...once at least an hour of scan pairs was watched
+P.SALES_MIN_SECS = 6 * 3600 -- ...once at least 6 hours of scan pairs were watched (an hour made 2 sales of a slow item look like 50 a day)
 P.SNAP_MAX = 7200 -- two scans further apart than 2 h are not compared (expiries would count as sales)
 P.CHEAP_LEVEL = 1.2 -- the "cheap level" watched for sales: up to 1.2x the scan price
 
@@ -266,6 +266,7 @@ function P.marketValue(days, today)
         recentScans = #recent,
         -- units sold per day, from the cheap units that disappeared between close scans
         rate = secs >= P.SALES_MIN_SECS and sold / secs * 86400 or nil,
+        sold = sold, watched = secs, -- units gone and seconds of scan pairs watched (last 7 days)
     }
 end
 

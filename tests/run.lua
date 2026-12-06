@@ -186,9 +186,12 @@ do -- disenchant value: chance x average count x material price; unpriced outcom
     check(select(2, P.buyLimit(1000000, 100, s3, 10000)) == "market", "market beats a smaller disenchant value")
 end
 do -- sale speed
-    local days = { [10] = { p = { 100 }, s = { 0.1 }, sold = 6, secs = 3600 }, [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 3600 } }
-    check(P.marketValue(days, 11).rate == 8 / 7200 * 86400, "sale rate per day")
-    check(P.marketValue({ [11] = { p = { 100 }, s = { 0.1 }, sold = 5, secs = 600 } }, 11).rate == nil, "rate needs an hour watched")
+    local days = { [10] = { p = { 100 }, s = { 0.1 }, sold = 6, secs = 10800 }, [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 10800 } }
+    check(P.marketValue(days, 11).rate == 8 / 21600 * 86400, "sale rate per day")
+    check(P.marketValue({ [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 3600 } }, 11).rate == nil,
+        "rate needs 6 hours watched (2 gone in 1 hour is not 48 a day)")
+    check(P.marketValue({ [11] = { p = { 100 }, s = { 0.1 }, sold = 2, secs = 3600 } }, 11).watched == 3600,
+        "watched time kept for /snipe price")
     check(P.marketValue({ [2] = { p = { 100 }, s = { 0.1 }, sold = 5, secs = 9000 }, [11] = { p = { 100 }, s = { 0.1 } } }, 11).rate == nil,
         "sales older than 7 days ignored")
     local r = { { u = 10, c = 3 }, { u = 12, c = 2 }, { u = 20, c = 9 } }
@@ -737,6 +740,27 @@ do
     fire("COMMODITY_PURCHASE_SUCCEEDED")
     check(ns.Buy.stats.bought == bought0 + 2, "blocked confirm: bought on the second press")
     ns.db.settings.onePress = 1
+end
+
+-- /snipe price: the item's days, sale speed and buy limit; a suffix link gives that version.
+do
+    local out = {}
+    local realAdd = DEFAULT_CHAT_FRAME.AddMessage
+    DEFAULT_CHAT_FRAME.AddMessage = function(_, m) out[#out + 1] = m end
+    SlashCmdList.FOREVERSNIPER("price " .. COMMODITY)
+    local t1 = table.concat(out, "\n")
+    out = {}
+    SlashCmdList.FOREVERSNIPER("price " .. sfxLink(6))
+    local t2 = table.concat(out, "\n")
+    out = {}
+    SlashCmdList.FOREVERSNIPER("price")
+    local t3 = table.concat(out, "\n")
+    DEFAULT_CHAT_FRAME.AddMessage = realAdd
+    check(t1:find("Thorium Bar:") and t1:find("14%-day value") and t1:find("%d%d%d%d%-%d%d%-%d%d: ")
+        and (t1:find("sells [%d.]+/day") or t1:find("sale speed unknown")) and t1:find("buys at"),
+        "price report: value, days, sale speed, limit\n" .. t1)
+    check(t2:find("Bandit Cloak %(") and t2:find("14%-day value"), "price report for a suffix version\n" .. t2)
+    check(t3:find("usage: /snipe price"), "price report usage")
 end
 
 -- Test by name (an item the game has loaded): finds the id.

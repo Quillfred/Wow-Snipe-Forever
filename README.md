@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.25.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.26.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -51,7 +51,12 @@ reaches N every kind of round has run.
 
 Both windows (the sniper window and the report) stay where you drag them, across `/reload` and logins.
 
-Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | filtertest | census | report | set [name value] | reset yes`.
+Commands: `/snipe` (window), `/snipe start | stop | status | test <item> | price <item> | filtertest | census | report | set [name value] | reset yes`.
+
+`/snipe price <item>` (0.2.26; shift-click, name or id; a shift-clicked suffix item gives that
+version) shows how the sniper values it: the 14-day value, each day's median and scans, the sale
+speed and the hours it rests on, why market deals are off for it (if they are), its vendor and
+disenchant value, and its buy limit.
 
 `/snipe report` opens a window with everything `/snipe status` and `/snipe census` print, for one
 screenshot (the census counts again by itself while the game loads items); its text can also be copied (click in it, Ctrl+A, Ctrl+C) and pasted as text.
@@ -177,7 +182,8 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
   everything, and `/snipe status` says so. Only buyouts are used: a browse row's price may be a bid,
   so the item's real auctions are always opened before it is offered.
 - **Sale speed:** units sold per day, from the cheap units that disappeared between two full scans
-  at most 2 hours apart (needs at least an hour of such pairs in the last 7 days). Market deals are
+  at most 2 hours apart (needs at least 6 hours of such pairs in the last 7 days; 0.2.26, it was an hour,
+  which made 2 sales of a slow item look like 50 a day). Market deals are
   only offered for items selling at least `minSales` a day (1), and buy at most what sells in
   `sellDays` days (3). The queue shows it as "x/day".
 - **Disenchant value** (needs SkillRoute 0.38.11 or later, with `SkillRouteAPI`): weapons and
@@ -193,7 +199,7 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
 2. Press Start. Between full scans the window shows "browsing", then "browse Ns". Expect a round
    of about 7,000 items in roughly 10 s (`/snipe status`: "last browse round: … items in …s").
 3. Search for something yourself while it runs: your results must be yours (the sniper pauses).
-4. After two full scans within 2 hours, deals show "x/day" once an item has an hour of sales data.
+4. After two full scans within 2 hours, deals show "x/day" once an item has 6 hours of sales data.
 5. **Filter test** (0.2.6): at the AH, `/snipe filtertest`. It sends two browse queries and reads the
    first page of each (cheapest first, so greys and whites would show at once):
    - Uncommon and above only: expect "0 outside the filter … honoured". It waits up to 10 s for item
