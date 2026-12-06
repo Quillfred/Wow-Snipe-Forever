@@ -212,6 +212,7 @@ function E.onCast(unit, spellID, ok)
         b.left = b.left - 1
         b.de, b.deValue = (b.de or 0) + 1, (b.deValue or 0) + n.de
         E.stats.done, E.stats.value = E.stats.done + 1, E.stats.value + n.de
+        ns.Ledger.changed()
         ns.UI.status(("disenchanted %s (worth about %s)"):format(n.name, ns.money(n.de)))
     else
         b.deFails = (b.deFails or 0) + 1

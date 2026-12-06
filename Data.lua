@@ -112,6 +112,9 @@ function D.load(raw, day)
             raw.windows[k] = nil
         end
     end
+    if raw.ledgerOpen ~= true then
+        raw.ledgerOpen = nil -- the ledger window was open: open it with the sniper window
+    end
     -- Window sizes {width, height} (the report window is resizable); a bad entry gets the default.
     if type(raw.sizes) ~= "table" then
         raw.sizes = {}

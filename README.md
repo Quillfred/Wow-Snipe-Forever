@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.49.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.50.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -382,7 +382,16 @@ Open your mailbox and the ledger reads the auction mails:
 - **Sell-through**: per version, sold and expired units give (sold + 1) / (sold + expired + 2), used
   from 3 units on. It scales that version's sale speed, so items you can't sell get smaller caps
   and, under `minSales`, no market deals. `/snipe price` shows it.
-- `/snipe ledger` (also in `/snipe report`): totals, the last 7 days (bought, spent, sold, net,
+- **Ledger window (0.2.50)**: the **Ledger** button in the sniper window (or `/snipe ledger`) opens
+  it, docked under the sniper window: it moves, opens and closes with it, and stays open next time
+  if you left it open. The top line: profit (and the last 7 days), spent, sold and sales net; the
+  second: unsold stock at cost, disenchanted items, sales of items the sniper didn't buy. Then one
+  row per item: bought, sold, expired, unsold (or "DE n" once disenchanted), spent, sales net,
+  profit (only on units the sniper bought) and sell-through. Click a column title to sort by it,
+  again to reverse; the mouse wheel scrolls; hover a row for its tooltip and details; click it to
+  search the AH; shift-click to link it. It reads the ledger only when something changes (a buy,
+  the mailbox, a disenchant): about 8 ms for 4500 records.
+- `/snipe ledger chat` prints the ledger as text (also in `/snipe report`): totals, the last 7 days (bought, spent, sold, net,
   profit), best items and losses, stock not sold by mail yet (at cost, by deal type) and sell-through.
   Records are kept 60 days. Disenchant and vendor buys stay in "not sold by mail yet": their outcome
   doesn't come by mail. Deposits lost on expiries are not counted yet (they will be with Post next).

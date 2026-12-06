@@ -421,7 +421,7 @@ local function callsNamed(name)
 end
 
 ns = {}
-for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "UI.lua", "Core.lua" }) do
+for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "UI.lua", "LedgerWindow.lua", "Core.lua" }) do
     load(f)
 end
 check(ForeverSniper == ns, "global entry for the key binding")
@@ -2807,6 +2807,98 @@ do
         check(false, "commodity deal for the quote test")
     end
     Dl.clear()
+end
+
+-- 0.2.50: the ledger window, docked under the sniper window.
+do
+    local G, W = ns.Ledger, ns.LedgerWindow
+    local led = ns.realm.ledger
+    local day = 86400
+    ns.realm.ledger = {
+        buys = {
+            { at = wall - 9 * day, id = 13301, key = 13301, name = "Gilded Cuirass", qty = 1, cost = 100000, reason = "market", left = 0 },
+            { at = wall - 2 * day, id = 13301, key = 13301, name = "Gilded Cuirass", qty = 1, cost = 120000, reason = "market", left = 1 },
+            { at = wall - 12 * day, id = COMMODITY, key = COMMODITY, name = "Copper Ore", qty = 20, cost = 40000, reason = "market", left = 0 },
+            { at = wall - 3 * day, id = 13302, key = 13302, name = "Plain Gloves", qty = 1, cost = 50000, reason = "disenchant",
+                left = 0, de = 1, deValue = 70000 },
+        },
+        sales = {
+            { at = wall - day, name = "Gilded Cuirass", key = 13301, qty = 1, net = 300000, matched = 1, cost = 100000 },
+            { at = wall - 10 * day, name = "Copper Ore", key = COMMODITY, qty = 20, net = 60000, matched = 20, cost = 40000 },
+            { at = wall - day, name = "Linen Cloth", qty = 5, net = 2000, matched = 0 },
+        },
+        expired = {
+            { at = wall - 4 * day, name = "Gilded Cuirass", key = 13301, qty = 2 },
+        },
+        seen = {},
+    }
+    G.rebuild()
+    local list, t = G.items(wall)
+    check(#list == 4 and t.spent == 310000 and t.units == 23 and t.profit == 220000 and t.week == 200000
+        and t.net == 362000 and t.sales == 3, "ledger totals: spent, profit, last 7 days, sales net")
+    check(t.left == 1 and t.stock == 120000 and t.deN == 1 and t.deValue == 70000 and t.deCost == 50000
+        and t.otherN == 5 and t.otherNet == 2000, "ledger totals: unsold, disenchanted, other sales")
+    -- opened from the sniper window's Ledger button (or /snipe ledger); remembered
+    local reads = 0
+    local realItems = G.items
+    G.items = function(...) reads = reads + 1 return realItems(...) end
+    W.changed() -- the test swapped the ledger
+    check(reads == 0, "closed: the ledger isn't read")
+    SlashCmdList.FOREVERSNIPER("ledger")
+    check(W.isShown() and ns.db.ledgerOpen == true and reads == 1, "/snipe ledger opens the window, read once")
+    local l = W.list()
+    check(l[1].name == "Gilded Cuirass" and l[2].name == "Copper Ore" and l[3].name == "Linen Cloth" and l[4].name == "Plain Gloves",
+        "rows by profit, largest first")
+    W.refresh(); W.refresh()
+    check(reads == 1, "refreshing without a change doesn't read the ledger again")
+    local c = W.cells(l[1])
+    check(c.profit:find("+20g 00s", 1, true) and c.rate == "40%" and c.left == "1" and c.name:find("[Gilded Cuirass]", 1, true),
+        "item row: profit, sell-through, unsold")
+    local gl = W.cells(l[4])
+    check(W.cells(l[3]).profit:find("-", 1, true) and gl.left:find("DE 1"), "other sale: no profit; disenchanted shown")
+    check(W.summary(t):find("Profit |cff40ff40+22g 00s|r  (7 days |cff40ff40+20g 00s|r)", 1, true)
+        and W.summary(t):find("disenchanted 1"), "summary line")
+    W.sortBy("name")
+    l = W.list()
+    check(l[1].name == "Copper Ore" and l[4].name == "Plain Gloves", "a column title sorts (names A-Z)")
+    W.sortBy("name")
+    check(W.list()[1].name == "Plain Gloves", "the same title again: reversed")
+    W.sortBy("profit")
+    -- a new buy shows at once
+    G.bought(13303, 13303, "Silk Cloth", 10, 9000, "market", wall)
+    check(reads == 2 and #W.list() == 5, "a buy updates the open window")
+    -- an item with no id (a sale of something the sniper never bought): click doesn't error
+    local gi = _G.GetItemInfo
+    _G.GetItemInfo = function(id) assert(id, "Usage: GetItemInfo(itemID|\"name\"|\"itemlink\")") return gi(id) end
+    local put
+    _G.ChatEdit_InsertLink = function(x) put = x end
+    local ok = pcall(ns.UI.searchAH, { name = "Linen Cloth" })
+    local ok2 = pcall(W.cells, W.list()[3])
+    _G.GetItemInfo, _G.ChatEdit_InsertLink = gi, nil
+    ok = ok and put and put:find("[Linen Cloth]", 1, true)
+    check(ok and ok2, "an item known only by name: no GetItemInfo(nil)")
+    -- closing it: stays closed with the sniper window
+    W.show(false)
+    check(not W.isShown() and ns.db.ledgerOpen == nil, "closed: remembered closed")
+    W.toggle()
+    check(W.isShown(), "toggle opens it")
+    -- cost of reading a large ledger: 2000 buys, 2000 sales, 500 expiries
+    local L = ns.realm.ledger
+    for i = 1, 2000 do
+        L.buys[#L.buys + 1] = { at = wall - i * 600, id = 20000 + i % 300, key = 20000 + i % 300, name = "Item " .. i % 300,
+            qty = 1, cost = 10000, reason = "market", left = i % 2 }
+        L.sales[#L.sales + 1] = { at = wall - i * 600, name = "Item " .. i % 300, qty = 1, net = 15000, matched = 1, cost = 10000 }
+    end
+    for i = 1, 500 do
+        L.expired[#L.expired + 1] = { at = wall - i * 600, name = "Item " .. i % 300, qty = 1 }
+    end
+    local t0 = os.clock()
+    for _ = 1, 20 do W.changed() end
+    print(("ledger window: %.1f ms to rebuild from 4500 records (Lua 5.1)"):format((os.clock() - t0) * 1000 / 20))
+    W.show(false)
+    G.items = realItems
+    ns.realm.ledger = led
+    G.rebuild()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

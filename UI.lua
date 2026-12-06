@@ -148,6 +148,21 @@ local function make()
     report:SetScript("OnClick", function()
         SlashCmdList.FOREVERSNIPER("report")
     end)
+    -- the ledger window, docked under this one
+    local ledger = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    ledger:SetSize(80, 22)
+    ledger:SetPoint("RIGHT", report, "LEFT", -4, 0)
+    ledger:SetText("Ledger")
+    ledger:SetScript("OnClick", function()
+        ns.LedgerWindow.toggle()
+    end)
+end
+
+function U.frame()
+    if not frame then
+        make()
+    end
+    return frame
 end
 
 -- The slider moved: round to a step and apply (the same as /snipe set minProfit).
@@ -186,6 +201,9 @@ function U.show(on)
     end
     frame:SetShown(on)
     U.refresh()
+    if on and ns.db.ledgerOpen and not ns.LedgerWindow.isShown() then
+        ns.LedgerWindow.show(true) -- it was open last time
+    end
 end
 
 function U.isShown()
@@ -223,7 +241,10 @@ function U.linkOf(d)
     if a and a.link then
         return a.link
     end
-    local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id)
+    local _, link
+    if d.id then
+        _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id)
+    end
     return link or ("|cffffffff[" .. (d.name or ("item " .. d.id)) .. "]|r")
 end
 
@@ -252,7 +273,7 @@ end
 -- The AH window searches for the item (Blizzard's search box, or the classic Browse tab);
 -- otherwise its link goes to the chat box.
 function U.searchAH(d)
-    local name = (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id) or d.name
+    local name = d.id and (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id) or d.name
     if not name then
         return false
     end

@@ -778,8 +778,10 @@ SlashCmdList.FOREVERSNIPER = function(msg)
             ns.UI.report(lines)
         end
         build()
-    elseif cmd == "ledger" then
+    elseif cmd == "ledger" and rest == "chat" then
         ns.Ledger.report(ns.print)
+    elseif cmd == "ledger" then
+        ns.LedgerWindow.toggle() -- the text is also in /snipe report, and /snipe ledger chat prints it
     elseif cmd == "census" and rest == "levels" then
         ns.Browse.bandCensus(ns.print)
     elseif cmd == "census" then
@@ -793,6 +795,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | price <item> | filtertest | census [levels] | report | ledger | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | price <item> | filtertest | census [levels] | report | ledger [chat] | set [name value] | reset yes]")
     end
 end

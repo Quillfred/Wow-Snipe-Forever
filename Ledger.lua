@@ -18,6 +18,13 @@ local function book()
     return ns.realm and ns.realm.ledger
 end
 
+-- Something in the ledger changed: the ledger window shows it, if it is open.
+function G.changed()
+    if ns.LedgerWindow then
+        ns.LedgerWindow.changed()
+    end
+end
+
 -- The name inside a link's brackets ("Bracers of the Bear"), as the invoice names the item.
 local function linkName(link)
     return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
@@ -81,6 +88,7 @@ function G.bought(id, key, name, qty, cost, reason, at)
     end
     l.buys[#l.buys + 1] = { at = at or time(), id = id, key = key or id, name = name, qty = qty, cost = cost,
         reason = reason or "?", left = qty }
+    G.changed()
 end
 
 -- An "Auction won" invoice: a recorded purchase's mail, or proof that an unanswered press bought.
@@ -213,8 +221,74 @@ function G.readInbox()
     G.stats.noInvoice = noInvoice
     if changed then
         rebuild()
+        G.changed()
     end
     G.stats.ms = (debugprofilestop and debugprofilestop() or 0) - t0
+end
+
+-- The ledger window's table: one entry per item name (invoices name items, suffix included), and
+-- the totals. Profit is the sold units bought by the sniper, against what they cost.
+function G.items(now)
+    local l = book()
+    local list, by = {}, {}
+    local t = { spent = 0, units = 0, net = 0, profit = 0, week = 0, left = 0, stock = 0, deN = 0, deValue = 0,
+        deCost = 0, otherN = 0, otherNet = 0, sales = 0 }
+    if not l then
+        return list, t
+    end
+    now = now or time()
+    local function item(name)
+        local it = by[name]
+        if not it then
+            it = { name = name, bought = 0, spent = 0, sold = 0, net = 0, profit = 0, matched = 0, expired = 0,
+                left = 0, stock = 0, de = 0, last = 0 }
+            by[name] = it
+            list[#list + 1] = it
+        end
+        return it
+    end
+    for _, b in ipairs(l.buys) do
+        local it = item(b.name)
+        it.id = it.id or b.id
+        it.last = math.max(it.last, b.at)
+        it.bought, it.spent, it.left = it.bought + b.qty, it.spent + b.cost, it.left + b.left
+        local stock = math.floor(b.cost / b.qty * b.left + 0.5)
+        it.stock = it.stock + stock
+        t.spent, t.units, t.left, t.stock = t.spent + b.cost, t.units + b.qty, t.left + b.left, t.stock + stock
+        if b.de then
+            it.de = it.de + b.de
+            t.deN, t.deValue = t.deN + b.de, t.deValue + b.deValue
+            t.deCost = t.deCost + math.floor(b.cost / b.qty * b.de + 0.5)
+        end
+    end
+    for _, s in ipairs(l.sales) do
+        local it = item(s.name)
+        it.last = math.max(it.last, s.at)
+        it.sold, it.net = it.sold + s.qty, it.net + s.net
+        t.net, t.sales = t.net + s.net, t.sales + 1
+        local share = 0
+        if s.cost then
+            share = math.floor(s.net * s.matched / s.qty + 0.5)
+            local p = share - s.cost
+            it.profit, it.matched, t.profit = it.profit + p, it.matched + s.matched, t.profit + p
+            if now - s.at <= 7 * 86400 then
+                t.week = t.week + p
+            end
+        end
+        if s.matched < s.qty then
+            t.otherN, t.otherNet = t.otherN + s.qty - s.matched, t.otherNet + s.net - share
+        end
+    end
+    for _, x in ipairs(l.expired) do
+        local it = item(x.name)
+        it.last = math.max(it.last, x.at)
+        it.expired = it.expired + x.qty
+    end
+    for _, it in ipairs(list) do
+        local n = it.sold + it.expired
+        it.rate = n >= G.MIN_OUTCOMES and (it.sold + 1) / (n + 2) or nil
+    end
+    return list, t
 end
 
 -- Drop records older than KEEP_DAYS; check every saved record (Data.load calls this per realm).
