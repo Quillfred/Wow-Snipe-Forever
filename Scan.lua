@@ -396,7 +396,7 @@ local function evalStep()
             local level = math.floor(price * P.CHEAP_LEVEL)
             realm.snap[key] = { at = job.at, level = level, units = P.unitsAtOrBelow(rows, level) }
         end
-        if V.mayPay(id, cheapest, limit, reason, worth, cap) then
+        if V.scanMay(id, rows, limit, reason, worth, cap) then
             job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }
         end
         if price then

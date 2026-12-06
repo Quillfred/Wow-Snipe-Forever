@@ -404,14 +404,36 @@ function V.limit(v)
 end
 
 -- Can a listing at `price` (the cheapest seen) be a deal at all? The most a check could make of
--- it: gear one copy, a commodity up to maxUnits (and what its cap allows) all at that price.
-function V.mayPay(id, price, limit, reason, worth, cap)
-    local s = ns.db.settings
-    if not limit or price > limit or price > s.maxSpend then
+-- it: gear one copy; a commodity as many units as maxUnits, its cap, the spend cap, your gold and
+-- the quantity listed (listed: nil when not known) allow, all at that price. Never stricter than
+-- the check: every bound is one the check applies too.
+-- A full scan's item (rows sorted cheapest first): mayPay for its cheapest listing, and for a
+-- commodity the profit its listings actually give under the limit, as the check counts it.
+function V.scanMay(id, rows, limit, reason, worth, cap)
+    if not rows[1] or not V.mayPay(id, rows[1].u, limit, reason, worth, cap) then
         return false
     end
-    local units = V.isGear(id) and 1 or math.max(1, math.min(s.maxUnits, cap or s.maxUnits))
-    return (worth - price) * units >= P.minProfit(reason, s)
+    if V.isGear(id) then
+        return true
+    end
+    local s = ns.db.settings
+    local money = GetMoney and GetMoney() or math.huge
+    local qty, total = P.pickCommodity(rows, limit, math.min(s.maxUnits, cap or s.maxUnits), s.maxSpend, money)
+    return qty > 0 and P.profit(worth, qty, total) >= P.minProfit(reason, s)
+end
+
+function V.mayPay(id, price, limit, reason, worth, cap, listed)
+    local s = ns.db.settings
+    local money = GetMoney and GetMoney() or math.huge
+    if not limit or price > limit or price > s.maxSpend or price > money then
+        return false
+    end
+    local units = 1
+    if not V.isGear(id) then
+        units = math.min(s.maxUnits, cap or s.maxUnits, math.floor(math.min(s.maxSpend, money) / price),
+            listed or math.huge)
+    end
+    return units >= 1 and (worth - price) * units >= P.minProfit(reason, s)
 end
 
 -- The buy limit for a full scan's cheapest listing (rows sorted cheapest first): a resale is

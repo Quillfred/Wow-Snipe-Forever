@@ -133,6 +133,11 @@ L.priority = priority
 
 local function before(a, b)
     local ma, mb = meta[a], meta[b]
+    -- full-scan candidates wait until no browse candidate is waiting (their listings are older)
+    local sa, sb = (ma and ma.src or ""):sub(1, 4) == "scan", (mb and mb.src or ""):sub(1, 4) == "scan"
+    if sa ~= sb then
+        return sb
+    end
     local pa, pb = priority(ma), priority(mb)
     if pa ~= pb then
         return pa
@@ -143,7 +148,7 @@ end
 local function dropStale()
     for i = #waiting, 1, -1 do
         local m = meta[waiting[i]]
-        if m and m.src == "scan" and gt() - m.at > L.SCAN_MAX_AGE then
+        if m and (m.src or ""):sub(1, 4) == "scan" and gt() - m.at > L.SCAN_MAX_AGE then
             queued[waiting[i]] = nil
             meta[waiting[i]], hints[waiting[i]], hintPrice[waiting[i]] = nil, nil, nil
             table.remove(waiting, i)
@@ -442,6 +447,7 @@ end
 -- checks and deals per source (round kind, scan, re-check).
 L.FAILS_KEEP = 20
 L.fails, L.failWhy, L.bySrc = {}, {}, {}
+L.unitDeals = { deals = 0, several = 0 } -- new commodity deals; those under the minimum per unit
 
 local function priceKeyOf(id, k)
     if type(k) == "table" then
@@ -615,6 +621,14 @@ function L.check(id, front, test, done)
             end
             deal.firstAt, deal.seenAt = old and old.firstAt or time(), time()
             deal.bought = old and old.bought
+            if not old and deal.kind == "commodity" and not deal.test then
+                -- Did it need several units to reach the minimum? (would a per-unit rule lose it)
+                local u = L.unitDeals
+                u.deals = u.deals + 1
+                if deal.worth - deal.unit < P.minProfit(deal.reason, ns.db.settings) then
+                    u.several = u.several + 1
+                end
+            end
             if old then
                 for i, x in ipairs(L.list) do
                     if x == old then

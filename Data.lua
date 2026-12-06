@@ -36,7 +36,7 @@ D.SETTINGS = {
     vendorGreys = { 1, 0, 1 }, -- vendor rounds browse greys too (0: whites only; the full scan still reads greys)
     vendorEvery = { 5, 0, 100 }, -- every Nth goods round browses greys and whites for vendor flips (0: never)
     keyNames = { 1, 0, 1 }, -- 1: ask the AH for unnamed browse suffixes' names (0: only learn them from deal checks)
-    greenLowFrom = { 1, 1, 40 }, -- greenLow rounds start at this required level (lower greens: full scan only)
+    greenLowFrom = { 21, 1, 40 }, -- greenLow rounds start at this required level (lower greens: full scan only)
     lowEvery = { 5, 0, 100 }, -- every Nth big gear round browses greens below the greenHigh level (0: never)
     midEvery = { 3, 0, 100 }, -- every Nth big gear round browses greens from 41 up to the greenHigh level (0: never)
     greenLevel = { 0, 0, 56 }, -- greenHigh rounds start at this required level (0: tuned to ~10 s rounds, never above 41)
@@ -81,6 +81,15 @@ function D.load(raw, day)
             notes[#notes + 1] = "deposit rate updated to the measured 60% of vendor price"
         end
         raw.settingsRev = 2
+    end
+    -- 0.2.38: greenLow rounds start at 21 (greens 1-20 disenchant below deMinProfit; the full scan
+    -- still reads them); move the old default along.
+    if raw.settingsRev < 3 then
+        if s.greenLowFrom == 1 then
+            s.greenLowFrom = 21
+            notes[#notes + 1] = "greenLow rounds now start at level 21 (greens 1-20 are left to the full scan)"
+        end
+        raw.settingsRev = 3
     end
     -- The last full scan's summary, shown in the window after a /reload.
     local l = raw.lastScan

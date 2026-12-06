@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.37.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.38.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -136,6 +136,15 @@ missed ("gone when you pressed") and the next copy shows. A purchase with no ans
 the deal. `/snipe report` shows what the last press got back (bought, an error by name, a game
 message, or no answer) and how fast.
 
+Fewer checks that can't pass (0.2.38): a candidate's best possible profit is bounded by everything
+the check also applies: gear one copy; a commodity as many units as maxUnits, its sale-speed cap,
+the spend cap, your gold and (browse) the quantity listed allow, and in a full scan the units
+actually listed under the limit. A price above the spend cap or your gold is no candidate.
+Commodities are not held to the minimum per unit: a real deal is often many units at a small margin
+each; `/snipe report` counts the commodity deals that reached the minimum only over several units.
+Full-scan candidates are checked only when no browse candidate is waiting. greenLow rounds start at
+level 21 (`greenLowFrom`; a saved 1 moves to 21 once): greens 1-20 are left to the full scan.
+
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
 round time each starting level would give. The results print when done and show in `/snipe report`.
@@ -183,7 +192,7 @@ and how long the last purchase took to be answered.
 | midEvery | 3 | every 3rd big gear round browses greens from 41 up to the greenHigh level, when that is above 41 (0: never) |
 | greenLevel | 0 | greenHigh rounds start at this required level (41, 46, 51 or 56 to fix it higher); 0 tunes it to ~10 s rounds, never above 41 |
 | vendorGreys | 1 | vendor rounds browse greys and whites; 0: whites only (greys left to the full scan) |
-| greenLowFrom | 1 | greenLow rounds start at this required level; 21 leaves greens 1-20 to the full scan |
+| greenLowFrom | 21 | greenLow rounds start at this required level (greens below it are left to the full scan; 1: all) |
 
 ## How it values items
 

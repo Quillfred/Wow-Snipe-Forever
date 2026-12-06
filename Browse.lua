@@ -80,10 +80,11 @@ end
 
 -- A browse row is a candidate when its value (V.limit, as the deal check judges) leaves the
 -- minimum profit at its price; vendor rounds take vendor flips only. Returns true when taken.
-local function judgeRow(id, key, pk, price, kindName, day)
+local function judgeRow(id, key, pk, price, kindName, day, listed)
     local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
     local limit, reason, worth, cap = V.limit(val)
-    if (reason == "vendor" or not B.KINDS[kindName].vendorOnly) and V.mayPay(id, price, limit, reason, worth, cap) then
+    if (reason == "vendor" or not B.KINDS[kindName].vendorOnly)
+        and V.mayPay(id, price, limit, reason, worth, cap, listed) then
         local last = recent[id]
         if not last or last.price ~= price or time() - last.at > B.RECHECK then
             recent[id] = { price = price, at = time() }
@@ -116,7 +117,7 @@ function B.onItemLoaded(id)
         return
     end
     B.holdStats.judged = B.holdStats.judged + 1
-    if judgeRow(id, h.key, h.pk, h.price, h.kind, D.today()) then
+    if judgeRow(id, h.key, h.pk, h.price, h.kind, D.today(), h.listed) then
         B.holdStats.found = B.holdStats.found + 1
     end
 end
@@ -547,14 +548,15 @@ local function onPage(res, why, req)
             else
                 B.suffixUnknown = (B.suffixUnknown or 0) + 1
             end
-            if judgeRow(id, key, pk, price, round.kind, day) then
+            local listed = type(r.totalQuantity) == "number" and r.totalQuantity > 0 and r.totalQuantity or nil
+            if judgeRow(id, key, pk, price, round.kind, day, listed) then
                 round.found = round.found + 1
             elseif B.HOLD_KINDS[round.kind] and ns.db.vendor[id] == nil and B.holdCount < B.HOLD_MAX then
                 -- Not loaded yet, so no vendor price (nor quality): judged again when it loads.
                 if not held[id] then
                     B.holdCount, B.holdStats.held = B.holdCount + 1, B.holdStats.held + 1
                 end
-                held[id] = { key = key, pk = pk, price = price, kind = round.kind, at = gt() }
+                held[id] = { key = key, pk = pk, price = price, kind = round.kind, at = gt(), listed = listed }
                 ns.requestLoad(id)
             end
         end

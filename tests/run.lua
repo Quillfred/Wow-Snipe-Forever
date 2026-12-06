@@ -867,7 +867,7 @@ check(#callsNamed("ReplicateItems") == ours, "no own call during the cooldown")
 do
     local db = ns.Data.load({ version = 1, settings = { depositRate = 0.15 }, lastScan = { at = 5, rows = 1, items = 1,
         candidates = 0, waitS = 3 } }, 100)
-    check(db.settings.depositRate == 0.6 and db.settingsRev == 2, "old deposit default moved to 0.6")
+    check(db.settings.depositRate == 0.6 and db.settingsRev == 3, "old deposit default moved to 0.6")
     check(db.lastScan and db.lastScan.rows == 1, "last scan summary kept")
     local db2 = ns.Data.load({ version = 1, settings = { depositRate = 0.2 }, settingsRev = 2, lastScan = { at = "x" } }, 100)
     check(db2.settings.depositRate == 0.2 and db2.lastScan == nil, "chosen rate kept, bad summary dropped")
@@ -1243,13 +1243,13 @@ do
         if cl == "2,4" and q.filters[1] == F.RareQuality then
             kinds[#kinds + 1] = "rare"
             check(#q.filters == 3 and not q.minLevel and not q.maxLevel, "rare round: Rare and above, every level")
-        elseif cl == "2,4" and q.minLevel then
+        elseif cl == "2,4" and q.minLevel and not q.maxLevel then
             kinds[#kinds + 1] = "greenHigh"
             check(#q.filters == 1 and q.filters[1] == F.UncommonQuality and q.minLevel == 41 and not q.maxLevel,
                 "greenHigh round: Uncommon from level 41")
         elseif cl == "2,4" and q.maxLevel then
             kinds[#kinds + 1] = "greenLow"
-            check(#q.filters == 1 and q.maxLevel == 40 and not q.minLevel, "greenLow round: Uncommon below 41")
+            check(#q.filters == 1 and q.maxLevel == 40 and q.minLevel == 21, "greenLow round: Uncommon 21-40")
         elseif cl == "7,9" then
             kinds[#kinds + 1] = "goods"
             check(#q.filters == 0, "goods round: every quality (trade goods are mostly white)")
@@ -1366,7 +1366,7 @@ do
     local G3, G4, G5 = 11005, 11006, 11007
     items[G3] = { name = "Green Mace", vendor = 100, classID = 2, quality = 2, reqLevel = 48 }
     items[G4] = { name = "Green Bow", vendor = 100, classID = 2, quality = 2, reqLevel = 53 }
-    items[G5] = { name = "Green Boots", vendor = 100, classID = 4, quality = 2, reqLevel = 20 }
+    items[G5] = { name = "Green Boots", vendor = 100, classID = 4, quality = 2, reqLevel = 30 }
     for _, id in ipairs({ G3, G4, G5 }) do
         browseAll[#browseAll + 1] = { itemKey = { itemID = id, itemLevel = 30 }, minPrice = 999999 }
     end
@@ -1383,7 +1383,7 @@ do
         local q = qs[i]
         if classesOf(q) == "2,4" and q.filters[1] == F.UncommonQuality then
             local k = q.minLevel == 51 and not q.maxLevel and "H" or q.minLevel == 41 and q.maxLevel == 50 and "M"
-                or not q.minLevel and q.maxLevel == 40 and "L" or "?"
+                or q.minLevel == 21 and q.maxLevel == 40 and "L" or "?"
             big[#big + 1] = k
         end
     end
@@ -1394,7 +1394,7 @@ do
     check(#big >= 15 and not bigSeq:find("?", 1, true) and math.abs(nM - #big / 3) <= 1.5
         and math.abs(nL - #big / 5) <= 1.5 and nH >= #big * 7 / 15 - 2, "big rounds with greenMid: " .. bigSeq)
     check(B.lastBy.greenMid and B.lastBy.greenMid.items == 2 and B.lastBy.greenHigh.items == 1
-        and B.lastBy.greenLow.items == 1, "greenMid reads 41-50 (45 and 48), greenHigh 51+, greenLow below 41")
+        and B.lastBy.greenLow.items == 1, "greenMid reads 41-50 (45 and 48), greenHigh 51+, greenLow 21-40")
     local st = {}
     ns.status(function(m) st[#st + 1] = m end)
     check(table.concat(st, "\n"):find("41%-50 every 3rd big round, below 41 every 5th big round"),
@@ -1799,6 +1799,22 @@ do
     check(V.mayPay(COMMODITY, 100, 200, "market", 100 + math.ceil(st.minProfit / math.min(st.maxUnits, 3)), 3)
         and not V.mayPay(COMMODITY, 100, 200, "market", 100 + math.floor(st.minProfit / math.min(st.maxUnits, 3)) - 1, 3),
         "commodity candidate: profit over the units its cap allows")
+    -- bounds the check applies too: the spend cap, your gold, the quantity listed
+    local realMoney = GetMoney
+    GetMoney = function() return 150 end
+    check(not V.mayPay(COMMODITY, 200, 300, "market", 300 + st.minProfit, 3), "a price above your gold is no candidate")
+    GetMoney = realMoney
+    check(not V.mayPay(GEAR, st.maxSpend + 1, st.maxSpend + 10, "market", st.maxSpend * 2, 3), "a price above the spend cap is no candidate")
+    local per = math.ceil(st.minProfit / 4) -- 4 units at this margin reach the minimum
+    check(V.mayPay(COMMODITY, 100, 200, "market", 100 + per, 10, 4) and not V.mayPay(COMMODITY, 100, 200, "market", 100 + per, 10, 3),
+        "commodity: no more units than are listed")
+    check(V.mayPay(COMMODITY, 100, 200, "market", 100 + per, 10, nil), "commodity: quantity not known, the caps bound it")
+    -- a full scan's commodity: the units actually listed under the limit
+    local m = st.minProfit
+    local deep = { { u = 100, c = 10 }, { u = 150, c = 10 } } -- 10 units at 100, then 10 over the limit
+    check(V.scanMay(COMMODITY, deep, 120, "market", 100 + math.ceil(m / 10), 20), "scan: enough units under the limit")
+    check(not V.scanMay(COMMODITY, { { u = 100, c = 3 }, { u = 150, c = 30 } }, 120, "market", 100 + math.ceil(m / 10), 20),
+        "scan: too few units under the limit is no candidate")
     -- order: priority (Rare+/greenHigh round, or 2x minProfit expected) first, then by profit
     Dl.clear()
     Dl.candidate(VENDOR, nil, 100, 10, "scan")
@@ -1807,8 +1823,11 @@ do
     Dl.candidate(SFX, nil, 100, 30, "goods")
     local o = Dl.queueOrder()
     check(o[1] == COMMODITY and o[2] == GEAR and o[3] == SFX and o[4] == VENDOR, "priority candidates first, then by profit")
-    Dl.candidate(VENDOR, nil, 100, 5 * st.minProfit, "scan")
-    check(Dl.queueOrder()[1] == VENDOR and #Dl.queueOrder() == 4, "a candidate seen again moves up, once")
+    check(o[4] == VENDOR, "full-scan candidates wait behind browse candidates")
+    Dl.candidate(SFX, nil, 100, 5 * st.minProfit, "goods")
+    check(Dl.queueOrder()[1] == SFX and #Dl.queueOrder() == 4, "a candidate seen again moves up, once")
+    Dl.candidate(VENDOR, nil, 100, 50 * st.minProfit, "scan")
+    check(Dl.queueOrder()[4] == VENDOR, "even a full-scan candidate with a big profit waits behind browse candidates")
     -- a full-scan candidate waiting too long is dropped
     Dl.clear()
     Dl.candidate(VENDOR, VENDOR, 100, 10, "scan")
@@ -1860,6 +1879,11 @@ do
     check(lo == 21 and hi == math.min(ns.Browse.level, ns.Browse.MID) - 1, "greenLowFrom sets greenLow's lowest level")
     st.greenLowFrom = 1
     check(ns.Browse.levelsOf("greenLow") == nil, "greenLowFrom 1: no lowest level")
+    st.greenLowFrom = 21
+    local mdb = ns.Data.load({ version = 1, settingsRev = 2, settings = { greenLowFrom = 1 } }, 100)
+    check(mdb.settings.greenLowFrom == 21 and mdb.settingsRev == 3, "the old greenLowFrom default moves to 21, once")
+    check(ns.Data.load({ version = 1, settingsRev = 3, settings = { greenLowFrom = 1 } }, 100).settings.greenLowFrom == 1,
+        "greenLowFrom set to 1 after that stays")
 end
 
 -- Greys (0.2.34): a vendor flip or nothing, wherever they are judged; a browse row whose item
@@ -2043,6 +2067,41 @@ do
         "another error: named, not counted missed")
     Dl.clear()
     ns.realm.items[MG] = nil
+end
+
+-- A browse row's listed quantity bounds a commodity's profit: too few listed is no candidate.
+do
+    local Dl, st = ns.Deals, ns.db.settings
+    local TQ = 13201
+    items[TQ] = { name = "Bolt of Test Cloth", vendor = 1, classID = 7, quality = 1 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 100000 }, s = { 0.1 }, sold = 200, secs = 7200 } end
+    ns.realm.items[TQ] = h
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    local v = ns.Value.of(TQ, today)
+    local limit, _, worth = ns.Value.limit(v)
+    local price = limit -- the margin per unit: worth - limit; units needed to reach the minimum:
+    local need = math.ceil(st.minProfit / (worth - price))
+    check(need > 1 and need <= st.maxUnits, "test item needs several units (" .. need .. ")")
+    local bf = st.browseFilters
+    st.browseFilters = 0
+    local function round(qty)
+        Dl.clear()
+        browseAll = { { itemKey = { itemID = TQ, itemLevel = 0 }, minPrice = price, totalQuantity = qty } }
+        ns.db.lastReplicate = wall
+        ns.setRunning(true)
+        local f0 = Dl.found.all or 0
+        for _ = 1, 40 do tick(1) end
+        ns.setRunning(false)
+        return (Dl.found.all or 0) - f0
+    end
+    check(round(need - 1) == 0, "too few listed to reach the minimum: no candidate")
+    wall = wall + 4000 -- past the browse re-check memory
+    check(round(need) == 1, "enough listed: a candidate")
+    st.browseFilters = bf
+    browseAll = {}
+    Dl.clear()
+    ns.realm.items[TQ] = nil
 end
 
 -- Per cycle: requests by purpose, time idle and waiting, and how often each kind of round starts.

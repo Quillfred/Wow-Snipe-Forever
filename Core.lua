@@ -547,6 +547,11 @@ local function status(out)
         out(("by source (\"grey\": Poor items): %s; waiting %d; full-scan candidates dropped after %ds waiting: %d")
             :format(table.concat(src, ", "), Dl.waiting(), Dl.SCAN_MAX_AGE, Dl.dropped))
     end
+    local ud = Dl.unitDeals
+    if ud.deals > 0 then
+        out(("commodity deals found: %d, of which %d reached the minimum profit only over several units")
+            :format(ud.deals, ud.several))
+    end
     local why = {}
     for k, n in pairs(Dl.failWhy) do
         why[#why + 1] = { k = k, n = n }
