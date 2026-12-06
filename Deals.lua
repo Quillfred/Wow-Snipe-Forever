@@ -339,6 +339,19 @@ local function sitting(since, s)
     return since and time() - since >= s.sittingHours * 3600
 end
 
+-- What a vendor pays for one listing: its own link's sell price. On Forever a link's bonus IDs
+-- (random suffix, item level) can make it another price than the base item's, so the base
+-- price is used only for a row without a link; a link whose item isn't loaded yet is worth 0
+-- to a vendor until it is (no vendor deal on a guess).
+function L.rowVendor(r, base)
+    if type(r.link) ~= "string" then
+        return base
+    end
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local name, _, _, _, _, _, _, _, _, _, sell = get(r.link)
+    return name and sell or 0
+end
+
 -- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
 -- valOf(row) -> val, price key: a gear row's own valuation (its random suffix), when given.
 function L.evaluate(id, kind, rows, val, s, money, test, valOf)
@@ -419,6 +432,10 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         local v, key = val, id
         if valOf then
             v, key = valOf(r)
+        end
+        local vendor = L.rowVendor(r, v.vendor)
+        if vendor ~= v.vendor then
+            v = setmetatable({ vendor = vendor }, { __index = v })
         end
         valOfRow[r], keyOf[r] = v, key
     end

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.63.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.64.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -568,6 +568,15 @@ To trace one: `/console taintLog 1`, play until it happens again, `/reload`, and
   it's disenchanted the button goes and Post next, now offering the materials, shows again. With
   the ledger closed the button floats where you put it, as before. It can't move during combat;
   it moves when combat ends.
+
+### Vendor price of the exact listing (0.2.64)
+
+On Forever an item's link carries bonus IDs (random suffix, item level), so one base item can
+sell to a vendor for different prices. The addon took the vendor price from the base item, so a
+2g green whose own version sells to a vendor for 55s could look like a vendor flip. A listing's
+vendor value is now its own link's sell price, the same as its tooltip. A listing whose item data
+hasn't loaded yet has no vendor value until it loads, so the addon never guesses. The base price
+is used only for a listing with no link.
 
 ## Not yet
 

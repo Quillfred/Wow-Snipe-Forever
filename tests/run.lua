@@ -326,7 +326,16 @@ _G.hooksecurefunc = function(t, name, fn)
         return r
     end
 end
+local linkVendor = {} -- a link's own sell price, when it differs from its base item's
 _G.GetItemInfo = function(id)
+    if type(id) == "string" then -- a link: its item, with the link's own sell price if set
+        local it = items[tonumber(id:match("item:(%d+)"))]
+        if it and not it.unloaded and not linkVendor[id .. "|unloaded"] then
+            return id:match("|h%[(.-)%]|h") or it.name, id, it.quality or 1, nil, it.reqLevel or 0, nil, nil, it.stack,
+                nil, "icon", linkVendor[id] or it.vendor
+        end
+        return nil
+    end
     local it = items[id]
     if it and not it.unloaded then
         return it.name, nil, it.quality or 1, nil, it.reqLevel or 0, nil, nil, it.stack, nil, "icon", it.vendor
@@ -896,6 +905,9 @@ end
 -- Test by name (an item the game has loaded): finds the id.
 _G.GetItemInfo = (function(orig)
     return function(x)
+        if type(x) == "string" and x:find("|H", 1, true) then
+            return orig(x) -- a link
+        end
         if type(x) == "string" then
             for id, it in pairs(items) do
                 if it.name == x then
@@ -3576,6 +3588,33 @@ do
     check(Dl.get(VB) and Dl.get(VB).name == "Ward Boots of the Owl", "one bought: named for the next copy")
     Dl.clear()
     ns.realm.items[WB .. ":of the Bear"] = nil
+    -- 0.2.64: a vendor pays a listing's own price (its link: on Forever its bonus IDs can set another
+    -- item level, so another price than the base item's 3g)
+    local LA = 13603
+    items[LA] = { name = "Scout Leg Armor", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
+    local laLink = "|cff1eff00|Hitem:13603::::::::22:::1:12736|h[Scout Leg Armor of the Eagle]|h|r"
+    searchResults[LA] = { item = { { 200000, 1, 9711, laLink } } }
+    linkVendor[laLink] = 5500 -- this one sells for 55s
+    Dl.clear()
+    Dl.check(LA, true)
+    tick(10)
+    check(Dl.get(LA) == nil, "base item 3g, this listing 55s to a vendor: 2g is no vendor deal")
+    check(Dl.rowVendor({ link = laLink }, 300000) == 5500 and Dl.rowVendor({}, 300000) == 300000,
+        "a row's vendor price: its link's, the base item's without a link")
+    linkVendor[laLink .. "|unloaded"] = true
+    check(Dl.rowVendor({ link = laLink }, 300000) == 0, "a link not loaded yet: no vendor value")
+    Dl.clear()
+    Dl.check(LA, true)
+    tick(10)
+    check(Dl.get(LA) == nil, "not loaded: no vendor deal on the base price")
+    linkVendor[laLink .. "|unloaded"], linkVendor[laLink] = nil, 400000
+    Dl.clear()
+    Dl.check(LA, true)
+    tick(10)
+    d = Dl.get(LA)
+    check(d and d.reason == "vendor" and d.worth == 400000, "this listing sells for 4g: a vendor deal at its own price")
+    linkVendor[laLink] = nil
+    Dl.clear()
 end
 
 -- 0.2.55: Bindings.xml declares its header once (more is a LUA_WARNING at login); each binding's
