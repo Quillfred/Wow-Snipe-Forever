@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.34.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.35.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -119,6 +119,10 @@ goods and unfiltered rounds, a row whose item isn't loaded yet (no vendor price)
 (at most 500 at a time) and judged again when the game's item data arrives, so a valuable grey isn't
 passed over the first time it is seen; `/snipe report` counts held, judged, made candidates and
 expired.
+
+The round cycle survives a reload (0.2.35): its position is saved as each round ends, so after a
+/reload or relog the cycle goes on where it was (after the two start-up rounds) instead of starting
+again at round 1. A round cut off by the reload runs again.
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh

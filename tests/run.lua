@@ -1921,6 +1921,40 @@ do
     check(table.concat(lines, "\n"):find("browse rows held until their item loaded"), "report: held rows")
 end
 
+-- A reload doesn't restart the cycle: its position is saved as each round ends.
+do
+    local B = ns.Browse
+    local c = ns.db.cycle
+    local pos = B.cycle()
+    check(type(c) == "table" and c.turn and pos and (c.turn - 1) % select(2, B.cycle()) + 1 == pos,
+        "the cycle position is saved as rounds end")
+    check(ns.Data.load({ version = 1, cycle = { turn = 39, goods = 9, big = 10, mid = false } }, 100).cycle.turn == 39,
+        "the saved cycle position survives loading the saved data")
+    -- a reload at round 39 of 60 (a Rare+ round just done)
+    local st = ns.db.settings
+    local ve, me, le = st.vendorEvery, st.midEvery, st.lowEvery
+    st.vendorEvery, st.midEvery, st.lowEvery = 5, 3, 5
+    ns.db.cycle = { turn = 39, goods = 9, big = 10, mid = false }
+    B.load()
+    check(B.cycle() == 39, "after a reload the cycle is where it was")
+    ns.db.lastReplicate = wall
+    ns.setRunning(true)
+    local positions, k = {}, 0
+    repeat
+        tick(1)
+        k = k + 1
+        local p = B.cycle()
+        if p and positions[#positions] ~= p then positions[#positions + 1] = p end
+    until #positions >= 4 or k > 600
+    ns.setRunning(false)
+    check(positions[1] == 38 and positions[2] == 39 and positions[3] == 40,
+        "after the start-up rounds the cycle goes on from the Rare+ round: " .. table.concat(positions, " "))
+    ns.db.cycle = { turn = -3, goods = 1, big = 1, mid = false }
+    B.load()
+    check(ns.db.cycle == nil, "a bad saved cycle position is dropped")
+    st.vendorEvery, st.midEvery, st.lowEvery = ve, me, le
+end
+
 -- Per cycle: requests by purpose, time idle and waiting, and how often each kind of round starts.
 do
     local B = ns.Browse

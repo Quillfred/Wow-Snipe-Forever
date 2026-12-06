@@ -150,7 +150,7 @@ function B.onStart()
     if ns.db.settings.browseFilters == 1 and not B.ignored then
         startupKinds, startupLeft = { "rare", "greenHigh" }, 2
         if turn % 2 == 1 then
-            turn = turn + 1 -- the cycle goes on with a Rare+ round after the start-up greenHigh
+            turn = turn - 1 -- the cycle goes on with a Rare+ round after the start-up greenHigh
         end
     else
         startupKinds, startupLeft = {}, 0
@@ -187,6 +187,17 @@ function B.load()
     local l = ns.db.greenLevel
     if type(l) == "number" and l >= B.LEVELS[1] and l <= B.LEVELS[2] and (l - 1) % 5 == 0 then
         B.level = l
+    end
+    -- The cycle goes on where it was (saved when each round ends): a reload mid-cycle doesn't put
+    -- off the rounds that come once a cycle. A round cut off by the reload runs again.
+    local c = ns.db.cycle
+    local function count(x)
+        return type(x) == "number" and x >= 0 and x < 2 ^ 31 and x == math.floor(x)
+    end
+    if type(c) == "table" and count(c.turn) and count(c.goods) and count(c.big) and type(c.mid) == "boolean" then
+        turn, goodsTurn, bigTurn, midDue = c.turn, c.goods, c.big, c.mid
+    else
+        ns.db.cycle = nil
     end
 end
 
@@ -364,6 +375,9 @@ end
 
 local function stop(why, full)
     if round then
+        if round.cycleAfter then
+            ns.db.cycle = round.cycleAfter -- the cycle position this round leaves (B.load)
+        end
         checkSlot, lastRoundEnd = true, gt()
         if round.startup then
             startupLeft = math.max(0, startupLeft - 1)
@@ -640,6 +654,7 @@ function B.step()
     end
     nextId = nextId + 1
     local kind, startup = nextKind()
+    local after = not startup and { turn = turn, goods = goodsTurn, big = bigTurn, mid = midDue } or nil
     local k = B.KINDS[kind]
     local fixed = ns.db.settings.greenLevel
     if fixed > 0 then
@@ -649,7 +664,8 @@ function B.step()
     round = { id = nextId, kind = kind, seen = 0, started = gt(), items = 0, found = 0, pages = 0, ids = {},
         nIds = 0, queueWait = 0, answerWait = 0, throttleWait = 0, known = 0, outside = 0, census = {},
         keyAt = V.lookups.key, keyMissAt = V.lookups.keyMiss, loadsAt = ns.loads.asked,
-        minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv, startup = startup }
+        minLv = minLv, maxLv = maxLv, lvKnown = 0, lvOutside = 0, level = minLv or maxLv, startup = startup,
+        cycleAfter = after }
     ns.startupMark("round 1 started", kind)
     noteRound(kind, startup)
     local quality = k.quality
