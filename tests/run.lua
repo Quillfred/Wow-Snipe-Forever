@@ -1050,7 +1050,7 @@ do
     local cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000, 280000 }), mv, ns.db.settings, 1e9)
     check(cd and #cd.auctions == 1 and cd.market == 280000, "a real snipe: valued at the next listing (28g)")
     cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000, 120000, 280000 }), mv, ns.db.settings, 1e9)
-    check(cd and #cd.auctions == 2, "two cheap ones bought together: the next after both counts")
+    check(cd == nil, "two cheap ones at the same price: a bulk, no deal (0.2.52: one listing per resale)")
     check(ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000, 120000, 120000, 120000, 280000 }), mv,
         ns.db.settings, 1e9) == nil, "more cheap ones than we'd buy (maxCopies 3): no deal")
     cd = ns.Deals.evaluate(VENDOR, "item", gearRows({ 120000 }), mv, ns.db.settings, 1e9)
@@ -2002,10 +2002,10 @@ end
 do
     local Dl = ns.Deals
     local MG = 13101
-    items[MG] = { name = "Triple Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    items[MG] = { name = "Triple Bracers", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
     local h = {}
     for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
-    ns.realm.items[MG] = h
+    ns.realm.items[MG] = nil -- vendor copies: each a deal on its own (0.2.52)
     ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
     searchResults[MG] = { item = { { 200000, 1, 901 }, { 210000, 1, 902 }, { 220000, 1, 903 } } }
     Dl.check(MG, true)
@@ -2050,10 +2050,10 @@ end
 do
     local Dl = ns.Deals
     local MG = 13102
-    items[MG] = { name = "Magister Belt", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    items[MG] = { name = "Magister Belt", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
     local h = {}
     for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
-    ns.realm.items[MG] = h
+    ns.realm.items[MG] = nil -- vendor copies: each a deal on its own (0.2.52)
     ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
     searchResults[MG] = { item = { { 200000, 1, 911 }, { 210000, 1, 912 } } }
     Dl.check(MG, true)
@@ -2448,10 +2448,10 @@ end
 do
     local Dl, Bu = ns.Deals, ns.Buy
     local MG = 13103
-    items[MG] = { name = "Arcane Tome", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    items[MG] = { name = "Arcane Tome", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
     local h = {}
     for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
-    ns.realm.items[MG] = h
+    ns.realm.items[MG] = nil -- vendor copies: each a deal on its own (0.2.52)
     _G.ERR_AUCTION_WON_S = "You won an auction for %s"
     local function fresh(rows)
         ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
@@ -2505,8 +2505,8 @@ do
     -- (another item: this session's buys of the first are at its cap)
     ns.realm.items[MG] = nil
     MG = 13104
-    items[MG] = { name = "Arcane Codex", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
-    ns.realm.items[MG] = h
+    items[MG] = { name = "Arcane Codex", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
+    ns.realm.items[MG] = nil -- vendor copies: each a deal on its own
     d = fresh({ { 200000, 1, 961 }, { 200000, 1, 962 } })
     press()
     searchResults[MG] = { item = { { 200000, 1, 962 } } }
@@ -2528,8 +2528,8 @@ do
     -- a press answered by its message, then another message: that one is the unanswered press's
     ns.realm.items[MG] = nil
     MG = 13105
-    items[MG] = { name = "Arcane Folio", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
-    ns.realm.items[MG] = h
+    items[MG] = { name = "Arcane Folio", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
+    ns.realm.items[MG] = nil -- vendor copies: each a deal on its own
     d = fresh({ { 200000, 1, 981 }, { 200000, 1, 982 } })
     press()
     searchResults[MG] = { item = { { 200000, 1, 982 } } }
@@ -2725,7 +2725,7 @@ do
     end
     clock = clock + 30 -- any earlier press is long over
     ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
-    searchResults[HI] = { item = { { 100000, 1, 5201 }, { 110000, 1, 5202 } } }
+    searchResults[HI] = { item = { { 100000, 1, 5201 }, { 900000, 1, 5202 } } }
     searchResults[LO] = { item = { { 600000, 1, 5301 } } }
     Dl.check(HI, true); Dl.check(LO, true)
     tick(10)
@@ -2734,8 +2734,10 @@ do
     -- the row shows the item as a chat link, its copies, type and profit
     hi.auctions[1].link = "|cff0070dd|Hitem:13301::::::::30|h[Gilded Cuirass]|h|r"
     local c = U.cells(hi)
-    check(c.name:find("|Hitem:13301", 1, true) and c.name:find("\195\1512") and c.type:find("Resale")
-        and c.profit:find("^|cff40ff40%+"), "row cells: link, x2 copies, type, profit")
+    check(c.name:find("|Hitem:13301", 1, true) and not c.name:find("\195\151") and c.type:find("Resale")
+        and c.profit:find("^|cff40ff40%+"), "row cells: link, type, profit")
+    check(U.cells({ id = HI, kind = "item", name = "x", unit = 1, profit = 1, reason = "vendor", checkedAt = clock,
+        auctions = { { u = 1 }, { u = 1 } } }).name:find("\195\1512"), "vendor copies: x2")
     check(U.linkOf(lo):find("[Plain Gloves]", 1, true), "no link yet: the name in brackets")
     -- Buy on the lower row buys that deal, not the top one
     local n0 = #callsNamed("PlaceBid")
@@ -2897,7 +2899,7 @@ do
     G.rebuild()
 end
 
--- 0.2.51: several gear copies at the deal price are one deal: buy all of them.
+-- 0.2.52: a resale is one listing, the cheapest copy, against the next listing: a bulk is no deal.
 do
     local Dl, U = ns.Deals, ns.UI
     local st = ns.db.settings
@@ -2916,33 +2918,40 @@ do
         return Dl.get(ID)
     end
     local three = { { 200000, 1, 6001 }, { 200000, 1, 6002 }, { 200000, 1, 6003 }, { 900000, 1, 6004 } }
-    local d = look(three)
-    check(d and #d.auctions == 3 and d.cost == 600000, "3 copies at 20g, the next at 90g: one deal of all 3")
-    local each = d.auctions[1].worth - 200000
-    check(d.profit == 3 * each and d.each == each and d.unit == 200000, "its profit is all 3 copies'")
-    check(U.setText(d):find("buy all 3 (60g 00s in all)", 1, true) and U.cells(d).profit:find(ns.money(d.profit), 1, true),
-        "the row shows the set's profit; hover says buy all 3")
-    check(not look(three, 500000), "gold for only 2 of the 3: the third undercuts the relist, no deal")
-    st.maxCopies = 2
-    check(not look(three), "more copies than the copy limit: no deal")
-    st.maxCopies = c0
-    check(not look({ { 200000, 3, 6005 }, { 900000, 1, 6006 } }), "3 copies in one bucket: no deal for one copy")
-    -- a raised minimum over one copy's profit: the set is checked again (not left half a deal)
-    d = look({ { 200000, 1, 6007 }, { 600000, 1, 6008 }, { 900000, 1, 6009 } })
-    check(d and #d.auctions == 2, "two copies at different prices: one deal")
-    local small = d.auctions[2].worth - 600000
+    check(not look(three), "3 copies at 20g, the next at 90g: a bulk, no deal")
+    -- your example: 4g98, 4g99, 5g, then 8g98, 8g99, 9g
+    check(not look({ { 49800, 1, 6101 }, { 49900, 1, 6102 }, { 50000, 1, 6103 }, { 89800, 1, 6104 },
+        { 89900, 1, 6105 }, { 90000, 1, 6106 } }), "4g98 4g99 5g under 8g98: no deal")
+    local d = look({ { 200000, 1, 6201 }, { 500000, 1, 6202 }, { 900000, 1, 6203 } })
+    check(d and #d.auctions == 1 and d.auctions[1].auctionID == 6201 and d.market == 500000,
+        "2g... 20g, 50g, 90g: the 20g copy alone, resold under 50g")
+    check(U.setText(d) == nil, "one copy: no copies note")
+    check(not look({ { 200000, 3, 6005 }, { 900000, 1, 6006 } }), "3 copies in one bucket: no deal")
+    check(not look({ { 200000, 1, 6301 }, { 500000, 1, 6302 } }, 100000), "the copy over your gold: no deal")
+    -- after buying the 20g copy, the 50g one is judged against 90g on its own
+    d = look({ { 500000, 1, 6202 }, { 900000, 1, 6203 } })
+    check(d and #d.auctions == 1 and d.market == 900000, "next: 50g alone against 90g")
+    -- a raised minimum over its profit: the deal leaves and the item is checked again
     local old = st.minProfit
-    st.minProfit = small + 100
+    st.minProfit = d.profit + 100
     Dl.minChanged(false)
-    check(not Dl.get(ID), "a copy under the raised minimum: the deal leaves")
+    check(not Dl.get(ID), "the minimum raised over its profit: the deal leaves")
     local queued = false
     for _, q in ipairs(Dl.queueOrder()) do queued = queued or q == ID end
     check(queued, "and is queued to be checked again")
-    Dl.check(ID, true)
-    tick(10)
-    d = Dl.get(ID)
-    check(d and #d.auctions == 1 and d.market == 600000, "checked again: one copy, resold under the 60g copy left")
-    check(d and U.setText(d) == nil, "one copy: no buy-all note")
+    -- disenchant/vendor copies don't relist: several can be bought, each a deal on its own
+    items[ID].vendor = 600000
+    ns.realm.items[ID] = nil
+    d = look({ { 200000, 1, 6401 }, { 200000, 1, 6402 }, { 210000, 1, 6403 } })
+    check(d and #d.auctions == 3 and d.reason == "vendor" and U.setText(d):find("each a deal on its own"),
+        "vendor copies: all 3, each on its own")
+    local vm = st.vendorMinProfit
+    st.vendorMinProfit = 390000 + 100 -- over the 21g copy's 39g, under the three's 119g
+    Dl.minChanged(false)
+    check(not Dl.get(ID), "a minimum over one copy's profit: the deal leaves (each copy must clear it)")
+    st.vendorMinProfit = vm
+    d = look({ { 200000, 1, 6401 }, { 200000, 1, 6402 }, { 210000, 1, 6403 } }, 450000)
+    check(d and #d.auctions == 2, "gold for 2 of the 3 vendor copies: 2")
     st.minProfit, money = old, m0
     Dl.clear()
     ns.realm.items[ID] = nil

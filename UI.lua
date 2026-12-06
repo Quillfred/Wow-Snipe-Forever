@@ -191,7 +191,7 @@ function U.syncSettings()
     minSlider:SetValue(v)
     syncing = false
     minLabel:SetText("min profit " .. ns.money(v))
-    minSlider.tooltip = "Minimum resale profit, for every item. Gear: per copy, and when several copies sit at the deal price, the deal is buying all of them"
+    minSlider.tooltip = "Minimum resale profit, for every item. Gear and other one-per-press items: the cheapest copy alone, against the next listing"
 end
 
 function U.show(on)
@@ -299,15 +299,15 @@ function U.searchAH(d)
     return ok
 end
 
--- A gear deal of several copies: buying all of them is the deal (the resale price is the listing
--- above them; a copy left at the deal price is what a relist must undercut).
+-- A gear deal of several copies (to disenchant or sell to a vendor, or different versions): each
+-- is a deal on its own; one press buys one, cheapest first.
 function U.setText(d)
     local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 0
     if n < 2 then
         return nil
     end
-    return ("%d copies at or under the deal price: buy all %d (%s in all) for +%s. Buying fewer, the copies left undercut your relist.")
-        :format(n, n, ns.money(d.cost or 0), ns.money(d.profit))
+    return ("%d copies, each a deal on its own (%s in all, +%s); a press buys one, cheapest first.")
+        :format(n, ns.money(d.cost or 0), ns.money(d.profit))
 end
 
 -- Hovering a deal: its tooltip, and a re-check if it is getting old, so a click on Buy finds it fresh.
@@ -598,7 +598,7 @@ function U.alert(d)
         PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
     end
     local n = d.kind ~= "commodity" and d.auctions and #d.auctions or 1
-    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (buy all %d copies)"):format(n) or "")
+    local text = "Deal: " .. (d.name or d.id) .. " +" .. ns.money(d.profit) .. (n > 1 and (" (%d copies)"):format(n) or "")
     if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
         RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo["RAID_WARNING"])
     end
