@@ -3181,5 +3181,52 @@ do
     ns.realm.items[PG], ns.realm.items[PB] = nil, nil
 end
 
+-- 0.2.54: a gear deal is named with its suffix ("Ward Bracers of the Bear") everywhere, so its
+-- "You won" message and mail match the purchase.
+do
+    local Dl, Bu = ns.Deals, ns.Buy
+    local WB = 13601
+    items[WB] = { name = "Ward Bracers", vendor = 100, gearLevel = 30, classID = 4, quality = 2 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[WB .. ":of the Bear"] = h
+    local bear = "|cff1eff00|Hitem:13601::::::::30|h[Ward Bracers of the Bear]|h|r"
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    searchResults[WB] = { item = { { 200000, 1, 9601, bear } } }
+    clock = clock + 30
+    Dl.check(WB, true)
+    tick(10)
+    local d = Dl.get(WB)
+    check(d and d.name == "Ward Bracers of the Bear" and d.baseName == "Ward Bracers", "a gear deal is named with its suffix")
+    local said
+    local realPrint = ns.print
+    ns.print = function(t) said = t end
+    ns.UI.alert(d)
+    ns.print = realPrint
+    check(said and said:find("Deal: Ward Bracers of the Bear", 1, true), "the alert names the suffix")
+    _G.ERR_AUCTION_WON_S = "You won an auction for %s"
+    local b0 = Bu.stats.bought
+    press()
+    check(ns.UI.statusText():find("buying Ward Bracers of the Bear", 1, true), "the purchase names the suffix")
+    fire("CHAT_MSG_SYSTEM", "You won an auction for Ward Bracers of the Bear")
+    check(Bu.stats.bought == b0 + 1, "its \"You won\" message counts as the purchase")
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 9601)
+    check(Bu.stats.bought == b0 + 1, "counted once")
+    -- two vendor copies of different versions: after the first is bought, the deal is named for the next
+    local VB = 13602
+    items[VB] = { name = "Ward Boots", vendor = 300000, gearLevel = 30, classID = 4, quality = 2 }
+    searchResults[VB] = { item = { { 200000, 1, 9701, "|cff1eff00|Hitem:13602::::::::30|h[Ward Boots of the Bear]|h|r" },
+        { 210000, 1, 9702, "|cff1eff00|Hitem:13602::::::::30|h[Ward Boots of the Owl]|h|r" } } }
+    Dl.clear()
+    Dl.check(VB, true)
+    tick(10)
+    d = Dl.get(VB)
+    check(d and #d.auctions == 2 and d.name == "Ward Boots of the Bear", "vendor copies: named for the first")
+    Dl.boughtAuction(VB, 9701)
+    check(Dl.get(VB) and Dl.get(VB).name == "Ward Boots of the Owl", "one bought: named for the next copy")
+    Dl.clear()
+    ns.realm.items[WB .. ":of the Bear"] = nil
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

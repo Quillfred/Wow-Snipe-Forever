@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.53.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.54.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -424,6 +424,11 @@ SkillRoute's disenchant values.
 - An item whose disenchant failed twice (skill too low, for instance) is skipped.
 - The window shows "disenchant next: item (value vs resale)".
 - Finding the next item takes about 0.02 ms over 80 bag slots; it runs when your bags change.
+
+Gear deals are named with their random suffix (0.2.54): "Ward Bracers of the Bear" in the window,
+the alert, chat, the status line and missed deals, as the game's "You won" message and the mail
+name it, so those confirm a purchase whose press got no answer (before, only the base name was
+used and they never matched suffixed gear).
 
 ### Post next and Cancel next (0.2.53)
 

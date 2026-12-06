@@ -403,12 +403,21 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     return d
 end
 
+-- A deal's name as the game names its next copy: gear with its random suffix ("Bracers of the
+-- Bear", from the auction's link), as the window, chat, the "You won" message and the mail name it.
+function L.nameOf(d)
+    local a = d.auctions and d.auctions[1]
+    d.name = (a and P.linkName(a.link)) or d.baseName or d.name
+    return d.name
+end
+
 -- A gear deal's shown values: the next copy's price and resale, and all its copies' profit and
 -- cost (each = the least profit of one copy, for a minimum raised later).
 function L.setTotals(d)
     local a = d.auctions[1]
     d.unit, d.worth, d.reason = a.u, a.worth, a.reason
     d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
+    L.nameOf(d)
     local profit, cost, each = 0, 0, nil
     for _, x in ipairs(d.auctions) do
         profit, cost = profit + x.worth - x.u, cost + x.u
@@ -641,7 +650,9 @@ function L.check(id, front, test, done)
             end
         end
         if deal then
-            deal.name, deal.icon, deal.checkedAt = info.name, info.icon, gt()
+            deal.icon, deal.checkedAt = info.icon, gt()
+            deal.baseName = info.name
+            L.nameOf(deal)
             deal.src = (old and old.src) or src
             if deal.auctions then
                 -- the keys its auctions are under: a re-check searches only these
