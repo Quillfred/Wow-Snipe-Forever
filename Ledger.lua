@@ -1,0 +1,384 @@
+-- The ledger: what the sniper bought, and what came back in the mailbox (sales and expiries).
+-- Profit is real: each sale's net (bid less the AH cut, from the mail's invoice) against what the
+-- same item cost when the sniper bought it, oldest purchase first. Sold and expired units per
+-- item version give a sell-through rate, which scales that version's sale speed (Value.of).
+local _, ns = ...
+local P = ns.Pricing
+local G = {}
+ns.Ledger = G
+
+G.KEEP_DAYS = 60 -- records older than this are dropped
+G.MAIL_DAYS = 30 -- an auction mail's lifetime: a mail's send time is its expiry less this
+G.SAME_MAIL = 120 -- seconds: the same mail read again gives (nearly) the same send time
+G.MIN_OUTCOMES = 3 -- sold plus expired units before a sell-through rate is used
+
+local outcome = {} -- price key -> { sold, expired } units, rebuilt from the saved records
+
+local function book()
+    return ns.realm and ns.realm.ledger
+end
+
+-- The name inside a link's brackets ("Bracers of the Bear"), as the invoice names the item.
+local function linkName(link)
+    return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
+end
+G.linkName = linkName
+
+local function rebuild()
+    outcome = {}
+    local l = book()
+    if not l then
+        return
+    end
+    local function add(key, field, n)
+        if key ~= nil then
+            local o = outcome[key]
+            if not o then
+                o = { sold = 0, expired = 0 }
+                outcome[key] = o
+            end
+            o[field] = o[field] + n
+        end
+    end
+    for _, s in ipairs(l.sales) do
+        add(s.key, "sold", s.qty)
+    end
+    for _, x in ipairs(l.expired) do
+        add(x.key, "expired", x.qty)
+    end
+end
+G.rebuild = rebuild
+
+-- Sold / expired units of this version, smoothed ((sold + 1) / (all + 2)), once there are
+-- MIN_OUTCOMES; nil before that.
+function G.sellThrough(key)
+    local o = outcome[key]
+    if not o or o.sold + o.expired < G.MIN_OUTCOMES then
+        return nil
+    end
+    return (o.sold + 1) / (o.sold + o.expired + 2), o.sold, o.expired
+end
+
+function G.outcomes(key)
+    return outcome[key]
+end
+
+-- The version a mailed item name belongs to: the newest purchase under that name.
+local function keyOf(l, name)
+    for i = #l.buys, 1, -1 do
+        if l.buys[i].name == name then
+            return l.buys[i].key
+        end
+    end
+    return nil
+end
+
+-- A purchase (Buy.lua): qty units of one version for `cost` copper in all.
+function G.bought(id, key, name, qty, cost, reason, at)
+    local l = book()
+    if not (l and type(name) == "string" and P.finite(qty) and qty > 0 and P.finite(cost)) then
+        return
+    end
+    l.buys[#l.buys + 1] = { at = at or time(), id = id, key = key or id, name = name, qty = qty, cost = cost,
+        reason = reason or "?", left = qty }
+end
+
+-- A sale from an invoice: its net against the oldest unsold purchases of that name.
+local function sold(l, name, qty, net, at)
+    local need, cost, matched = qty, 0, 0
+    for _, b in ipairs(l.buys) do
+        if need == 0 then
+            break
+        end
+        if b.name == name and b.left > 0 then
+            local n = math.min(need, b.left)
+            b.left, need = b.left - n, need - n
+            cost, matched = cost + b.cost / b.qty * n, matched + n
+        end
+    end
+    l.sales[#l.sales + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty, net = net,
+        matched = matched, cost = matched > 0 and math.floor(cost + 0.5) or nil }
+end
+
+local function expired(l, name, qty, at)
+    l.expired[#l.expired + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty }
+end
+
+-- "Auction expired: %s" as a pattern capturing the item name.
+local function subjectPattern(fmt)
+    if type(fmt) ~= "string" or not fmt:find("%%s") then
+        return nil
+    end
+    local p = fmt:gsub("[%%%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%%%s", "(.+)")
+    return "^" .. p .. "$"
+end
+G.subjectPattern = subjectPattern
+
+-- This mail was counted before: one record per mail, matched by what it says and its send time
+-- (each saved mail matches at most one mail per reading, so two equal sales are both counted).
+local function seenBefore(l, sig, sent, used)
+    local list = l.seen[sig]
+    if list then
+        for i, t in ipairs(list) do
+            if not used[list] or not used[list][i] then
+                if math.abs(t - sent) <= G.SAME_MAIL then
+                    used[list] = used[list] or {}
+                    used[list][i] = true
+                    return true
+                end
+            end
+        end
+    else
+        list = {}
+        l.seen[sig] = list
+    end
+    list[#list + 1] = sent
+    used[list] = used[list] or {}
+    used[list][#list] = true
+    return false
+end
+
+G.stats = { reads = 0, mails = 0, sales = 0, expiries = 0, noInvoice = 0, ms = 0 }
+
+-- MAIL_INBOX_UPDATE: count the sales and expiries not counted yet.
+function G.readInbox()
+    local l = book()
+    if not (l and GetInboxNumItems and GetInboxHeaderInfo) then
+        return
+    end
+    local t0 = debugprofilestop and debugprofilestop() or 0
+    local n = GetInboxNumItems()
+    local now = time()
+    local used, changed, noInvoice = {}, false, 0
+    local expiredPat = subjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT)
+    local soldPat = subjectPattern(AUCTION_SOLD_MAIL_SUBJECT)
+    G.stats.reads, G.stats.mails = G.stats.reads + 1, n
+    for i = 1, n do
+        local _, _, _, subject, _, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
+        if P.finite(daysLeft) then
+            local sent = math.floor(now + (daysLeft - G.MAIL_DAYS) * 86400)
+            local kind, name, _, bid, _, _, consignment, _, _, _, count
+            if GetInboxInvoiceInfo then
+                kind, name, _, bid, _, _, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
+            end
+            if kind == "seller" and type(name) == "string" and P.finite(bid) then
+                count = P.finite(count) and count > 0 and count or 1
+                local net = bid - (P.finite(consignment) and consignment or 0)
+                if not seenBefore(l, "s|" .. name .. "|" .. bid .. "|" .. count, sent, used) then
+                    sold(l, name, count, net, sent)
+                    G.stats.sales, changed = G.stats.sales + 1, true
+                end
+            elseif kind == nil and type(subject) == "string" and soldPat and subject:match(soldPat) then
+                noInvoice = noInvoice + 1 -- its invoice is not loaded yet: counted on a later reading
+            elseif type(subject) == "string" and expiredPat and subject:match(expiredPat) then
+                local subjName = subject:match(expiredPat)
+                -- the item's own name (with its suffix) from the attachment, when it is still there
+                local qty, iname = 0, nil
+                for j = 1, (P.finite(itemCount) and itemCount > 0) and (ATTACHMENTS_MAX_RECEIVE or 16) or 0 do
+                    local nm, _, _, c = GetInboxItem(i, j)
+                    if nm then
+                        qty = qty + (P.finite(c) and c or 1)
+                        iname = iname or linkName(GetInboxItemLink and GetInboxItemLink(i, j)) or nm
+                    end
+                end
+                local name = iname or subjName:gsub(" %(%d+%)$", "")
+                if not seenBefore(l, "x|" .. subjName, sent, used) then
+                    expired(l, name, qty > 0 and qty or tonumber(subjName:match("%((%d+)%)$")) or 1, sent)
+                    G.stats.expiries, changed = G.stats.expiries + 1, true
+                end
+            end
+        end
+    end
+    G.stats.noInvoice = noInvoice
+    if changed then
+        rebuild()
+    end
+    G.stats.ms = (debugprofilestop and debugprofilestop() or 0) - t0
+end
+
+-- Drop records older than KEEP_DAYS; check every saved record (Data.load calls this per realm).
+function G.clean(l, now)
+    if type(l) ~= "table" then
+        l = {}
+    end
+    local cut = now - G.KEEP_DAYS * 86400
+    local function list(t, ok)
+        local out = {}
+        if type(t) == "table" then
+            for _, e in ipairs(t) do
+                if type(e) == "table" and P.finite(e.at) and e.at >= cut and type(e.name) == "string"
+                    and P.finite(e.qty) and e.qty > 0 and ok(e) then
+                    out[#out + 1] = e
+                end
+            end
+        end
+        return out
+    end
+    l.buys = list(l.buys, function(e)
+        return P.finite(e.cost) and P.finite(e.left) and e.left >= 0 and e.left <= e.qty
+    end)
+    l.sales = list(l.sales, function(e)
+        return P.finite(e.net) and P.finite(e.matched) and (e.cost == nil or P.finite(e.cost))
+    end)
+    l.expired = list(l.expired, function()
+        return true
+    end)
+    local seen = {}
+    if type(l.seen) == "table" then
+        for sig, times in pairs(l.seen) do
+            if type(sig) == "string" and type(times) == "table" then
+                local keep = {}
+                for _, t in ipairs(times) do
+                    if P.finite(t) and t >= now - (G.MAIL_DAYS + 1) * 86400 then
+                        keep[#keep + 1] = t
+                    end
+                end
+                if #keep > 0 then
+                    seen[sig] = keep
+                end
+            end
+        end
+    end
+    l.seen = seen
+    return l
+end
+
+-- /snipe ledger and the report: totals, the last 7 days, items, unsold stock, sell-through.
+function G.report(out)
+    local l = book()
+    if not l then
+        return out("ledger: no realm loaded")
+    end
+    local money = ns.money
+    local spent, units = 0, 0
+    for _, b in ipairs(l.buys) do
+        spent, units = spent + b.cost, units + b.qty
+    end
+    local net, profit, matchedNet, otherNet, otherN = 0, 0, 0, 0, 0
+    local byItem, byDay = {}, {}
+    local today = math.floor(time() / 86400)
+    local function day(at)
+        local d = byDay[math.floor(at / 86400)]
+        if not d then
+            d = { spent = 0, net = 0, profit = 0, bought = 0, sold = 0 }
+            byDay[math.floor(at / 86400)] = d
+        end
+        return d
+    end
+    for _, b in ipairs(l.buys) do
+        local d = day(b.at)
+        d.spent, d.bought = d.spent + b.cost, d.bought + b.qty
+    end
+    for _, s in ipairs(l.sales) do
+        net = net + s.net
+        local d = day(s.at)
+        d.net, d.sold = d.net + s.net, d.sold + s.qty
+        if s.cost then
+            -- the matched share of the sale's net, against those units' cost
+            local share = math.floor(s.net * s.matched / s.qty + 0.5)
+            local p = share - s.cost
+            profit, matchedNet = profit + p, matchedNet + share
+            d.profit = d.profit + p
+            local it = byItem[s.name]
+            if not it then
+                it = { profit = 0, n = 0 }
+                byItem[s.name] = it
+            end
+            it.profit, it.n = it.profit + p, it.n + s.matched
+        end
+        if s.matched < s.qty then
+            otherNet = otherNet + s.net - (s.cost and math.floor(s.net * s.matched / s.qty + 0.5) or 0)
+            otherN = otherN + s.qty - s.matched
+        end
+    end
+    out(("ledger (last %d days, from mailbox invoices; open the mailbox to update):"):format(G.KEEP_DAYS))
+    out(("  bought %d units for %s; sold %d sales for %s net (after the AH cut)"):format(units, money(spent),
+        #l.sales, money(net)))
+    out(("  profit on sold sniper buys: %s (%s net against their cost)"):format(
+        (profit < 0 and "-" or "") .. money(math.abs(profit)), money(matchedNet)))
+    if otherN > 0 then
+        out(("  sales not bought by the sniper: %d units, %s net"):format(otherN, money(otherNet)))
+    end
+    out("  last 7 days (UTC): bought / spent, sold / net, profit")
+    for d = today, today - 6, -1 do
+        local e = byDay[d]
+        if e then
+            out(("    %s: %d / %s, %d / %s, %s%s"):format(date("!%m-%d", d * 86400), e.bought, money(e.spent), e.sold,
+                money(e.net), e.profit < 0 and "-" or "", money(math.abs(e.profit))))
+        end
+    end
+    local items = {}
+    for name, it in pairs(byItem) do
+        items[#items + 1] = { name = name, profit = it.profit, n = it.n }
+    end
+    table.sort(items, function(a, b)
+        return a.profit > b.profit
+    end)
+    if #items > 0 then
+        local list = {}
+        for i = 1, math.min(5, #items) do
+            if items[i].profit >= 0 then
+                list[#list + 1] = ("%s x%d %s"):format(items[i].name, items[i].n, money(items[i].profit))
+            end
+        end
+        if #list > 0 then
+            out("  best items: " .. table.concat(list, ", "))
+        end
+        list = {}
+        for i = #items, math.max(1, #items - 2), -1 do
+            if items[i].profit < 0 then
+                list[#list + 1] = ("%s x%d -%s"):format(items[i].name, items[i].n, money(-items[i].profit))
+            end
+        end
+        if #list > 0 then
+            out("  losses: " .. table.concat(list, ", "))
+        end
+    end
+    -- unsold stock by deal type (vendor and disenchant buys do not come back by mail)
+    local stock, oldest = {}, nil
+    for _, b in ipairs(l.buys) do
+        if b.left > 0 then
+            local s = stock[b.reason] or { units = 0, cost = 0 }
+            stock[b.reason] = s
+            s.units, s.cost = s.units + b.left, s.cost + math.floor(b.cost / b.qty * b.left + 0.5)
+            if b.reason == "market" and (not oldest or b.at < oldest) then
+                oldest = b.at
+            end
+        end
+    end
+    local parts = {}
+    for _, r in ipairs({ "market", "disenchant", "vendor" }) do
+        if stock[r] then
+            parts[#parts + 1] = ("%s %d units, %s"):format(r == "market" and "resale" or r, stock[r].units,
+                money(stock[r].cost))
+        end
+    end
+    if #parts > 0 then
+        out("  not sold by mail yet (at cost): " .. table.concat(parts, "; ")
+            .. (oldest and (", oldest resale buy %.1f days ago"):format((time() - oldest) / 86400) or ""))
+        out("    (disenchant and vendor buys stay here: their outcome is not in the mail)")
+    end
+    -- sell-through, the versions with the most outcomes
+    local st = {}
+    for key, o in pairs(outcome) do
+        st[#st + 1] = { key = key, o = o }
+    end
+    table.sort(st, function(a, b)
+        return a.o.sold + a.o.expired > b.o.sold + b.o.expired
+    end)
+    if #st > 0 then
+        local list = {}
+        for i = 1, math.min(5, #st) do
+            local r = G.sellThrough(st[i].key)
+            list[#list + 1] = ("%s %d sold / %d expired%s"):format(tostring(st[i].key), st[i].o.sold,
+                st[i].o.expired, r and (" (%.0f%%)"):format(r * 100) or "")
+        end
+        out("  sell-through (scales sale speed from " .. G.MIN_OUTCOMES .. " units): " .. table.concat(list, ", "))
+    end
+    local s = G.stats
+    out(("  mail reads this session: %d (last %.1f ms, %d mails), new sales %d, new expiries %d%s"):format(s.reads,
+        s.ms, s.mails, s.sales, s.expiries,
+        s.noInvoice > 0 and (", sold mails without an invoice yet " .. s.noInvoice) or ""))
+end
+
+return G

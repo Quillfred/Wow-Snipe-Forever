@@ -24,6 +24,7 @@ ns.Browse = B
 
 B.GAP = 0.25 -- seconds between rounds (the game's throttle paces every page anyway)
 B.RECHECK = 3600 -- an item checked at the same lowest price is not checked again for an hour
+B.MONEY_RECHECK = 300 -- ...unless it failed only on gold or the spend cap: then after 5 min, or once gold rises
 -- (a cheap browse row that isn't a deal is usually a bid: it stays one until its price changes)
 B.IGNORED_SHARE = 0.05 -- more rows than this outside a round's categories: the server ignores the filter
 B.IGNORED_MIN = 20 -- rows with a known category needed before judging that
@@ -78,6 +79,17 @@ local function gt()
     return GetTime()
 end
 
+-- Not taken from a round at this price within B.RECHECK (or B.MONEY_RECHECK, B.forget).
+function B.fresh(id, price)
+    local last = recent[id]
+    return not last or last.price ~= price or time() - last.at > B.RECHECK
+        or (last.money ~= nil and (time() - last.at > B.MONEY_RECHECK or GetMoney() > last.money))
+end
+
+function B.remember(id, price)
+    recent[id] = { price = price, at = time() }
+end
+
 -- A browse row is a candidate when its value (V.limit, as the deal check judges) leaves the
 -- minimum profit at its price; vendor rounds take vendor flips only. Returns true when taken.
 local function judgeRow(id, key, pk, price, kindName, day, listed)
@@ -86,14 +98,22 @@ local function judgeRow(id, key, pk, price, kindName, day, listed)
     if (reason == "vendor" or not B.KINDS[kindName].vendorOnly)
         and V.mayPay(id, price, limit, reason, worth, cap, listed)
         and (V.isGear(id) or not V.depthTooThin(id, price, listed, limit, reason, worth, cap)) then
-        local last = recent[id]
-        if not last or last.price ~= price or time() - last.at > B.RECHECK then
-            recent[id] = { price = price, at = time() }
+        if B.fresh(id, price) then
+            B.remember(id, price)
             ns.Deals.candidate(id, key, price, worth - price, kindName) -- just this row's key
             return true
         end
     end
     return false
+end
+
+-- A check of this item failed only on gold or the spend cap (Deals): the item may be taken again
+-- after B.MONEY_RECHECK, or as soon as the player's gold rises above `money`.
+function B.forget(id, money)
+    local last = recent[id]
+    if last then
+        last.money = money
+    end
 end
 
 -- Rows whose item was not loaded (no vendor price yet): held for HOLD_SECS and judged again when

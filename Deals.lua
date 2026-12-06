@@ -351,7 +351,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                 perKey[key] = (perKey[key] or 0) + 1
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
                     market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
-                    dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r }
+                    dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
+                    link = r.link }
             end
         end
         local picked, tightened = {}, false
@@ -545,7 +546,7 @@ function L.check(id, front, test, done)
             L.slowCheck = L.lastCheck
         end
         local old = byId[id]
-        local deal
+        local deal, moneyOnly
         if res and #res.rows == 0 then
             why = "not listed" -- answered: nothing of it is on the AH now
         elseif res then
@@ -578,6 +579,11 @@ function L.check(id, front, test, done)
                 table.insert(L.fails, 1, d)
                 L.fails[L.FAILS_KEEP + 1] = nil
                 L.failWhy[cls] = (L.failWhy[cls] or 0) + 1
+                -- Gold changes: a check that failed only on money or the spend cap is not remembered.
+                if cls == "spend cap or money" then
+                    moneyOnly = true
+                    ns.Browse.forget(id, GetMoney())
+                end
             end
         end
         if purpose == "deal check" and res and #res.rows == 0 then
@@ -601,7 +607,7 @@ function L.check(id, front, test, done)
         if hp and not test and type(hint) ~= "table" then
             if deal then
                 nothing[id .. "|" .. hint] = nil
-            elseif res then -- answered, and nothing worth buying at that price
+            elseif res and not moneyOnly then -- answered, and nothing worth buying at that price
                 nothing[id .. "|" .. hint] = { price = hp, at = gt() }
             end
         end

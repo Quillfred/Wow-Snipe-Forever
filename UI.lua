@@ -169,8 +169,14 @@ function U.scanLine()
     if ns.db.settings.disenchant == 1 and not ns.Value.api() then
         parts[#parts + 1] = "|cffff8040disenchant deals need SkillRoute|r"
     end
+    local need = ns.Pricing.SALES_MIN_SECS
+    local watched = ns.Data.watched(ns.realm, ns.Data.today())
     if not ns.marketReady() then
         parts[#parts + 1] = "|cffffcc00building market data (vendor and disenchant deals only)|r"
+    elseif watched < need then
+        -- Resale deals need a sale speed, which needs this much time between close full scans.
+        parts[#parts + 1] = ("|cffffcc00resale deals need %d h of watched scans (%.1f h so far): "
+            .. "disenchant and vendor deals only for now|r"):format(need / 3600, watched / 3600)
     end
     return first .. "\n" .. table.concat(parts, " | ")
 end

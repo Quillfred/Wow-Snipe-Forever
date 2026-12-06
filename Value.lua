@@ -345,8 +345,14 @@ end
 function V.of(id, day, pk)
     local s = ns.db.settings
     local m = D.market(ns.realm, pk or id, day)
+    -- sale speed, scaled by how much of this version we posted sold rather than expired (Ledger)
+    local rate = m and m.rate
+    local st = rate and ns.Ledger.sellThrough(pk or id)
+    if st then
+        rate = rate * st
+    end
     local market
-    if P.marketProblem(m, day, s) == nil and m.rate and m.rate >= s.minSales then
+    if P.marketProblem(m, day, s) == nil and rate and rate >= s.minSales then
         market = m.value
     end
     local de = V.de(id, day)
@@ -355,7 +361,7 @@ function V.of(id, day, pk)
         deMat, dePer = V.deMain(id)
     end
     local poor = ns.isPoor(id)
-    return { market = market, m = m, rate = m and m.rate, vendor = ns.vendorPrice(id) or 0, de = de,
+    return { market = market, m = m, rate = rate, sellThrough = st, vendor = ns.vendorPrice(id) or 0, de = de,
         deMat = deMat, dePer = dePer, day = day, poor = poor }
 end
 

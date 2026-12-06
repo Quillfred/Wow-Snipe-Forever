@@ -139,6 +139,7 @@ handlers.PLAYER_LOGIN = function()
     local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName()
     local key = realm .. "-" .. (UnitFactionGroup("player") or "?")
     ns.realm = ns.Data.realm(ns.db, key)
+    ns.Ledger.rebuild()
     ns.Browse.load()
     if not (ns.Pricing.finite(ns.realm.firstDay)) then
         ns.realm.firstDay = nil
@@ -217,6 +218,10 @@ local function loaded(id, ok)
         end
     end
 end
+handlers.MAIL_INBOX_UPDATE = function()
+    ns.Ledger.readInbox()
+end
+
 handlers.GET_ITEM_INFO_RECEIVED = function(id, ok)
     loaded(id, ok)
     if ok then
@@ -352,9 +357,19 @@ local function priceReport(id, arg, out)
             out(("  sale speed unknown: %.1f h of scan pairs watched, needs %d h (%d gone so far)")
                 :format(h, P.SALES_MIN_SECS / 3600, m.sold or 0))
         end
+        local st, nSold, nExp = ns.Ledger.sellThrough(key)
+        local rate = m.rate and st and m.rate * st or m.rate
+        if st then
+            out(("  your sell-through %.0f%% (%d sold, %d expired by mail): counted as %.1f/day"):format(st * 100,
+                nSold, nExp, rate))
+        else
+            local o = ns.Ledger.outcomes(key)
+            out(("  your sell-through: %d sold, %d expired by mail (used from %d)"):format(o and o.sold or 0,
+                o and o.expired or 0, ns.Ledger.MIN_OUTCOMES))
+        end
         local problem = P.marketProblem(m, day, s)
-        if not problem and not (m.rate and m.rate >= s.minSales) then
-            problem = m.rate and ("sells under " .. s.minSales .. "/day") or "sale speed unknown"
+        if not problem and not (rate and rate >= s.minSales) then
+            problem = rate and ("sells under " .. s.minSales .. "/day") or "sale speed unknown"
         end
         if problem then
             out("  no market deals: " .. problem)
@@ -703,6 +718,8 @@ SlashCmdList.FOREVERSNIPER = function(msg)
             add("Forever Sniper " .. (ok and ver or "?") .. " report, " .. date("%Y-%m-%d %H:%M:%S"))
             status(add)
             add("")
+            ns.Ledger.report(add)
+            add("")
             local unknown = ns.Browse.censusReport(add)
             if ns.Browse.bands then
                 ns.Browse.bandReport(add)
@@ -718,6 +735,8 @@ SlashCmdList.FOREVERSNIPER = function(msg)
             ns.UI.report(lines)
         end
         build()
+    elseif cmd == "ledger" then
+        ns.Ledger.report(ns.print)
     elseif cmd == "census" and rest == "levels" then
         ns.Browse.bandCensus(ns.print)
     elseif cmd == "census" then
@@ -731,6 +750,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | price <item> | filtertest | census [levels] | report | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | price <item> | filtertest | census [levels] | report | ledger | set [name value] | reset yes]")
     end
 end

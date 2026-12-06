@@ -183,6 +183,29 @@ function D.load(raw, day)
                     r.deBuys[mat] = nil
                 end
             end
+            -- seconds of close scan pairs watched, per day (sale speed needs P.SALES_MIN_SECS)
+            if type(r.watch) ~= "table" then
+                r.watch = {}
+            end
+            for d, secs in pairs(r.watch) do
+                if not P.finite(d) or not P.finite(secs) or secs < 0 then
+                    r.watch[d] = nil
+                end
+            end
+            if not P.finite(r.lastScanAt) then
+                r.lastScanAt = nil
+            end
+            -- 0.2.40: before `watch` was kept, the most any item was watched each day is the best guess.
+            if not next(r.watch) then
+                for _, days in pairs(r.items) do
+                    for d, e in pairs(days) do
+                        if P.finite(e.secs) and day - d < P.SALES_DAYS and e.secs > (r.watch[d] or 0) then
+                            r.watch[d] = e.secs
+                        end
+                    end
+                end
+            end
+            r.ledger = ns.Ledger.clean(r.ledger, time())
             if type(r.peak) ~= "table" or not P.finite(r.peak.total) or not P.finite(r.peak.at) then
                 r.peak = nil
             end
@@ -198,10 +221,21 @@ end
 function D.realm(db, key)
     local r = db.realms[key]
     if not r then
-        r = { items = {}, snap = {}, deBuys = {} }
+        r = { items = {}, snap = {}, deBuys = {}, watch = {}, ledger = ns.Ledger.clean(nil, time()) }
         db.realms[key] = r
     end
     return r
+end
+
+-- Seconds of close scan pairs watched over the sale-speed window (P.SALES_DAYS).
+function D.watched(realm, day)
+    local n = 0
+    for d, secs in pairs(realm and realm.watch or {}) do
+        if day - d >= 0 and day - d < P.SALES_DAYS then
+            n = n + secs
+        end
+    end
+    return n
 end
 
 local cache = {} -- market value per item id, cleared when the item gets new data or the day changes

@@ -437,6 +437,17 @@ local function evalStep()
         V.clear()
         realm.scans = (realm.scans or 0) + 1
         realm.firstDay = realm.firstDay or day
+        -- Time covered by close scan pairs, per day: sale speed needs P.SALES_MIN_SECS of it (window).
+        local prev = realm.lastScanAt
+        if prev and job.at > prev and job.at - prev <= P.SNAP_MAX then
+            realm.watch[day] = (realm.watch[day] or 0) + (job.at - prev)
+        end
+        realm.lastScanAt = job.at
+        for d in pairs(realm.watch) do
+            if day - d >= P.SALES_DAYS then
+                realm.watch[d] = nil
+            end
+        end
         if not peak or job.n > peak.total or time() - peak.at > 86400 then
             realm.peak = { total = job.n, at = time() }
         end

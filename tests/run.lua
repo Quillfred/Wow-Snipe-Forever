@@ -421,7 +421,7 @@ local function callsNamed(name)
 end
 
 ns = {}
-for _, f in ipairs({ "Pricing.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "UI.lua", "Core.lua" }) do
+for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "UI.lua", "Core.lua" }) do
     load(f)
 end
 check(ForeverSniper == ns, "global entry for the key binding")
@@ -2165,6 +2165,174 @@ do
     check(all:find("idle %(nothing to send%) 20s, waiting on the full scan 60s; full scans called 1"),
         "report: cycle's idle and scan-wait time")
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
+end
+
+-- 0.2.40: a check that failed only on gold is not remembered; watched time; the ledger.
+do
+    local V, Dl, B, G, st = ns.Value, ns.Deals, ns.Browse, ns.Ledger, ns.db.settings
+    -- browse memory: a money-only failure may be taken again after 5 min, or once gold rises
+    B.remember(GEAR, 5000)
+    check(not B.fresh(GEAR, 5000) and B.fresh(GEAR, 5001), "browse memory: same price not taken again")
+    B.forget(GEAR, money)
+    check(not B.fresh(GEAR, 5000), "money-only failure: not at once with the same gold")
+    money = money + 1
+    check(B.fresh(GEAR, 5000), "money-only failure: taken again once gold rises")
+    money = money - 1
+    wall = wall + B.MONEY_RECHECK + 1
+    check(B.fresh(GEAR, 5000), "money-only failure: taken again after 5 min")
+    B.remember(GEAR, 5000)
+    wall = wall + B.MONEY_RECHECK + 1
+    check(not B.fresh(GEAR, 5000), "other failures: still an hour")
+    -- a full-scan candidate that failed on gold is not put in the "nothing at this price" memory
+    local function hist(price)
+        local h = {}
+        for d = today - 5, today - 1 do h[d] = { p = { price }, s = { 0.1 }, sold = 2, secs = 7200 } end
+        return h
+    end
+    ns.realm.items[SFX .. ":5"] = hist(1000000)
+    ns.Data.clearCache(); V.clear()
+    Dl.clear()
+    searchResults[SFX] = { item = { { 400000, 1, 80, sfxLink(5) } } }
+    local realMoney = money
+    money = 300000
+    B.remember(SFX, 400000)
+    Dl.candidate(SFX, SFX .. ":5", 400000, 300000, "scan")
+    Dl.checkQuick()
+    tick(5)
+    check(Dl.fails[1] and Dl.fails[1].class == "spend cap or money", "a check failing on gold is classed so")
+    local sk = Dl.skipped
+    Dl.candidate(SFX, SFX .. ":5", 400000, 300000, "scan")
+    check(Dl.skipped == sk and Dl.waiting() >= 1, "a full-scan candidate that failed on gold is not skipped later")
+    money = realMoney
+    check(B.fresh(SFX, 400000), "the check tells browse memory: taken again once gold rose")
+    Dl.clear()
+    -- watched scan pairs: the window says resale deals wait for them
+    local r = ns.realm
+    local w0, f0 = r.watch, r.firstDay
+    r.firstDay = today - 10
+    r.watch = { [today] = 3600 }
+    check(ns.Data.watched(r, today) == 3600, "watched time summed")
+    check(ns.UI.scanLine():find("resale deals need 6 h of watched scans %(1.0 h so far%)"), "window: resale deals wait for watched scans")
+    r.watch = { [today] = 3 * 3600, [today - 1] = 3 * 3600, [today - 7] = 99999 }
+    check(ns.Data.watched(r, today) == 6 * 3600 and not ns.UI.scanLine():find("resale deals need"),
+        "6 h within 7 days: no notice")
+    check(r.lastScanAt ~= nil, "full scans note their time for the next pair")
+    r.watch, r.firstDay = w0, f0
+    local raw = { version = 1, realms = { x = { items = { [10] = { [today] = { p = { 5 }, s = { 0.1 }, sold = 1, secs = 9000 } },
+        [11] = { [today] = { p = { 5 }, s = { 0.1 }, sold = 1, secs = 5000 } } } } } }
+    local db = ns.Data.load(raw, today)
+    check(db.realms.x.watch[today] == 9000 and type(db.realms.x.ledger.buys) == "table",
+        "upgrade: watched time from the saved data; an empty ledger")
+    -- the ledger from mailbox invoices
+    check(G.subjectPattern("Auction expired: %s") == "^Auction expired: (.+)$"
+        and ("Auction expired: Bolt (3)"):match(G.subjectPattern("Auction expired: %s")) == "Bolt (3)",
+        "mail subject pattern")
+    local led = r.ledger
+    r.ledger = G.clean(nil, wall)
+    G.rebuild()
+    _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_EXPIRED_MAIL_SUBJECT = "Auction successful: %s", "Auction expired: %s"
+    local inbox = {}
+    _G.GetInboxNumItems = function() return #inbox, #inbox end
+    _G.GetInboxHeaderInfo = function(i)
+        local m = inbox[i]
+        return nil, nil, "Auction House", m.subject, m.money or 0, 0, m.daysLeft, m.items and #m.items or 0
+    end
+    _G.GetInboxInvoiceInfo = function(i)
+        local m = inbox[i]
+        if m.invoice then
+            local v = m.invoice
+            return v.kind or "seller", v.name, "Buyer", v.bid, v.bid, 100, v.cut, 0, 0, 0, v.count
+        end
+    end
+    _G.GetInboxItem = function(i, j)
+        local it = inbox[i].items and inbox[i].items[j]
+        if it then return it.name, 1, nil, it.count end
+    end
+    _G.GetInboxItemLink = function(i, j)
+        local it = inbox[i].items and inbox[i].items[j]
+        return it and it.link
+    end
+    G.bought(2000, 2000, "Thorium Bar", 10, 100000, "market", wall - 3600) -- 10000 each
+    G.bought(2000, 2000, "Thorium Bar", 10, 150000, "market", wall - 1800) -- 15000 each
+    G.bought(SFX, SFX .. ":5", "Bandit Cloak", 1, 400000, "market", wall - 900)
+    inbox = {
+        { subject = "Auction successful: Thorium Bar (12)", daysLeft = 29.9, invoice = { name = "Thorium Bar", bid = 240000, cut = 12000, count = 12 } },
+        { subject = "Auction successful: Thorium Bar (12)", daysLeft = 29.8, invoice = { name = "Thorium Bar", bid = 240000, cut = 12000, count = 12 } },
+        { subject = "Auction expired: Bandit Cloak", daysLeft = 29.95, items = { { name = "Bandit Cloak", count = 1, link = sfxLink(5) } } },
+        { subject = "Auction successful: Unknown Thing", daysLeft = 29.5 }, -- invoice not loaded yet
+        { subject = "Hello", daysLeft = 3 },
+        { subject = "Auction won: Thorium Bar", daysLeft = 29.7, invoice = { kind = "buyer", name = "Thorium Bar", bid = 9000, cut = 0, count = 1 } },
+    }
+    G.readInbox()
+    check(#r.ledger.sales == 2 and #r.ledger.expired == 1 and G.stats.noInvoice == 1, "sales and expiries read from the mail")
+    local s1, s2 = r.ledger.sales[1], r.ledger.sales[2]
+    -- first sale: 10 at 10000 and 2 at 15000 = 130000 cost; second: 8 left at 15000 = 120000 for 8 of 12
+    check(s1.matched == 12 and s1.cost == 130000 and s1.net == 228000 and s2.matched == 8 and s2.cost == 120000,
+        "sales matched to the oldest purchases first")
+    G.readInbox()
+    wall = wall + 60 -- read a minute later: the same mails
+    inbox[1].daysLeft, inbox[2].daysLeft, inbox[3].daysLeft = 29.9 - 60 / 86400, 29.8 - 60 / 86400, 29.95 - 60 / 86400
+    G.readInbox()
+    check(#r.ledger.sales == 2 and #r.ledger.expired == 1, "a mail read again is counted once")
+    -- two equal sales in the same minute are two sales
+    inbox[#inbox + 1] = { subject = "Auction successful: Copper Ore", daysLeft = 29.99, invoice = { name = "Copper Ore", bid = 500, cut = 25, count = 1 } }
+    inbox[#inbox + 1] = { subject = "Auction successful: Copper Ore", daysLeft = 29.99, invoice = { name = "Copper Ore", bid = 500, cut = 25, count = 1 } }
+    G.readInbox()
+    G.readInbox()
+    -- the same sale a week later is another sale (read after the first two were taken)
+    local taken = { table.remove(inbox), table.remove(inbox) }
+    inbox[#inbox + 1] = { subject = "Auction successful: Copper Ore", daysLeft = 22.99, invoice = { name = "Copper Ore", bid = 500, cut = 25, count = 1 } }
+    G.readInbox()
+    check(#r.ledger.sales == 5, "the same sale a week apart is counted again")
+    table.remove(r.ledger.sales)
+    table.remove(inbox)
+    inbox[#inbox + 1], inbox[#inbox + 2] = taken[1], taken[2]
+    check(#r.ledger.sales == 4 and r.ledger.sales[3].cost == nil, "equal mails both counted; a sale not bought by the sniper has no cost")
+    local e = r.ledger.expired[1]
+    check(e.key == SFX .. ":5" and e.name == "Bandit Cloak" and e.qty == 1, "an expiry under the bought version")
+    -- sell-through: Thorium sold 24 (20 matched), never expired
+    local t, so, ex = G.sellThrough(2000)
+    check(t and so == 24 and ex == 0 and near(t, 25 / 26, 1e-9) and G.sellThrough(SFX .. ":5") == nil,
+        "sell-through from 3 outcomes, smoothed")
+    for i = 1, 3 do
+        inbox[#inbox + 1] = { subject = "Auction expired: Bandit Cloak", daysLeft = 29.5 - i / 100, items = { { name = "Bandit Cloak", count = 1, link = sfxLink(5) } } }
+    end
+    G.readInbox()
+    local t2 = G.sellThrough(SFX .. ":5")
+    check(t2 and near(t2, 1 / 6, 1e-9), "4 expiries, no sale: 1/6")
+    -- it scales the version's sale speed
+    ns.Data.clearCache(); V.clear()
+    local v = V.of(SFX, today, SFX .. ":5")
+    check(v.sellThrough and near(v.rate, v.m.rate * t2, 1e-9), "sale speed scaled by sell-through")
+    -- report
+    local lines = {}
+    G.report(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("profit on sold sniper buys: 13g 00s") and all:find("sales not bought by the sniper: 6 units")
+        and all:find("not sold by mail yet %(at cost%): resale 1 units, 40g 00s") and all:find("sell%-through"),
+        "ledger report: profit, other sales, stock, sell-through")
+    -- saved records are checked and old ones dropped
+    r.ledger.buys[#r.ledger.buys + 1] = { at = wall - 61 * 86400, name = "Old", qty = 1, cost = 1, left = 1 }
+    r.ledger.sales[#r.ledger.sales + 1] = { at = wall, name = "Bad", qty = 1, net = "x", matched = 0 }
+    local nb, ns_ = #r.ledger.buys, #r.ledger.sales
+    G.clean(r.ledger, wall)
+    check(#r.ledger.buys == nb - 1 and #r.ledger.sales == ns_ - 1, "ledger cleaned on load")
+    -- cost of one reading of a full inbox (50 mails) with 500 mails already counted
+    inbox = {}
+    for i = 1, 50 do
+        inbox[i] = { subject = "Auction successful: Item " .. i, daysLeft = 29 - i / 100,
+            invoice = { name = "Item " .. i, bid = 1000 + i, cut = 50, count = 1 } }
+    end
+    for i = 1, 500 do
+        r.ledger.seen["s|Old " .. i .. "|1|1"] = { wall - i * 3600 }
+    end
+    G.readInbox()
+    local t0 = os.clock()
+    for _ = 1, 100 do G.readInbox() end
+    print(("mail reading: %.2f ms per reading of 50 mails (Lua 5.1)"):format((os.clock() - t0) * 10))
+    r.ledger = led
+    G.rebuild()
+    _G.GetInboxNumItems = nil
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

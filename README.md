@@ -1,11 +1,11 @@
-# Forever Sniper (Phases 1 and 2)
+# Forever Sniper (Phases 1 and 2; Phase 3 started)
 
 Finds auctions priced well below their market value on WoW Forever and queues them.
 **You press a key (or click) for every purchase. It never buys by itself.**
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.39.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.40.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -151,6 +151,14 @@ had too few units under the limit to reach the minimum profit and nothing change
 price is not below the scan's cheapest and the listed total is exactly the scan's. Anything else (a
 new cheaper listing, units added or sold, an unknown quantity) is checked as usual. `/snipe report`
 counts the checks this saved (each item at each price once).
+
+Gold (0.2.40): a check that failed only because the price was over the spend cap or your gold
+("spend cap or money") is not remembered for the hour: a browse row at that price is taken again
+after 5 minutes, or at once when your gold has risen; a full-scan candidate is checked again.
+
+Sale speed notice (0.2.40): until 6 hours of close full-scan pairs (at most 2 h apart) have been
+watched in the last 7 days, the window says "resale deals need 6 h of watched scans (X h so far):
+disenchant and vendor deals only for now".
 
 `/snipe census levels` measures greens 41-60 in 5-level bands with the AH's own level filter (four
 browse rounds, about 20-30 s, items loaded or not): rows, pages and time per band, and the greenHigh
@@ -301,6 +309,27 @@ check, the cooldown, the test cap, and "no purchase outside a key press".
    Then press Start and compare `/snipe status`: "last gear round" and "last goods round" should
    each take far fewer pages than the old 58-page round.
 
+## Phase 3: the ledger (0.2.40)
+
+Every purchase is written down (item, its version and name with suffix, units, cost, deal type).
+Open your mailbox and the ledger reads the auction mails:
+- **Sales**: each "Auction successful" invoice's bid less the AH cut is the sale's net. It is
+  matched to the oldest unsold purchases of that item name; their cost gives the profit. Sales of
+  things the sniper didn't buy are counted apart.
+- **Expiries**: "Auction expired" mails, under the version that came back.
+- A mail is counted once, however often the mailbox is opened (matched by what it says and its send
+  time); two equal sales are two sales. A sale whose invoice the game hasn't loaded yet is counted on
+  a later reading.
+- **Sell-through**: per version, sold and expired units give (sold + 1) / (sold + expired + 2), used
+  from 3 units on. It scales that version's sale speed, so items you can't sell get smaller caps
+  and, under `minSales`, no market deals. `/snipe price` shows it.
+- `/snipe ledger` (also in `/snipe report`): totals, the last 7 days (bought, spent, sold, net,
+  profit), best items and losses, stock not sold by mail yet (at cost, by deal type) and sell-through.
+  Records are kept 60 days. Disenchant and vendor buys stay in "not sold by mail yet": their outcome
+  doesn't come by mail. Deposits lost on expiries are not counted yet (they will be with Post next).
+
+One reading of a full inbox (50 mails) takes about 0.1 ms.
+
 ## Not yet
 
-Post / cancel / disenchant helpers and the ledger (Phase 3).
+Disenchant next, Post next and Cancel next (Phase 3).

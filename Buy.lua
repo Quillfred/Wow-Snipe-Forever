@@ -162,7 +162,7 @@ function B.press()
     if send("PlaceBid", a.auctionID, a.u) then
         ns.Deals.ownBuy(a.auctionID)
         pending = { kind = "item", id = d.id, auctionID = a.auctionID, total = a.u, at = gt(), reason = a.reason,
-            deMat = a.deMat, dePer = a.dePer }
+            deMat = a.deMat, dePer = a.dePer, link = a.link }
         say("buying " .. d.name .. " for " .. ns.money(a.u))
     end
 end
@@ -208,6 +208,14 @@ local function bought()
     if p.reason == "disenchant" then
         ns.Value.noteDE(p.deMat, p.dePer, p.qty or 1)
     end
+    -- the ledger: gear under its own version and name (with its suffix), as the mail will name it
+    local key, name = p.id, d and d.name
+    if p.link then
+        key = ns.Value.priceKey(p.id, ns.Pricing.suffixOf(p.link), p.link)
+        name = ns.Ledger.linkName(p.link) or name
+    end
+    name = name or (C_Item and C_Item.GetItemInfo or GetItemInfo)(p.id)
+    ns.Ledger.bought(p.id, key, name, p.qty or 1, p.total, p.reason)
     return p
 end
 
