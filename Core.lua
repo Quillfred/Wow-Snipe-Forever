@@ -727,7 +727,7 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.UI.show(true)
         ns.Deals.check(id, true, true, function(deal, why)
             if deal then
-                ns.UI.status("test ready: press Buy next to buy one " .. deal.name .. " for " .. ns.money(deal.unit))
+                ns.UI.status("test ready: press Buy next (or its Buy) to buy one " .. deal.name .. " for " .. ns.money(deal.unit))
             else
                 ns.UI.status("test: " .. tostring(why))
             end

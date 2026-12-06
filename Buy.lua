@@ -114,8 +114,8 @@ end
 
 -- The quote's checks: deal still on top, price, profit, gold. Cancels and drops it when it fails.
 local function settle(q, s)
-    local d = ns.Deals.top()
-    if gt() - q.at > B.QUOTE_LIFE + 5 or not d or d.id ~= q.id then
+    local d = ns.Deals.get(q.id)
+    if gt() - q.at > B.QUOTE_LIFE + 5 or not d then
         cancelQuote("quote dropped; press again")
         return nil
     end
@@ -137,7 +137,8 @@ function B.needPress(q)
     say("the game wants a key press to confirm: press again to buy. One-press is now off (/snipe set onePress 1 to try again)")
 end
 
-function B.press()
+-- id: the deal to buy (its Buy button in the window); none: the top deal (the key binding).
+function B.press(id)
     if not ns.AH.open then
         return say("open the auction house first")
     end
@@ -146,10 +147,13 @@ function B.press()
     end
     pending = nil
     local s = ns.db.settings
+    if quote and id and id ~= quote.id then
+        cancelQuote() -- another deal's Buy: that quote goes, this one starts
+    end
     if quote then
         local q = quote
-        local d = ns.Deals.top()
-        if gt() - q.at > B.QUOTE_LIFE + 5 or not d or d.id ~= q.id then
+        local d = ns.Deals.get(q.id)
+        if gt() - q.at > B.QUOTE_LIFE + 5 or not d then
             return cancelQuote("quote dropped; press again")
         end
         if not q.total then
@@ -160,9 +164,9 @@ function B.press()
         end
         return
     end
-    local d = ns.Deals.top()
+    local d = id and ns.Deals.get(id) or (not id and ns.Deals.top())
     if not d then
-        return say("no deals yet")
+        return say(id and "that deal is gone" or "no deals yet")
     end
     if ns.Deals.age(d) > s.recheckAge then
         ns.Deals.check(d.id, true)

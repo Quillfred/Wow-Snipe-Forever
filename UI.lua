@@ -1,11 +1,22 @@
--- A small movable window: status, the deal queue, Start/Stop and Buy next.
+-- A movable window: status, the deals with a Buy button each, Start/Stop, the min-profit slider and Report.
 -- It never touches Blizzard's auction house frames (their buy buttons stay untainted).
 local _, ns = ...
 local U = {}
 ns.UI = U
 
 local ROWS = 8
-local frame, statusText, scanText, rows, startBtn, minSlider, minLabel
+local ROW_H = 22
+local WIDTH = 600 -- the window; rows are WIDTH - 24 wide
+-- Deal columns: x offset in the row, width, justify (the icon sits at 2).
+local COLS = {
+    { key = "name", title = "Item", x = 24, w = 206, j = "LEFT" },
+    { key = "type", title = "Type", x = 234, w = 52, j = "LEFT" },
+    { key = "price", title = "Price", x = 288, w = 66, j = "RIGHT" },
+    { key = "market", title = "Market", x = 358, w = 66, j = "RIGHT" },
+    { key = "profit", title = "Profit", x = 428, w = 62, j = "RIGHT" },
+    { key = "speed", title = "Sells", x = 494, w = 34, j = "RIGHT" },
+}
+local frame, statusText, scanText, rows, startBtn, minSlider, minLabel, missedText
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
 local lastStatus = ""
@@ -33,7 +44,7 @@ end
 
 local function make()
     frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(460, 78 + ROWS * 18 + 56) -- room for a four-line header
+    frame:SetSize(WIDTH, 96 + ROWS * ROW_H + 96) -- a four-line header, the deals, the bottom bar
     U.place(frame, "main", "CENTER", "CENTER", 300, 100)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -48,25 +59,38 @@ local function make()
 
     scanText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     scanText:SetPoint("TOPLEFT", 12, -30)
-    scanText:SetWidth(436)
+    scanText:SetWidth(WIDTH - 24)
     scanText:SetJustifyH("LEFT")
+
+    -- column titles, then a thin rule
+    local head = CreateFrame("Frame", nil, frame)
+    head:SetSize(WIDTH - 24, 14)
+    head:SetPoint("TOPLEFT", scanText, "BOTTOMLEFT", 0, -8) -- below the header, however many lines it takes
+    for _, c in ipairs(COLS) do
+        local t = head:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        t:SetPoint("LEFT", c.x, 0)
+        t:SetWidth(c.w)
+        t:SetJustifyH(c.j)
+        t:SetText(c.title)
+    end
+    local rule = head:CreateTexture(nil, "ARTWORK")
+    rule:SetColorTexture(1, 0.82, 0, 0.25)
+    rule:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -1)
+    rule:SetPoint("TOPRIGHT", head, "BOTTOMRIGHT", 0, -1)
+    rule:SetHeight(1)
 
     rows = {}
     for i = 1, ROWS do
-        local r = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        if i == 1 then
-            r:SetPoint("TOPLEFT", scanText, "BOTTOMLEFT", 0, -6) -- below the header, however many lines it takes
-        else
-            r:SetPoint("TOPLEFT", rows[i - 1], "TOPLEFT", 0, -18)
-        end
-        r:SetWidth(436)
-        r:SetJustifyH("LEFT")
-        rows[i] = r
+        rows[i] = U.makeRow(i, i == 1 and head or rows[i - 1].frame)
     end
+    missedText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    missedText:SetPoint("BOTTOMLEFT", 12, 54)
+    missedText:SetWidth(WIDTH - 24)
+    missedText:SetJustifyH("LEFT")
 
     statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     statusText:SetPoint("BOTTOMLEFT", 12, 38)
-    statusText:SetWidth(436)
+    statusText:SetWidth(WIDTH - 24)
     statusText:SetJustifyH("LEFT")
 
     startBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
@@ -76,14 +100,14 @@ local function make()
         ns.setRunning(not ns.running)
     end)
 
-    -- Minimum profit for a resale (minProfit), between Start and Buy next.
+    -- Minimum profit for a resale (minProfit), between Start and Report.
     minLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     minLabel:SetPoint("BOTTOMLEFT", 108, 16)
     minLabel:SetWidth(96)
     minLabel:SetJustifyH("LEFT")
     minSlider = CreateFrame("Slider", "ForeverSniperMinProfit", frame)
     minSlider:SetOrientation("HORIZONTAL")
-    minSlider:SetSize(120, 16)
+    minSlider:SetSize(200, 16)
     minSlider:SetPoint("BOTTOMLEFT", 206, 14)
     local track = minSlider:CreateTexture(nil, "BACKGROUND")
     track:SetColorTexture(0.25, 0.25, 0.25, 0.9)
@@ -116,12 +140,13 @@ local function make()
     end)
     U.syncSettings()
 
-    local buy = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    buy:SetSize(110, 22)
-    buy:SetPoint("BOTTOMRIGHT", -10, 10)
-    buy:SetText("Buy next")
-    buy:SetScript("OnClick", function()
-        ns.Buy.press() -- a click is a hardware event, like the key binding
+    -- each deal has its own Buy button; the key binding still buys the top deal
+    local report = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    report:SetSize(90, 22)
+    report:SetPoint("BOTTOMRIGHT", -10, 10)
+    report:SetText("Report")
+    report:SetScript("OnClick", function()
+        SlashCmdList.FOREVERSNIPER("report")
     end)
 end
 
@@ -191,16 +216,181 @@ function U.copies(d)
     return (d.kind ~= "commodity" and n > 1) and (" |cffffd100(%d copies)|r"):format(n) or ""
 end
 
-local function line(d)
-    local market = d.market and ns.money(d.market) or "-"
-    local what = d.kind == "commodity" and (d.qty .. " x ") or ""
-    local fresh = ns.Deals.age(d) <= ns.db.settings.recheckAge and "" or " |cff888888(old)|r"
-    local speed = d.rate and ("  %.1f/day"):format(d.rate) or ""
-    if d.reason == "disenchant" and d.room then
-        speed = ("  %d/%d"):format(d.room, d.full) -- items still worth disenchanting / the material's sales allow
+-- The item as the game links it (quality colour, brackets): the deal's own auction (its suffix),
+-- else the item's link, else its name.
+function U.linkOf(d)
+    local a = d.auctions and d.auctions[1]
+    if a and a.link then
+        return a.link
     end
-    return ("%s|cffffffff%s|r%s  %s  mkt %s  |cff40ff40+%s|r  %s%s%s"):format(what, d.name or ("item " .. d.id),
-        U.copies(d), ns.money(d.unit), market, ns.money(d.profit), d.reason, speed, fresh)
+    local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id)
+    return link or ("|cffffffff[" .. (d.name or ("item " .. d.id)) .. "]|r")
+end
+
+local TYPES = { market = "|cff66bbffResale|r", disenchant = "|cffc080ffDisench.|r", vendor = "|cffd8d8a0Vendor|r",
+    test = "|cff888888Test|r" }
+
+-- One deal's cells: { name, type, price, market, profit, speed }, and whether it is stale.
+function U.cells(d)
+    local qty = d.kind == "commodity" and ("%d\195\151 "):format(d.qty) or ""
+    local copies = d.auctions and #d.auctions or 0
+    local name = qty .. U.linkOf(d) .. ((d.kind ~= "commodity" and copies > 1) and (" |cffffd100\195\151%d|r"):format(copies) or "")
+    local speed = d.rate and ("%.0f/d"):format(d.rate) or ""
+    if d.reason == "disenchant" and d.room then
+        speed = ("%d/%d"):format(d.room, d.full) -- items still worth disenchanting / the material's sales allow
+    end
+    return {
+        name = name,
+        type = TYPES[d.reason] or d.reason or "",
+        price = ns.money(d.unit),
+        market = d.market and ns.money(d.market) or "|cff666666-|r",
+        profit = "|cff40ff40+" .. ns.money(d.profit) .. "|r",
+        speed = "|cffaaaaaa" .. speed .. "|r",
+    }, ns.Deals.age(d) > ns.db.settings.recheckAge
+end
+
+-- The AH window searches for the item (Blizzard's search box, or the classic Browse tab);
+-- otherwise its link goes to the chat box.
+function U.searchAH(d)
+    local name = (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id) or d.name
+    if not name then
+        return false
+    end
+    local ok = false
+    local F = AuctionHouseFrame
+    if F and F.SearchBar and F.IsShown and F:IsShown() then
+        ok = pcall(function()
+            if F.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+                F:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+            end
+            F.SearchBar.SearchBox:SetText(name)
+            F.SearchBar:StartSearch()
+        end)
+    elseif BrowseName and AuctionFrameBrowse_Search then
+        ok = pcall(function()
+            BrowseName:SetText(name)
+            AuctionFrameBrowse_Search()
+        end)
+    end
+    if not ok and ChatEdit_InsertLink then
+        ChatEdit_InsertLink(U.linkOf(d))
+    end
+    U.status(ok and ("searching the AH for " .. name) or ("couldn't reach the AH search box: " .. name .. " is in the chat box"))
+    return ok
+end
+
+-- Hovering a deal: its tooltip, and a re-check if it is getting old, so a click on Buy finds it fresh.
+local function hover(row)
+    local d = row.deal
+    if not d then
+        return
+    end
+    if ns.Deals.age(d) > ns.db.settings.recheckAge * 0.5 then
+        ns.Deals.check(d.id, true)
+    end
+    if GameTooltip then
+        GameTooltip:SetOwner(row.frame, "ANCHOR_RIGHT")
+        local link = U.linkOf(d)
+        if link:find("|H", 1, true) then
+            GameTooltip:SetHyperlink(link:match("|H(.-)|h"))
+        else
+            GameTooltip:SetText(d.name or "?")
+        end
+        GameTooltip:AddLine(("checked %s ago; click: search the AH; shift-click: link in chat"):format(
+            ns.ago(ns.Deals.age(d))), 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end
+end
+
+function U.makeRow(i, above)
+    local row = {}
+    local f = CreateFrame("Button", nil, frame)
+    row.frame = f
+    f:SetSize(WIDTH - 24, ROW_H)
+    f:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, i == 1 and -3 or 0)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.035 or 0)
+    local hl = f:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 0.82, 0, 0.08)
+    row.icon = f:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(18, 18)
+    row.icon:SetPoint("LEFT", 2, 0)
+    row.cells = {}
+    for _, c in ipairs(COLS) do
+        local t = f:CreateFontString(nil, "OVERLAY", c.key == "name" and "GameFontHighlightSmall" or "GameFontHighlightSmall")
+        t:SetPoint("LEFT", c.x, 0)
+        t:SetWidth(c.w)
+        t:SetJustifyH(c.j)
+        if t.SetWordWrap then
+            t:SetWordWrap(false)
+        end
+        row.cells[c.key] = t
+    end
+    -- the row: click searches the AH, shift-click links it in chat
+    f:RegisterForClicks("LeftButtonUp")
+    f:SetScript("OnClick", function()
+        local d = row.deal
+        if not d then
+            return
+        end
+        if IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
+            HandleModifiedItemClick(U.linkOf(d))
+        else
+            U.searchAH(d)
+        end
+    end)
+    f:SetScript("OnEnter", function()
+        hover(row)
+    end)
+    f:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    row.buy = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    row.buy:SetSize(44, 18)
+    row.buy:SetPoint("RIGHT", -2, 0)
+    row.buy:SetText("Buy")
+    row.buy:SetScript("OnClick", function()
+        if row.deal then
+            ns.Buy.press(row.deal.id) -- a click is a hardware event, like the key binding
+        end
+    end)
+    row.buy:SetScript("OnEnter", function()
+        hover(row)
+    end)
+    row.buy:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+    return row
+end
+
+function U.rows()
+    return rows
+end
+
+-- Show one deal in a row (nil: an empty row, or `note` across it).
+function U.fillRow(row, d, note)
+    row.deal = d
+    if not d then
+        row.icon:SetTexture(nil)
+        for k, t in pairs(row.cells) do
+            t:SetText(k == "name" and note or "")
+        end
+        row.buy:Hide()
+        return
+    end
+    local cells, stale = U.cells(d)
+    row.icon:SetTexture(d.icon or (GetItemIcon and GetItemIcon(d.id)))
+    for k, t in pairs(row.cells) do
+        t:SetText(cells[k])
+    end
+    row.frame:SetAlpha(stale and 0.6 or 1) -- not checked lately: dimmed (a click on Buy checks it first)
+    row.buy:Show()
 end
 
 function U.scanLine()
@@ -283,18 +473,13 @@ function U.refresh()
     scanText:SetText(U.scanLine() .. "\n" .. U.lastScanLine())
     local list = ns.Deals.list
     for i = 1, ROWS do
-        rows[i]:SetText(list[i] and line(list[i]) or "")
+        U.fillRow(rows[i], list[i], i == 1 and #list == 0 and "|cff888888no deals right now|r" or nil)
     end
-    if #list == 0 then
-        rows[1]:SetText("|cff888888no deals right now|r")
-    end
-    -- The last missed deal, on the bottom row while the list leaves it free.
+    -- The last missed deal, under the list.
     local m = ns.Deals.missed[1]
-    if m and #list < ROWS then
-        rows[ROWS]:SetText(("|cffff8040missed %d|r, last: %s +%s%s, gone by %s (up %s+)"):format(
-            ns.Deals.missedCount, m.name, ns.money(m.profit or 0), ns.Deals.copiesText(m), date("%H:%M:%S", m.goneAt),
-            ns.ago(m.seenAt - m.firstAt)))
-    end
+    missedText:SetText(m and ("|cffff8040missed %d|r, last: %s +%s%s, gone by %s (up %s+)"):format(
+        ns.Deals.missedCount, m.name, ns.money(m.profit or 0), ns.Deals.copiesText(m), date("%H:%M:%S", m.goneAt),
+        ns.ago(m.seenAt - m.firstAt)) or "")
     statusText:SetText(lastStatus)
 end
 

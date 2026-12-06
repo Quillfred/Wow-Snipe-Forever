@@ -2716,5 +2716,98 @@ do
     _G.GetInboxNumItems = nil
 end
 
+-- 0.2.49: each row has its own Buy; a row click searches the AH; shift-click links it in chat.
+do
+    local Dl, Bu, U = ns.Deals, ns.Buy, ns.UI
+    local HI, LO = 13301, 13302
+    items[HI] = { name = "Gilded Cuirass", vendor = 100, gearLevel = 30, classID = 4, quality = 3 }
+    items[LO] = { name = "Plain Gloves", vendor = 100, gearLevel = 30, classID = 4, quality = 3 }
+    for _, id in ipairs({ HI, LO }) do
+        local h = {}
+        for d = today - 5, today - 1 do h[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+        ns.realm.items[id] = h
+    end
+    clock = clock + 30 -- any earlier press is long over
+    ns.Data.clearCache(); ns.Value.clear(); Dl.clear()
+    searchResults[HI] = { item = { { 100000, 1, 5201 }, { 110000, 1, 5202 } } }
+    searchResults[LO] = { item = { { 600000, 1, 5301 } } }
+    Dl.check(HI, true); Dl.check(LO, true)
+    tick(10)
+    local hi, lo = Dl.get(HI), Dl.get(LO)
+    check(hi and lo and Dl.top() == hi, "two deals, the cuirass on top")
+    -- the row shows the item as a chat link, its copies, type and profit
+    hi.auctions[1].link = "|cff0070dd|Hitem:13301::::::::30|h[Gilded Cuirass]|h|r"
+    local c = U.cells(hi)
+    check(c.name:find("|Hitem:13301", 1, true) and c.name:find("\195\1512") and c.type:find("Resale")
+        and c.profit:find("^|cff40ff40%+"), "row cells: link, x2 copies, type, profit")
+    check(U.linkOf(lo):find("[Plain Gloves]", 1, true), "no link yet: the name in brackets")
+    -- Buy on the lower row buys that deal, not the top one
+    local n0 = #callsNamed("PlaceBid")
+    ns.realm.ledger = ns.realm.ledger or { buys = {}, sales = {}, expired = {}, seen = {} }
+    local rows = U.rows()
+    check(rows and #rows >= 2, "the window has rows")
+    U.fillRow(rows[2], lo)
+    inPress = true
+    rows[2].buy.scripts.OnClick(rows[2].buy)
+    inPress = false
+    local b = callsNamed("PlaceBid")
+    check(#b == n0 + 1 and b[#b].args[1] == 5301 and b[#b].inPress, "a row's Buy buys its own deal")
+    fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 5301)
+    Bu.press(LO)
+    check(U.statusText():find("that deal is gone") or U.statusText():find("checking"),
+        "Buy on a deal that is gone says so")
+    -- a stale row: hovering re-checks it
+    clock = clock + ns.db.settings.recheckAge
+    U.fillRow(rows[1], Dl.get(HI))
+    local s0 = #callsNamed("SendSearchQuery") + #callsNamed("SendBrowseQuery")
+    rows[1].frame.scripts.OnEnter(rows[1].frame)
+    tick(10)
+    check(Dl.age(Dl.get(HI)) < 2 and #callsNamed("SendSearchQuery") + #callsNamed("SendBrowseQuery") > s0,
+        "hovering a stale row re-checks it")
+    Dl.get(HI).auctions[1].link = "|cff0070dd|Hitem:13301::::::::30|h[Gilded Cuirass]|h|r"
+    -- the row click: the AH's search box
+    local searched
+    _G.AuctionHouseFrameDisplayMode = { Buy = 1 }
+    _G.AuctionHouseFrame = { IsShown = function() return true end, SetDisplayMode = function(_, m) searched = { mode = m } end,
+        SearchBar = { SearchBox = { SetText = function(_, t) searched.text = t end },
+            StartSearch = function() searched.started = true end } }
+    rows[1].frame.scripts.OnClick(rows[1].frame)
+    check(searched and searched.mode == 1 and searched.text == "Gilded Cuirass" and searched.started,
+        "a row click searches the AH for the item")
+    -- no search box (another AH UI): the link goes to the chat box
+    local inserted
+    _G.AuctionHouseFrame = { IsShown = function() return true end, SearchBar = {} } -- StartSearch missing: errors
+    _G.ChatEdit_InsertLink = function(l) inserted = l end
+    rows[1].frame.scripts.OnClick(rows[1].frame)
+    check(inserted and inserted:find("Gilded Cuirass") and U.statusText():find("chat box"), "no search box: link to chat")
+    -- shift-click: the game's own modified click (chat link)
+    local handled
+    _G.IsModifiedClick = function() return true end
+    _G.HandleModifiedItemClick = function(l) handled = l end
+    rows[1].frame.scripts.OnClick(rows[1].frame)
+    check(handled and handled:find("|Hitem:13301", 1, true), "shift-click links the item")
+    _G.IsModifiedClick, _G.HandleModifiedItemClick, _G.ChatEdit_InsertLink = nil, nil, nil
+    _G.AuctionHouseFrame, _G.AuctionHouseFrameDisplayMode = nil, nil
+    -- a commodity quote outstanding: another row's Buy cancels it and buys that one
+    ns.db.settings.onePress = 0
+    searchResults[COMMODITY] = { commodity = { { 8000, 20 }, { 20000, 40 } } }
+    ns.Data.clearCache(); ns.Value.clear()
+    Dl.check(COMMODITY, true)
+    tick(10)
+    if Dl.get(COMMODITY) then
+        local q0, c0 = #callsNamed("StartCommoditiesPurchase"), #callsNamed("CancelCommoditiesPurchase")
+        inPress = true; Bu.press(COMMODITY); inPress = false
+        check(#callsNamed("StartCommoditiesPurchase") == q0 + 1, "a commodity row's Buy asks for a quote")
+        local p0 = #callsNamed("PlaceBid")
+        inPress = true; Bu.press(HI); inPress = false
+        check(#callsNamed("CancelCommoditiesPurchase") == c0 + 1 and #callsNamed("PlaceBid") == p0 + 1
+            and callsNamed("PlaceBid")[p0 + 1].args[1] == 5201, "another row's Buy: the quote is cancelled, that deal bought")
+        fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 5201)
+    else
+        check(false, "commodity deal for the quote test")
+    end
+    Dl.clear()
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.48.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.49.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -23,7 +23,8 @@ Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
   round's pages (best first), gear needing a name lookup one per gap between rounds.
   `/snipe report` shows the start-up timeline: Start, round 1, scan called, answer, read done,
   evaluated, checks done.
-- Press **Buy next** (key or button):
+- Each deal in the window has its own **Buy** button (0.2.49): pick the ones you want. The
+  **Buy next** key binding still buys the top deal. Both work as below:
   - Gear: one press buys one auction at the price shown.
   - Commodities (0.2.22): one press asks for a price quote and buys when it arrives, if it is still a
     deal. It cancels when the quote is more than 5% above what was seen, or when the profit at the
@@ -160,7 +161,16 @@ Window (0.2.48): line 2 is short: "round 32/60 greenHigh 3000 items 4s" while a 
 "round 32/60 greenHigh took 4s" between rounds, then "N to check" only when checks wait. Rounds
 done and stopped early are in `/snipe report`.
 
-Minimum profit slider (0.2.46): between Start and Buy next, "min profit" sets `minProfit` (the
+Window (0.2.49): the deals are a table (item, type, price, market, profit, sale speed) with a
+Buy button on each row. The item shows as a chat link would (quality colour, brackets, its icon);
+"20× " in front is a commodity's quantity, "×3" after is a gear deal's copies under the limit (Buy
+takes the cheapest). Hover a row for the item's tooltip; a row not checked for 4 s or more is
+checked again as you hover, and a row past the 8 s re-check age is dimmed. Click a row to search
+for the item in the AH window (Blizzard's search box; if another AH UI hides it, the link goes to
+the chat box instead). Shift-click a row to link the item in chat. The Report button opens
+`/snipe report`. A Buy on another deal while a commodity quote waits cancels that quote.
+
+Minimum profit slider (0.2.46): between Start and Report, "min profit" sets `minProfit` (the
 resale minimum) from 0 to 20g in 50s steps (drag it or use the mouse wheel; `/snipe set minProfit`
 can go higher, and the slider follows). A new minimum takes effect at once: raised, the listed deals
 under it leave the window; lowered, items held back for the hour ("same price, checked lately")
