@@ -234,7 +234,8 @@ function S.price(n, res)
         end
     end
     if price and price < c.floor then
-        why = ("the cheapest is %s, under your floor %s"):format(ns.money(c.lowest or price), ns.money(c.floor))
+        why = ("%s %s, under your floor %s"):format(c.lowest and "the cheapest is" or "nothing listed; market value",
+            ns.money(c.lowest or price), ns.money(c.floor))
         price = nil
     end
     c.price, c.why = price, why

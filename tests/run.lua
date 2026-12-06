@@ -3421,5 +3421,24 @@ do
     ns.Data.clearCache(); V.clear(); Dl.clear()
 end
 
+-- 0.2.58: a post held under its floor says where its price came from: a listing or the market value.
+do
+    local S = ns.Sell
+    local HS = 13801
+    items[HS] = { name = "Held Sac", vendor = 100, classID = 7, quality = 1, stack = 20 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 50000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[HS] = h
+    ns.Data.clearCache(); ns.Value.clear()
+    local function n() return { bag = 0, slot = 1, id = HS, key = HS, name = "Held Sac", qty = 1, costPer = 100000 } end
+    local c = S.price(n(), { kind = "commodity", rows = { { u = 60000, c = 5 } } })
+    check(c.price == nil and c.why:find("^the cheapest is 6g 00s, under your floor"), "held under a listing: " .. tostring(c.why))
+    c = S.price(n(), { kind = "commodity", rows = {} })
+    check(c.price == nil and c.why:find("^nothing listed; market value 5g 00s, under your floor"),
+        "held with nothing listed: names the market value: " .. tostring(c.why))
+    ns.realm.items[HS] = nil
+    ns.Data.clearCache(); ns.Value.clear()
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

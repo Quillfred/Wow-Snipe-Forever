@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.57.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.58.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -442,7 +442,8 @@ One press is one post or one cancel; nothing is posted or cancelled without a pr
     is your own, it matches it. With nothing else listed, it uses the market value.
   - Floor: never under what the item cost (or its vendor price, if that's higher) plus the
     deposit, after the 5% cut. Under the floor, the item is held for 5 minutes and the next one
-    comes up ("held: the cheapest is X, under your floor Y").
+    comes up ("held: the cheapest is X, under your floor Y"; with nothing listed, "nothing listed;
+    market value X, under your floor Y").
   - Duration: `postDuration` (2 = 24 h; 1 = 12 h, 3 = 48 h). The deposit comes from the game.
     Commodities post the whole stack at the unit price.
   - The price must be checked in the last 30 s. While the AH is open, the item on offer is
