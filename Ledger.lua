@@ -235,8 +235,12 @@ function G.clean(l, now)
         end
         return out
     end
+    local function opt(x)
+        return x == nil or (P.finite(x) and x >= 0)
+    end
     l.buys = list(l.buys, function(e)
         return P.finite(e.cost) and P.finite(e.left) and e.left >= 0 and e.left <= e.qty
+            and opt(e.de) and opt(e.deValue) and opt(e.deFails)
     end)
     l.sales = list(l.sales, function(e)
         return P.finite(e.net) and P.finite(e.matched) and (e.cost == nil or P.finite(e.cost))
@@ -355,6 +359,18 @@ function G.report(out)
             out("  losses: " .. table.concat(list, ", "))
         end
     end
+    -- disenchanted with Disenchant next: their disenchant value then, against their cost
+    local deN, deValue, deCost = 0, 0, 0
+    for _, b in ipairs(l.buys) do
+        if b.de then
+            deN, deValue = deN + b.de, deValue + b.deValue
+            deCost = deCost + math.floor(b.cost / b.qty * b.de + 0.5)
+        end
+    end
+    if deN > 0 then
+        out(("  disenchanted: %d items worth about %s in materials, cost %s: profit about %s"):format(deN,
+            money(deValue), money(deCost), money(deValue - deCost)))
+    end
     -- unsold stock by deal type (vendor and disenchant buys do not come back by mail)
     local stock, oldest = {}, nil
     for _, b in ipairs(l.buys) do
@@ -377,7 +393,7 @@ function G.report(out)
     if #parts > 0 then
         out("  not sold by mail yet (at cost): " .. table.concat(parts, "; ")
             .. (oldest and (", oldest resale buy %.1f days ago"):format((time() - oldest) / 86400) or ""))
-        out("    (disenchant and vendor buys stay here: their outcome is not in the mail)")
+        out("    (vendor buys, and disenchant buys not yet disenchanted with Disenchant next, stay here)")
     end
     -- sell-through, the versions with the most outcomes
     local st = {}

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.43.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.44.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -358,6 +358,24 @@ Open your mailbox and the ledger reads the auction mails:
 
 One reading of a full inbox (50 mails) takes about 0.1 ms.
 
+### Disenchant next (0.2.44)
+
+Bind a key under Key Bindings, AddOns, "Disenchant next (bought gear)", or click the small
+"Disenchant: <item>" button that shows while there is something to disenchant (shift-drag moves it).
+One press disenchants one item: the sniper's unsold gear buys still in your bags whose disenchant
+value beats reselling (the market value after the 5% cut and a lost relist deposit; no trusted
+market value counts as no resale), the most valuable first. It needs the Disenchant spell and
+SkillRoute's disenchant values.
+- The button is a secure macro button ("/cast Disenchant", then "/use bag slot"). Its macro is only
+  changed out of combat (in combat it waits until combat ends), and picked again just before each
+  press, so it never points at an item that moved.
+- A disenchant that follows the press within 10 s takes the item out of the ledger's stock, with its
+  disenchant value then. `/snipe ledger` shows "disenchanted: N items worth about X in materials, cost
+  Y: profit about Z" (an estimate: the materials' own sales aren't tracked to these items).
+- An item whose disenchant failed twice (skill too low, for instance) is skipped.
+- The window shows "disenchant next: item (value vs resale)".
+- Finding the next item takes about 0.02 ms over 80 bag slots; it runs when your bags change.
+
 ## Not yet
 
-Disenchant next, Post next and Cancel next (Phase 3).
+Post next and Cancel next (Phase 3).

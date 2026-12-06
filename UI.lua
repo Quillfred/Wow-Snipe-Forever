@@ -9,7 +9,7 @@ local frame, statusText, scanText, rows, startBtn
 local lastStatus = ""
 
 -- Window positions live in the saved data (ns.db.windows), so they survive a /reload.
-local function place(f, name, point, relPoint, x, y)
+function U.place(f, name, point, relPoint, x, y)
     local w = ns.db.windows[name]
     f:ClearAllPoints()
     if w then
@@ -19,7 +19,7 @@ local function place(f, name, point, relPoint, x, y)
     end
 end
 
-local function remember(f, name)
+function U.remember(f, name)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, relPoint, x, y = self:GetPoint(1)
@@ -32,12 +32,12 @@ end
 local function make()
     frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent, "BasicFrameTemplateWithInset")
     frame:SetSize(460, 78 + ROWS * 18 + 56) -- room for a four-line header
-    place(frame, "main", "CENTER", "CENTER", 300, 100)
+    U.place(frame, "main", "CENTER", "CENTER", 300, 100)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    remember(frame, "main")
+    U.remember(frame, "main")
     frame:SetClampedToScreen(true)
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title:SetPoint("TOP", 0, -5)
@@ -169,6 +169,10 @@ function U.scanLine()
     if ns.db.settings.disenchant == 1 and not ns.Value.api() then
         parts[#parts + 1] = "|cffff8040disenchant deals need SkillRoute|r"
     end
+    local de = ns.DE.text()
+    if de then
+        parts[#parts + 1] = "|cff80c0ff" .. de .. "|r"
+    end
     local need = ns.Pricing.SALES_MIN_SECS
     local watched = ns.Data.watched(ns.realm, ns.Data.today())
     if not ns.marketReady() then
@@ -236,7 +240,7 @@ function U.report(lines)
         local size = ns.db.sizes.report
         local width = size and size[1] or 760
         reportFrame:SetSize(width, size and size[2] or 600)
-        place(reportFrame, "report", "CENTER", "CENTER", 0, 0)
+        U.place(reportFrame, "report", "CENTER", "CENTER", 0, 0)
         -- Resizable from the bottom-right corner; the size is kept like the position.
         reportFrame:SetResizable(true)
         if reportFrame.SetResizeBounds then
@@ -266,7 +270,7 @@ function U.report(lines)
         reportFrame:EnableMouse(true)
         reportFrame:RegisterForDrag("LeftButton")
         reportFrame:SetScript("OnDragStart", reportFrame.StartMoving)
-        remember(reportFrame, "report")
+        U.remember(reportFrame, "report")
         reportFrame:SetClampedToScreen(true)
         tinsert(UISpecialFrames, "ForeverSniperReport")
         local title = reportFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

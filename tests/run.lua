@@ -421,7 +421,7 @@ local function callsNamed(name)
 end
 
 ns = {}
-for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "UI.lua", "Core.lua" }) do
+for _, f in ipairs({ "Pricing.lua", "Ledger.lua", "Data.lua", "Value.lua", "AH.lua", "Scan.lua", "Deals.lua", "Browse.lua", "Buy.lua", "Disenchant.lua", "UI.lua", "Core.lua" }) do
     load(f)
 end
 check(ForeverSniper == ns, "global entry for the key binding")
@@ -1667,8 +1667,8 @@ for i, f in ipairs(frames) do
     end
 end
 local w = ns.db.windows
-check(dragged == 2 and w.main and w.report and w.main[1] == "TOPLEFT" and w.report[2] == "BOTTOMLEFT"
-    and w.main[3] ~= w.report[3], "both windows save their spot when dragged")
+check(dragged == 3 and w.main and w.report and w.de and w.main[1] == "TOPLEFT" and w.report[2] == "BOTTOMLEFT"
+    and w.main[3] ~= w.report[3], "the windows and the disenchant button save their spot when dragged")
 local wdb = ns.Data.load({ version = 1, windows = { main = { "TOPLEFT", "BOTTOMLEFT", 5, 6 },
     report = { "NOWHERE", "CENTER", 0, 0 }, other = { "TOP", "TOP", 1, 1 } } }, 100)
 check(wdb.windows.main and wdb.windows.main[3] == 5 and not wdb.windows.report and not wdb.windows.other,
@@ -2166,6 +2166,111 @@ do
         "report: cycle's idle and scan-wait time")
     check(all:find("top%-deal re%-checks this cycle: 7"), "report: top-deal re-checks per cycle")
     check(all:find("rounds since Start: rare every 10s %(3%), greenHigh once"), "report: how often each round kind starts")
+end
+
+-- 0.2.44: Disenchant next: the sniper's unsold gear in the bags whose disenchant value beats resale.
+do
+    local E, G = ns.DE, ns.Ledger
+    local DEG, DST, ESS = 8000, 8100, 8200
+    local day = ns.Data.today()
+    local savedMats = { ns.realm.items[DST], ns.realm.items[ESS], ns.realm.items[DEG] }
+    for _, mat in ipairs({ { DST, 20000 }, { ESS, 40000 } }) do
+        local hh = {}
+        for d = day - 4, day do hh[d] = { p = { mat[2] }, s = { 0.1 } } end
+        ns.realm.items[mat[1]] = hh
+    end
+    ns.realm.items[DEG] = nil
+    _G.SkillRouteAPI = { version = 1,
+        DisenchantOf = function(id) return id == DEG and 7 or nil end,
+        NeverDisenchant = function() return false end,
+        DisenchantLoot = function(key) return key == 7 and { { DST, 0.75, 2, 5 }, { ESS, 0.25, 1, 2 } } or nil end,
+        AHPrice = function() return nil end }
+    ns.Data.clearCache(); ns.Value.clear()
+    local combat, bags = false, { [0] = {}, {}, {}, {}, {} }
+    _G.InCombatLockdown = function() return combat end
+    _G.IsPlayerSpell = function(id) return id == 13262 end
+    _G.GetSpellInfo = function(id) return id == 13262 and "Disenchant" or nil end
+    _G.NUM_BAG_SLOTS = 4
+    _G.C_Container = { GetContainerNumSlots = function(b) return bags[b] and 16 or 0 end,
+        GetContainerItemInfo = function(b, sl) return bags[b] and bags[b][sl] end }
+    local btn
+    for _, f in ipairs(frames) do
+        if f.scripts.PreClick then btn = f end
+    end
+    local attr = {}
+    btn.SetAttribute = function(_, k, v) attr[k] = v end
+    local led = ns.realm.ledger
+    ns.realm.ledger = G.clean(nil, wall)
+    G.bought(DEG, DEG, "Bracers of Dust", 2, 20000, "disenchant")
+    local link = "|cff1eff00|Hitem:8000::::::::|h[Bracers of Dust]|h|r"
+    bags[1][3] = { itemID = DEG, hyperlink = link }
+    bags[2][5] = { itemID = 9999, hyperlink = "|Hitem:9999|h[Rock]|h" }
+    E.onBags()
+    check(E.next and E.next.bag == 1 and E.next.slot == 3 and attr.type == "macro"
+        and attr.macrotext == "/cast Disenchant\n/use 1 3", "the next item to disenchant, as a macro")
+    check(ns.UI.scanLine():find("disenchant next: Bracers of Dust %(6g 41s vs resale none%)"), "the window names it")
+    -- in combat the macro is not touched; it is set when combat ends
+    combat = true
+    bags[1][3], bags[3][1] = nil, { itemID = DEG, hyperlink = link }
+    E.onBags()
+    check(attr.macrotext == "/cast Disenchant\n/use 1 3", "no attribute change in combat")
+    combat = false
+    E.onCombatEnd()
+    check(attr.macrotext == "/cast Disenchant\n/use 3 1", "set again after combat")
+    -- a press, then the cast: out of the ledger's stock with its value
+    btn.scripts.PreClick(btn)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 13262)
+    local b = ns.realm.ledger.buys[1]
+    check(b.left == 1 and b.de == 1 and b.deValue == 64125 and ns.UI.statusText():find("disenchanted Bracers of Dust"),
+        "a disenchant leaves the stock with its value")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 13262)
+    check(b.left == 1 and b.de == 1, "a disenchant not started by the button changes nothing")
+    btn.scripts.PreClick(btn)
+    clock = clock + E.ARMED_SECS + 1
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-5", 13262)
+    check(b.left == 1 and b.de == 1, "a disenchant long after the press is not that press's")
+    -- another version (suffix) of the item in the bags is not the bought one
+    local keep = bags[3][1]
+    bags[3][1] = { itemID = DEG, hyperlink = "|cff1eff00|Hitem:8000::::::::|h[Bracers of Dust of the Bear]|h|r" }
+    E.onBags()
+    check(E.next == nil, "a different version in the bags is not offered")
+    bags[3][1] = keep
+    E.onBags()
+    local lines = {}
+    G.report(function(l) lines[#lines + 1] = l end)
+    check(table.concat(lines, "\n"):find("disenchanted: 1 items worth about 6g 41s in materials, cost 1g 00s: profit about 5g 41s"),
+        "ledger: disenchanted items and their profit")
+    -- failing twice: skipped
+    btn.scripts.PreClick(btn)
+    fire("UNIT_SPELLCAST_FAILED", "player", "cast-3", 13262)
+    btn.scripts.PreClick(btn)
+    fire("UNIT_SPELLCAST_FAILED", "player", "cast-4", 13262)
+    check(b.deFails == 2 and E.next == nil and attr.macrotext == "", "an item that fails twice is skipped")
+    b.deFails = nil
+    -- resale wins: not offered
+    local hh = {}
+    for d = day - 5, day - 1 do hh[d] = { p = { 1000000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[DEG] = hh
+    ns.Data.clearCache(); ns.Value.clear()
+    E.onBags()
+    check(E.next == nil, "resale beats disenchanting: not offered")
+    -- no Disenchant spell: nothing
+    ns.realm.items[DEG] = nil
+    ns.Data.clearCache(); ns.Value.clear()
+    _G.IsPlayerSpell = function() return false end
+    E.onBags()
+    check(E.next == nil and attr.macrotext == "", "without Disenchant nothing is offered")
+    -- cost of one pick with full bags
+    _G.IsPlayerSpell = function(id) return id == 13262 end
+    for bg = 0, 4 do for sl = 1, 16 do bags[bg][sl] = bags[bg][sl] or { itemID = 9999, hyperlink = "|Hitem:9999|h[Rock]|h" } end end
+    local t0 = os.clock()
+    for _ = 1, 100 do E.pick() end
+    print(("disenchant next: %.2f ms per pick over 80 bag slots (Lua 5.1)"):format((os.clock() - t0) * 10))
+    ns.realm.ledger = led
+    _G.SkillRouteAPI, _G.C_Container, _G.InCombatLockdown, _G.IsPlayerSpell = nil, nil, nil, nil
+    ns.realm.items[DST], ns.realm.items[ESS], ns.realm.items[DEG] = savedMats[1], savedMats[2], savedMats[3]
+    ns.Data.clearCache(); ns.Value.clear()
+    E.onBags()
 end
 
 -- 0.2.43: the same deal staying on top is re-checked less often: 3 s, then 6, 12 and 30 s.

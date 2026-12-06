@@ -2,4 +2,5 @@
     <Binding name="FOREVERSNIPER_BUYNEXT" header="FOREVERSNIPER" category="ADDONS">
         ForeverSniper.BuyNext()
     </Binding>
+    <Binding name="CLICK ForeverSniperDEButton:LeftButton" header="FOREVERSNIPER" category="ADDONS"/>
 </Bindings>

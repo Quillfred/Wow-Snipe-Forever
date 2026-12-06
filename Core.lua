@@ -3,6 +3,7 @@ local addonName, ns = ...
 ForeverSniper = ns -- Bindings.xml calls ForeverSniper.BuyNext()
 BINDING_HEADER_FOREVERSNIPER = "Forever Sniper"
 BINDING_NAME_FOREVERSNIPER_BUYNEXT = "Buy next deal"
+_G["BINDING_NAME_CLICK ForeverSniperDEButton:LeftButton"] = "Disenchant next (bought gear)"
 
 ns.running = false
 
@@ -147,6 +148,7 @@ handlers.PLAYER_LOGIN = function()
     ns.AH.init()
     ns.Scan.init()
     ns.Buy.init()
+    ns.DE.init()
     if not ns.marketReady() then
         ns.print("building market data: market deals start after " .. ns.db.settings.minDays
             .. " days of scans; vendor deals work from the first scan, disenchant deals once materials have "
@@ -218,6 +220,22 @@ local function loaded(id, ok)
         end
     end
 end
+handlers.BAG_UPDATE_DELAYED = function()
+    ns.DE.onBags()
+end
+
+handlers.PLAYER_REGEN_ENABLED = function()
+    ns.DE.onCombatEnd()
+end
+
+handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
+    ns.DE.onCast(unit, spellID, true)
+end
+
+handlers.UNIT_SPELLCAST_FAILED = function(unit, _, spellID)
+    ns.DE.onCast(unit, spellID, false)
+end
+
 handlers.CHAT_MSG_SYSTEM = function(msg)
     ns.Buy.onSystemMessage(msg)
 end
