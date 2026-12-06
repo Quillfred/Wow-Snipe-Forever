@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.59.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.60.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -502,6 +502,28 @@ again". Now:
   ("the game dropped the press"), not after 2 s. If the press went through after all, the purchase
   is still counted.
   - A commodity confirm is left to its own answer, because pressing again there could buy twice.
+
+### Reposts, versions and the deal list (0.2.60)
+
+- **Sales by seller.** A full scan keeps its cheap listings with their sellers, and each seller's
+  total units of the item. At the next scan, a unit counts as sold only as far as its seller's total
+  fell. So a seller who cancels and reposts (at any price) no longer looks like sales. This makes
+  sale speed ("Sells") and the seen-sold price honest about undercutting reposters. Snapshots
+  saved before 0.2.60 have no sellers, so the first scan pair after updating counts no sales.
+- **Versions priced alike.** A random-suffix version listed within 10% of the cheapest listing of
+  3 or more of its item's other versions (from the last full scan) is priced like the item as a
+  whole. Its own higher listings are no proof it sells for more. It is a resale deal only if 5 or
+  more units of that version were seen sold, and it is valued at what they sold for (never above
+  its listings).
+  - Example: every Quicksilver Pendant version at about 1g 80s, Tigers listed at 4g+ but never
+    seen selling there: no deal. A Bandit belt dumped at 16s 50c with 5 others, whose Bandits sell
+    at about 76s: a deal, valued at 76s.
+  - The tooltip says so ("3 other versions listed at X-Y: valued at its own sales"), and so does
+    `/snipe price`. Misses list class: "priced like its other versions".
+- **List order.** Disenchant deals first, then vendor, then resale. Resales with 5 or more units of
+  their own seen sold come before those without, then by profit. The Buy next key buys the first.
+- **More than 8 deals.** The mouse wheel over the list scrolls it; the Item title shows which are
+  shown ("1-8 of 13: scroll for more").
 
 ## Not yet
 

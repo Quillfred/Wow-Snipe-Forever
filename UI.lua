@@ -16,7 +16,8 @@ local COLS = {
     { key = "profit", title = "Profit", x = 428, w = 62, j = "RIGHT" },
     { key = "speed", title = "Sells", x = 494, w = 34, j = "RIGHT" },
 }
-local frame, statusText, scanText, rows, startBtn, minSlider, minLabel, missedText
+local frame, statusText, scanText, rows, startBtn, minSlider, minLabel, missedText, headName
+local offset = 0 -- deals scrolled past (mouse wheel over the list)
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
 U.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on a Buy button
@@ -73,6 +74,9 @@ local function make()
         t:SetWidth(c.w)
         t:SetJustifyH(c.j)
         t:SetText(c.title)
+        if c.key == "name" then
+            headName = t
+        end
     end
     local rule = head:CreateTexture(nil, "ARTWORK")
     rule:SetColorTexture(1, 0.82, 0, 0.25)
@@ -83,7 +87,15 @@ local function make()
     rows = {}
     for i = 1, ROWS do
         rows[i] = U.makeRow(i, i == 1 and head or rows[i - 1].frame)
+        rows[i].frame:EnableMouseWheel(true)
+        rows[i].frame:SetScript("OnMouseWheel", function(_, delta)
+            U.scroll(delta)
+        end)
     end
+    frame:EnableMouseWheel(true)
+    frame:SetScript("OnMouseWheel", function(_, delta)
+        U.scroll(delta)
+    end)
     missedText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     missedText:SetPoint("BOTTOMLEFT", 12, 54)
     missedText:SetWidth(WIDTH - 24)
@@ -325,6 +337,10 @@ function U.evidence(d)
     if d.listedSince then
         parts[#parts + 1] = ("its cheapest listing seen for %s"):format(ns.ago(time() - d.listedSince))
     end
+    if d.cluster then
+        parts[#parts + 1] = ("%d other versions listed at %s-%s: valued at its own sales"):format(d.cluster.n,
+            ns.money(d.cluster.lo), ns.money(d.cluster.hi))
+    end
     return #parts > 0 and table.concat(parts, "; ") or nil
 end
 
@@ -526,6 +542,21 @@ function U.lastScanLine()
         l.source or "our", ago, l.rows, l.items, l.candidates, l.waitS)
 end
 
+-- The mouse wheel over the list: up (delta 1) shows earlier deals, down later ones.
+function U.scroll(delta)
+    offset = offset - delta
+    U.refresh()
+end
+
+function U.offset()
+    return offset
+end
+
+-- The Item column's title: with more deals than rows, which are shown and that the wheel shows the rest.
+function U.listHead(n, at)
+    return n > ROWS and ("Item  |cffffd100%d-%d of %d: scroll for more|r"):format(at + 1, at + ROWS, n) or "Item"
+end
+
 function U.refresh()
     if not (frame and frame:IsShown()) then
         return
@@ -533,9 +564,11 @@ function U.refresh()
     startBtn:SetText(ns.running and "Stop" or "Start")
     scanText:SetText(U.scanLine() .. "\n" .. U.lastScanLine())
     local list = ns.Deals.list
+    offset = math.max(0, math.min(offset, #list - ROWS))
     for i = 1, ROWS do
-        U.fillRow(rows[i], list[i], i == 1 and #list == 0 and "|cff888888no deals right now|r" or nil)
+        U.fillRow(rows[i], list[offset + i], i == 1 and #list == 0 and "|cff888888no deals right now|r" or nil)
     end
+    headName:SetText(U.listHead(#list, offset))
     -- The last missed deal, under the list.
     local m = ns.Deals.missed[1]
     missedText:SetText(m and ("|cffff8040missed %d|r, last: %s +%s%s, gone by %s (up %s+)"):format(

@@ -393,73 +393,102 @@ function P.nextUnit(rows, qty)
     return nil
 end
 
--- Sale speed: units at or below a price, from rows sorted cheapest first.
-function P.unitsAtOrBelow(rows, level)
-    local n = 0
-    for i = 1, #rows do
-        if rows[i].u > level then
-            break
-        end
-        n = n + rows[i].c
-    end
-    return n
-end
+-- Sales between two full scans, by seller. A scan keeps its cheap listings (up to `level`) as
+-- { price, units, seller } entries, and each of those sellers' total units of the item at any
+-- price. At the next scan a seller's cheap units count as sold only as far as their total fell:
+-- a cancel and repost (any price) by the same seller nets out, so a reposting seller no longer
+-- looks like sales. Buyers take the cheapest, so the units gone are priced cheapest first.
+-- (A cancel without a repost, or an expiry, still looks like a sale: hence SNAP_MAX.)
 
--- Units the market took between two scans: the cheap units of the first that are gone.
--- (New cheap listings hide sales, so this errs low; expiries make it err high, hence SNAP_MAX.)
-function P.soldBetween(prevUnits, unitsNow)
-    return math.max(0, prevUnits - unitsNow)
-end
-
--- A scan's cheap price levels, for the next scan: { u1, c1, u2, c2, ... } (flat: small when saved)
--- up to `level`, at most SNAP_ROWS levels.
-function P.levels(rows, level)
-    local out = {}
+-- A scan's cheap listings for the next scan: levels { u1, c1, s1, ... } (flat, at most SNAP_ROWS
+-- entries: saved), sellers { name, ... } (s indexes it; "" when unknown), totals { units, ... }.
+function P.snapLevels(rows, level)
+    local levels, sellers, idx = {}, {}, {}
     for i = 1, #rows do
         local r = rows[i]
+        local n = #levels
         if r.u > level then
             break
         end
-        if out[#out - 1] == r.u then
-            out[#out] = out[#out] + r.c
-        elseif #out < 2 * P.SNAP_ROWS then
-            out[#out + 1], out[#out + 2] = r.u, r.c
+        local o = r.o or ""
+        local si = idx[o]
+        if n > 0 and levels[n - 2] == r.u and levels[n] == si then
+            levels[n - 1] = levels[n - 1] + r.c
+        elseif n < 3 * P.SNAP_ROWS then
+            if not si then
+                sellers[#sellers + 1] = o
+                si = #sellers
+                idx[o] = si
+            end
+            levels[n + 1], levels[n + 2], levels[n + 3] = r.u, r.c, si
         else
             break
         end
     end
-    return out
+    local totals = {}
+    for s = 1, #sellers do
+        totals[s] = 0
+    end
+    for i = 1, #rows do
+        local si = idx[rows[i].o or ""]
+        if si then
+            totals[si] = totals[si] + rows[i].c
+        end
+    end
+    return levels, sellers, totals
 end
 
--- What the units gone since the last look sold for: per price level of the last look, the units
--- fewer at that price now. Returns their median price (by units) and how many, or nil.
--- (Buyers take the cheapest, so these are the prices that clear; new listings at a price hide
--- sales there, so this errs low on the count, never on the price.)
-function P.soldPrices(prevLevels, rows)
-    if not prevLevels or #prevLevels == 0 then
+-- Units sold since the snapshot (snapLevels' fields on snap), and their median price (by units)
+-- and count when any sold. nil when the snapshot has no seller data (an older save).
+function P.salesBetween(snap, rows)
+    local lv, sellers, totals = snap.levels, snap.sellers, snap.totals
+    if type(lv) ~= "table" or type(sellers) ~= "table" or type(totals) ~= "table" then
         return nil
     end
-    local now = {}
+    local idx = {}
+    for s, o in ipairs(sellers) do
+        idx[o] = s
+    end
+    local at, total = {}, {} -- per seller: units now at each price, and in all
     for i = 1, #rows do
-        now[rows[i].u] = (now[rows[i].u] or 0) + rows[i].c
+        local s = idx[rows[i].o or ""]
+        if s then
+            total[s] = (total[s] or 0) + rows[i].c
+            local t = at[s]
+            if not t then
+                t = {}
+                at[s] = t
+            end
+            t[rows[i].u] = (t[rows[i].u] or 0) + rows[i].c
+        end
+    end
+    local fell = {} -- per seller: how far their total fell (reposts net out)
+    for s = 1, #sellers do
+        fell[s] = math.max(0, (totals[s] or 0) - (total[s] or 0))
     end
     local gone, n = {}, 0
-    for i = 1, #prevLevels - 1, 2 do
-        local u = prevLevels[i]
-        local g = prevLevels[i + 1] - (now[u] or 0)
+    for i = 1, #lv - 2, 3 do -- cheapest first
+        local u, c, s = lv[i], lv[i + 1], lv[i + 2]
+        local t = at[s]
+        local still = math.min(t and t[u] or 0, c)
+        if still > 0 then
+            t[u] = t[u] - still -- each unit still listed answers one entry only
+        end
+        local g = math.min(c - still, fell[s] or 0)
         if g > 0 then
+            fell[s] = fell[s] - g
             gone[#gone + 1] = { u, g }
             n = n + g
         end
     end
     if n == 0 then
-        return nil
+        return 0
     end
     local half, acc = n / 2, 0
-    for _, g in ipairs(gone) do -- cheapest first
+    for _, g in ipairs(gone) do
         acc = acc + g[2]
         if acc >= half then
-            return g[1], n
+            return n, g[1], n
         end
     end
 end

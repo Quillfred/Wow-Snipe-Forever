@@ -194,9 +194,41 @@ do -- sale speed
         "watched time kept for /snipe price")
     check(P.marketValue({ [2] = { p = { 100 }, s = { 0.1 }, sold = 5, secs = 9000 }, [11] = { p = { 100 }, s = { 0.1 } } }, 11).rate == nil,
         "sales older than 7 days ignored")
-    local r = { { u = 10, c = 3 }, { u = 12, c = 2 }, { u = 20, c = 9 } }
-    check(P.unitsAtOrBelow(r, 12) == 5 and P.unitsAtOrBelow(r, 9) == 0, "units at or below")
-    check(P.soldBetween(5, 2) == 3 and P.soldBetween(2, 5) == 0, "sold between scans")
+    -- 0.2.60: sales by seller. A snapshot keeps the cheap listings with their sellers and each
+    -- seller's total units; a unit counts as sold only as far as its seller's total fell.
+    local function R(t) local o = {} for i, x in ipairs(t) do o[i] = { u = x[1], c = x[2], o = x[3] } end return o end
+    local function snapOf(rows, level)
+        local lv, sl, tt = P.snapLevels(R(rows), level)
+        return { levels = lv, sellers = sl, totals = tt }
+    end
+    local sn = snapOf({ { 10, 3, "a" }, { 12, 2, "b" }, { 20, 9, "a" } }, 12)
+    check(table.concat(sn.levels, ",") == "10,3,1,12,2,2" and table.concat(sn.sellers, ",") == "a,b"
+        and table.concat(sn.totals, ",") == "12,2", "snapshot: cheap listings with sellers, and each seller's total")
+    local sold, gp, gn = P.salesBetween(sn, R({ { 10, 1, "a" }, { 20, 9, "a" } }))
+    check(sold == 4 and gp == 10 and gn == 4, "2 of a's and b's 2 gone, totals fell: 4 sold, median 10")
+    sold = P.salesBetween(sn, R({ { 11, 3, "a" }, { 12, 2, "b" }, { 20, 9, "a" } }))
+    check(sold == 0, "a reposted cheaper (same total): no sale")
+    sold = P.salesBetween(sn, R({ { 15, 3, "a" }, { 12, 2, "b" }, { 20, 9, "a" } }))
+    check(sold == 0, "a reposted dearer, above the cheap level (same total): no sale")
+    sold, gp = P.salesBetween(sn, R({ { 9, 2, "c" }, { 12, 2, "b" }, { 20, 9, "a" } }))
+    check(sold == 3 and gp == 10, "another seller undercuts, a's 3 cheap gone: 3 sold")
+    sold = P.salesBetween(sn, R({ { 12, 2, "b" }, { 20, 9, "a" }, { 25, 3, "a" } }))
+    check(sold == 0, "a's cheap units gone but a still lists as many (repost): no sale")
+    sold, gp = P.salesBetween(sn, R({ { 12, 2, "b" }, { 20, 9, "a" }, { 25, 2, "a" } }))
+    check(sold == 1 and gp == 10, "a's total fell by 1: only 1 of its 3 cheap ones sold")
+    sold = P.salesBetween(sn, R({}))
+    check(sold == 5, "all gone: every cheap unit sold")
+    sold = P.salesBetween(sn, R({ { 10, 3, "a" }, { 12, 2, "b" }, { 20, 8, "a" } }))
+    check(sold == 0, "a sold a dear one, its cheap ones still listed: no cheap sale")
+    check(table.concat(snapOf({ { 10, 1, "a" }, { 10, 2, "a" } }, 10).levels, ",") == "10,3,1",
+        "snapshot: one seller's listings at one price kept as one")
+    check(P.salesBetween({ levels = { 10, 3 } }, {}) == nil, "an older snapshot without sellers: no count")
+    local same = snapOf({ { 10, 1, "a" }, { 10, 1, "b" }, { 10, 1, "a" } }, 10)
+    check(P.salesBetween(same, R({ { 10, 1, "a" }, { 10, 1, "b" } })) == 1, "the same price twice for one seller: no double count")
+    local many = {}
+    for i = 1, 10 do many[i] = { i, 1, "s" .. i } end
+    check(#snapOf(many, 100).levels == 3 * P.SNAP_ROWS, "snapshot: at most SNAP_ROWS listings kept")
+    check(snapOf({ { 10, 1 } }, 10).sellers[1] == "", "an unknown seller is kept as one")
     check(P.speedCap(2.4, 3) == 7 and P.speedCap(nil, 3) == 0, "speed cap")
     local clean, bad = P.cleanDays({ [10] = { p = {}, s = {}, sold = 3, secs = 100 }, [11] = { p = { 5 }, s = { 0.1 }, sold = -1 } }, 12)
     check(clean[10].sold == 3 and clean[11].sold == nil and bad == 1, "sales kept and checked in saved data")
@@ -544,38 +576,45 @@ for _, c in ipairs(calls) do
         check(false, "purchase call outside a key press")
     end
 end
--- Best profit first: gear (95g - 30s deposit - 30g = 64.7g) > commodity (20 x (1.9g - 60c) - 16g = 21.88g)
--- > vendor (20g - 10g).
-check(ns.Deals.list[1].id == GEAR and ns.Deals.list[1].profit == 647000 and ns.Deals.list[2].id == COMMODITY
-    and ns.Deals.list[2].profit == 218800 and ns.Deals.list[3].id == VENDOR, "best profit first, exact profits")
+-- 0.2.60: vendor before resale; resales by profit: gear (95g - 30s deposit - 30g = 64.7g) >
+-- commodity (20 x (1.9g - 60c) - 16g = 21.88g).
+check(ns.Deals.list[1].id == VENDOR and ns.Deals.list[2].id == GEAR and ns.Deals.list[2].profit == 647000
+    and ns.Deals.list[3].id == COMMODITY and ns.Deals.list[3].profit == 218800, "vendor first, then resale by profit, exact profits")
+-- Buy on a deal's own row: here gear, then the commodity (Buy next would take the vendor deal first).
+local function pressId(id)
+    inPress = true
+    ns.Buy.press(id)
+    inPress = false
+end
 
--- Buy next: gear buys with one press, at the checked price.
-press()
+-- Gear buys with one press, at the checked price.
+pressId(GEAR)
 local bids = callsNamed("PlaceBid")
 check(#bids == 1 and bids[1].args[1] == 777 and bids[1].args[2] == 300000 and bids[1].inPress, "press buys gear at checked price")
-press()
+pressId(GEAR)
 check(#callsNamed("PlaceBid") == 1, "no second purchase while the first is unanswered")
 fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 777)
 check(ns.Buy.stats.bought == 1, "purchase recorded")
 searchResults[GEAR] = { item = { { 1100000, 1, 778 } } } -- the cheap one is gone
 tick(10)
-check(ns.Deals.list[1].id == COMMODITY and #ns.Deals.list == 2, "bought gear re-checked and dropped")
+check(ns.Deals.list[1].id == VENDOR and ns.Deals.list[2].id == COMMODITY and #ns.Deals.list == 2,
+    "bought gear re-checked and dropped")
 check(ns.Deals.missedCount == 0, "our own purchase is not a missed deal")
 
 -- Commodity: quote, then confirm; a quote that rose too much is cancelled.
 -- (Two presses: onePress 0. One-press is tested after the buy test.)
 ns.db.settings.onePress = 0
-press()
+pressId(COMMODITY)
 check(#callsNamed("StartCommoditiesPurchase") == 1, "quote asked")
-press()
+pressId(COMMODITY)
 check(#callsNamed("ConfirmCommoditiesPurchase") == 0, "no confirm before the quote")
 fire("COMMODITY_PRICE_UPDATED", 9000, 180000) -- 12.5% above what was seen
-press()
+pressId(COMMODITY)
 check(#callsNamed("ConfirmCommoditiesPurchase") == 0 and #callsNamed("CancelCommoditiesPurchase") == 1, "risen quote cancelled")
 tick(10)
-press()
+pressId(COMMODITY)
 fire("COMMODITY_PRICE_UPDATED", 8000, 160000)
-press()
+pressId(COMMODITY)
 local conf = callsNamed("ConfirmCommoditiesPurchase")
 check(#conf == 1 and conf[1].args[1] == COMMODITY and conf[1].args[2] == 20 and conf[1].inPress, "good quote confirmed in a press")
 fire("COMMODITY_PURCHASE_SUCCEEDED")
@@ -699,7 +738,8 @@ do -- sale speed from the two scans 921 s apart
     local s1, sc = ns.realm.snap[10001], ns.realm.snap[COMMODITY]
     check(sit10001 and s1.sitSince == sit10001 and s1.sitSince < s1.at, "cheapest level unchanged: its sitting time kept")
     check(sc.sitU == 8000 and sc.sitC == 16 and sc.sitSince == sc.at, "cheapest level changed: sitting from this scan")
-    check(#s1.levels % 2 == 0 and #s1.levels <= 2 * ns.Pricing.SNAP_ROWS, "levels saved flat and capped")
+    check(#s1.levels % 3 == 0 and #s1.levels <= 3 * ns.Pricing.SNAP_ROWS and #s1.sellers == #s1.totals,
+        "listings saved flat, with sellers, capped")
 end
 
 -- Test buy: buys one, capped.
@@ -3277,18 +3317,6 @@ end
 -- resale deal; (3) the evidence is in the tooltip and /snipe price.
 do
     local Dl, V, U = ns.Deals, ns.Value, ns.UI
-    local function lvl(rows) local o = {} for i, r in ipairs(rows) do o[i] = { u = r[1], c = r[2] } end return o end
-    local lv = P.levels(lvl({ { 100, 1 }, { 100, 1 }, { 150, 3 }, { 200, 5 }, { 300, 1 } }), 250)
-    check(table.concat(lv, ",") == "100,2,150,3,200,5", "levels: units summed per price, up to the level: " .. table.concat(lv, ","))
-    local many = {}
-    for i = 1, 10 do many[i] = { u = i, c = 1 } end
-    check(#P.levels(many, 100) == 2 * P.SNAP_ROWS, "levels: at most SNAP_ROWS kept")
-    local gp, gn = P.soldPrices({ 100, 2, 150, 3, 200, 5 }, lvl({ { 150, 1 }, { 200, 5 }, { 250, 2 } }))
-    check(gp == 100 and gn == 4, "sold prices: 2 gone at 100, 2 at 150: median 100 of 4")
-    gp, gn = P.soldPrices({ 100, 1, 150, 3 }, lvl({ { 150, 1 } }))
-    check(gp == 150 and gn == 3, "sold prices: the median is by units")
-    check(P.soldPrices({ 100, 2 }, lvl({ { 100, 2 } })) == nil and P.soldPrices(nil, {}) == nil
-        and P.soldPrices({}, {}) == nil, "nothing gone: no sold price")
     -- 14 days of sold prices, recent days weigh more
     local function hist(price, goneAt, goneN, days)
         local h = {}
@@ -3372,14 +3400,15 @@ do
     seen[1] = wall - Dl.SEEN_KEEP - 1
     seen.x = wall
     seen[2] = "bad"
-    ns.realm.snap[GS] = { at = wall, level = 1, units = 1, levels = { 1, 2, 3 }, sitU = 5, sitC = "x", sitSince = wall }
+    ns.realm.snap[GS] = { at = wall, level = 1, levels = { 1, 2, 3 }, sellers = { "a", "b" }, totals = { 1 }, sitU = 5, sitC = "x", sitSince = wall }
     local raw = ns.db
     ns.Data.load(raw, today)
     seen = ns.realm.seenAuctions
     check(seen[1] == nil and seen.x == nil and seen[2] == nil and seen[9901] == wall - 13 * 3600,
         "saved first-seen times: old and bad dropped")
     local sn = ns.realm.snap[GS]
-    check(sn and sn.levels == nil and sn.sitU == nil and sn.sitSince == nil, "a bad saved level or sitting time is dropped")
+    check(sn and sn.levels == nil and sn.sellers == nil and sn.totals == nil and sn.sitU == nil and sn.sitSince == nil,
+        "a bad saved listing or sitting time is dropped")
     ns.realm.snap[GS] = nil
     -- commodity: its cheapest level unchanged for 13 h
     local realC, realSnap = searchResults[COMMODITY], ns.realm.snap[COMMODITY]
@@ -3555,6 +3584,131 @@ do
     A.open = realOpen
     AHs.IsThrottledMessageSystemReady = realReady
     Dl.clear()
+end
+
+-- 0.2.60: the list's order (disenchant, vendor, resale; resales with their own sales first), the
+-- mouse wheel past 8 rows, and a version priced like its item's other versions.
+do
+    local Dl, U, V = ns.Deals, ns.UI, ns.Value
+    local function deal(id, reason, profit, soldN) return { id = id, reason = reason, profit = profit, soldN = soldN } end
+    local l = { deal(1, "market", 900000), deal(2, "market", 100000, P.SOLD_MIN), deal(3, "vendor", 50000),
+        deal(4, "disenchant", 10000), deal(5, "market", 200000, P.SOLD_MIN - 1), deal(6, "vendor", 90000),
+        { id = 7, reason = "test", test = true, profit = 0 } }
+    table.sort(l, Dl.before)
+    local order = {}
+    for i, d in ipairs(l) do order[i] = d.id end
+    check(table.concat(order, ",") == "7,4,6,3,2,1,5",
+        "test, disenchant, vendor, then resale: with its own sales first, then by profit: " .. table.concat(order, ","))
+    -- more deals than rows: the wheel scrolls, the title says which are shown
+    if not U.isShown() then fire("AUCTION_HOUSE_SHOW") end
+    local real = Dl.list
+    local fake = {}
+    for i = 1, 13 do
+        fake[i] = { id = 14000 + i, kind = "item", name = "Fake " .. i, unit = 100, profit = 1000 * (14 - i),
+            reason = "vendor", checkedAt = clock, auctions = { { u = 100 } } }
+    end
+    Dl.list = fake
+    U.refresh()
+    local rows = U.rows()
+    check(rows[1].deal == fake[1] and U.offset() == 0, "the list starts at the top")
+    U.scroll(-1)
+    check(rows[1].deal == fake[2] and rows[8].deal == fake[9], "wheel down: one deal further")
+    U.scroll(-10)
+    check(U.offset() == 5 and rows[8].deal == fake[13], "no further than the last deal")
+    check(U.listHead(13, 5):find("6-13 of 13", 1, true) and U.listHead(8, 0) == "Item", "the title says which are shown")
+    U.scroll(10)
+    check(U.offset() == 0 and rows[1].deal == fake[1], "wheel up: back to the top")
+    Dl.list = real
+    U.refresh()
+    -- a version priced like its item's other versions
+    local CB = 14101
+    items[CB] = { name = "Cluster Belt", vendor = 100, gearLevel = 25, classID = 4, quality = 2 }
+    local function lk(sfx) return "|cff1eff00|Hitem:14101::::::::25|h[Cluster Belt " .. sfx .. "]|h|r" end
+    local function hist(price, gone, goneDays)
+        local h = {}
+        for d = today - 5, today - 1 do
+            h[d] = { p = { price }, s = { 0.1 }, sold = 20, secs = 7200 }
+            if gone and d >= today - (goneDays or 5) then h[d].gp, h[d].gn = { gone }, { 2 } end
+        end
+        return h
+    end
+    local bandit = CB .. ":of the Bandit"
+    local others = { ["of the Boar"] = 165000, ["of the Eagle"] = 170000, ["of the Whale"] = 179000, ["of the Owl"] = 880000 }
+    for sfx, u in pairs(others) do
+        ns.realm.items[CB .. ":" .. sfx] = hist(u)
+        ns.realm.snap[CB .. ":" .. sfx] = { at = wall, level = u, sitU = u, sitC = 1, sitSince = wall }
+    end
+    local function setup(gone, goneDays)
+        ns.realm.items[bandit] = hist(790000, gone, goneDays)
+        ns.Data.clearCache(); V.clear(); Dl.clear()
+    end
+    searchResults[CB] = { item = { { 165000, 1, 9991, lk("of the Bandit") }, { 790000, 1, 9992, lk("of the Bandit") } } }
+    local function recheck()
+        local why
+        clock = clock + 30
+        Dl.check(CB, true, nil, function(_, w) why = w end)
+        tick(10)
+        return Dl.get(CB), why
+    end
+    setup()
+    check(#V.versions(CB) == 5, "the item's versions are known")
+    local n, lo, hi = Dl.cluster(CB, bandit, 165000)
+    check(n == 3 and lo == 165000 and hi == 179000, "3 other versions within 10% (the Owl is not)")
+    local fails0 = Dl.failWhy["priced like its other versions"] or 0
+    local d, why = recheck()
+    check(d == nil and tostring(why):find("listed like 3 other versions", 1, true),
+        "priced like 3 other versions, no sales of its own: no resale deal: " .. tostring(why))
+    check(Dl.failWhy["priced like its other versions"] == fails0 + 1, "misses: its own class")
+    setup(760000)
+    d = recheck()
+    check(d and d.reason == "market" and d.market == 760000 and d.cluster and d.cluster.n == 3,
+        "its own sales at 76g: a deal, valued at what it sold for")
+    local ev = U.evidence(d)
+    check(ev and ev:find("3 other versions listed at", 1, true), "the tooltip says why: " .. tostring(ev))
+    setup(150000)
+    check(recheck() == nil, "its own sales under the listing: no deal")
+    setup(760000, 2)
+    check(recheck() == nil, "4 of its own seen sold (under SOLD_MIN): no deal yet")
+    -- sold for more than it is listed for: valued at the listings, never above them
+    local realRows = searchResults[CB]
+    searchResults[CB] = { item = { { 165000, 1, 9991, lk("of the Bandit") } } }
+    setup(900000)
+    d = recheck()
+    check(d and d.market == 790000, "sold above its listings: valued at the listings: " .. tostring(d and d.market))
+    searchResults[CB] = realRows
+    -- two others near it: no cluster, judged by its listings as before
+    ns.realm.snap[CB .. ":of the Whale"].sitU = 250000
+    setup()
+    d = recheck()
+    check(d and d.cluster == nil and d.market and d.market >= 750000, "only 2 others near it: judged as before")
+    ns.realm.snap[CB .. ":of the Whale"].sitU = 179000
+    -- /snipe price says it
+    ns.realm.snap[bandit] = { at = wall, level = 1, sitU = 165000, sitC = 1, sitSince = wall }
+    local out = {}
+    local realPrint = ns.print
+    ns.print = function(t) out[#out + 1] = t end
+    SlashCmdList.FOREVERSNIPER("price " .. lk("of the Bandit"))
+    ns.print = realPrint
+    local txt = table.concat(out, "\n")
+    check(txt:find("3 other versions' cheapest within 10%", 1, true) and txt:find("needs 5 of its own", 1, true),
+        "/snipe price: the other versions near it:\n" .. txt)
+    -- a saved snapshot of the new form survives a load
+    ns.realm.snap[bandit] = { at = wall, level = 200, levels = { 100, 2, 1 }, sellers = { "a", "b" }, totals = { 5 } }
+    ns.realm.snap[bandit .. "x"] = { at = wall, level = 200, levels = { 100, 2, 1 }, sellers = { 7 }, totals = { 5 } }
+    ns.Data.load(ns.db, today)
+    check(ns.realm.snap[bandit].levels == nil and ns.realm.snap[bandit .. "x"].sellers == nil,
+        "a saved snapshot with totals short or a seller not a name: its listings dropped")
+    ns.realm.snap[bandit .. "x"] = nil
+    local valid = { at = wall, level = 200, levels = { 100, 2, 1, 150, 1, 2 }, sellers = { "a", "" }, totals = { 5, 1 } }
+    ns.realm.snap[bandit] = valid
+    ns.Data.load(ns.db, today)
+    local kept = ns.realm.snap[bandit]
+    check(kept and kept.levels and #kept.levels == 6 and kept.sellers[2] == "" and kept.totals[1] == 5, "a good saved snapshot is kept")
+    for sfx in pairs(others) do
+        ns.realm.items[CB .. ":" .. sfx], ns.realm.snap[CB .. ":" .. sfx] = nil, nil
+    end
+    ns.realm.items[bandit], ns.realm.snap[bandit] = nil, nil
+    ns.Data.clearCache(); V.clear(); Dl.clear()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

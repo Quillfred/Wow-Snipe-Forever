@@ -358,6 +358,13 @@ function V.hasVersions(id)
     return versionIndex[id] ~= nil
 end
 
+-- The price keys of an item's versions (random suffixes) with saved history.
+local NONE = {}
+function V.versions(id)
+    buildIndex()
+    return versionIndex[id] or NONE
+end
+
 function V.cheapestVersion(id, day)
     local c = cheapest[id]
     if c ~= nil then

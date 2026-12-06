@@ -162,24 +162,33 @@ function D.load(raw, day)
                     items = items + 1
                 end
             end
-            -- last look at each item's cheap units, for sale speed: { at, level, units }
+            -- last look at each item's cheap listings, for sale speed and sold prices:
+            -- { at, level, levels = { u, c, s, ... }, sellers = { name }, totals = { units }, sit* }
             if type(r.snap) ~= "table" then
                 r.snap = {}
             end
             for id, sn in pairs(r.snap) do
-                if not P.validKey(id) or type(sn) ~= "table" or not P.finite(sn.at) or not P.finite(sn.level)
-                    or not P.finite(sn.units) or sn.units < 0 then
+                if not P.validKey(id) or type(sn) ~= "table" or not P.finite(sn.at) or not P.finite(sn.level) then
                     r.snap[id] = nil
                 else
-                    -- 0.2.56: price levels (sold prices) and the cheapest level's sitting time; a bad one is dropped
-                    local ok = type(sn.levels) == "table" and #sn.levels % 2 == 0
-                    for _, x in ipairs(ok and sn.levels or {}) do
-                        if not P.finite(x) or x < 0 then
+                    sn.units = nil -- before 0.2.60: cheap units of all sellers together
+                    -- 0.2.60: listings by seller (a repost is no sale); a bad or older one is dropped
+                    local lv, sl, tt = sn.levels, sn.sellers, sn.totals
+                    local ok = type(lv) == "table" and type(sl) == "table" and type(tt) == "table"
+                        and #lv % 3 == 0
+                    for i = 1, ok and #lv or 0, 3 do
+                        local u, c, si = lv[i], lv[i + 1], lv[i + 2]
+                        if not (P.finite(u) and u >= 0 and P.finite(c) and c > 0 and P.finite(si) and sl[si]) then
+                            ok = false
+                        end
+                    end
+                    for i = 1, ok and #sl or 0 do
+                        if type(sl[i]) ~= "string" or not P.finite(tt[i]) or tt[i] < 0 then
                             ok = false
                         end
                     end
                     if not ok then
-                        sn.levels = nil
+                        sn.levels, sn.sellers, sn.totals = nil, nil, nil
                     end
                     if not (P.finite(sn.sitU) and P.finite(sn.sitC) and P.finite(sn.sitSince)) then
                         sn.sitU, sn.sitC, sn.sitSince = nil, nil, nil

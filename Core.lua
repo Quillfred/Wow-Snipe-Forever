@@ -419,6 +419,13 @@ local function priceReport(id, arg, out)
         if sn and sn.sitSince then
             out(("  cheapest listing %s, unchanged for %s (%d h or more: no resale deal)"):format(ns.money(sn.sitU),
                 ns.ago(time() - sn.sitSince), s.sittingHours))
+            local n, lo, hi = ns.Deals.cluster(id, key, sn.sitU)
+            if n > 0 then
+                out(("  %d other versions' cheapest within %d%% of it (%s-%s)%s"):format(n, ns.Deals.CLUSTER_GAP * 100,
+                    ns.money(lo), ns.money(hi), n >= ns.Deals.CLUSTER_MIN
+                        and (": priced like the item as a whole; a resale needs %d of its own seen sold"):format(P.SOLD_MIN)
+                        or ""))
+            end
         end
         local st, nSold, nExp = ns.Ledger.sellThrough(key)
         local rate = m.rate and st and m.rate * st or m.rate

@@ -240,13 +240,33 @@ function L.checkQuick(priorityOnly)
     end
 end
 
-local function sortList()
-    table.sort(L.list, function(a, b)
-        if a.test ~= b.test then
-            return a.test == true
-        end
+-- The list's order: a test first; then disenchant, vendor, resale; resales with sales of their
+-- own seen (SOLD_MIN units: proof they sell, not only listings) before those without; then profit.
+L.TYPE_ORDER = { test = 0, disenchant = 1, vendor = 2, market = 3 }
+function L.proven(d)
+    return d.reason == "market" and (d.soldN or 0) >= P.SOLD_MIN
+end
+
+function L.before(a, b)
+    if a.test ~= b.test then
+        return a.test == true
+    end
+    local ra, rb = L.TYPE_ORDER[a.reason] or 4, L.TYPE_ORDER[b.reason] or 4
+    if ra ~= rb then
+        return ra < rb
+    end
+    local pa, pb = L.proven(a), L.proven(b)
+    if pa ~= pb then
+        return pa
+    end
+    if a.profit ~= b.profit then
         return a.profit > b.profit
-    end)
+    end
+    return a.id < b.id
+end
+
+local function sortList()
+    table.sort(L.list, L.before)
 end
 
 local function remove(id)
@@ -288,6 +308,30 @@ end
 function L.listedSince(auctionID)
     local seen = ns.realm and ns.realm.seenAuctions
     return seen and auctionID and seen[auctionID] or nil
+end
+
+-- A version listed at about the same price as CLUSTER_MIN or more of its item's other versions
+-- (their cheapest listings at the last full scan, within CLUSTER_GAP) is priced like the item as a
+-- whole, not like its suffix. Its higher listings are no proof it sells for more: it stays a resale
+-- deal only on its own sales (SOLD_MIN units seen sold), valued at what they sold for.
+L.CLUSTER_GAP = 0.10
+L.CLUSTER_MIN = 3
+function L.cluster(id, key, price)
+    local snap = ns.realm and ns.realm.snap
+    local n, lo, hi = 0, nil, nil
+    if not snap or key == id then
+        return n
+    end
+    for _, k in ipairs(ns.Value.versions(id)) do
+        local sn = k ~= key and snap[k]
+        local u = sn and sn.sitU
+        if u and math.abs(u - price) <= price * L.CLUSTER_GAP then
+            n = n + 1
+            lo = (lo and lo < u) and lo or u
+            hi = (hi and hi > u) and hi or u
+        end
+    end
+    return n, lo, hi
 end
 
 -- Listed unsold for sittingHours: nobody buys it at that price, so it is no resale deal.
@@ -377,7 +421,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         end
         valOfRow[r], keyOf[r] = v, key
     end
-    local auctions, valued, sat
+    local auctions, valued, sat, shared
+    local clusterOf = {} -- row -> { n, lo, hi } or false (worked out once per check)
     for _ = 1, 8 do
         auctions, valued = {}, false
         local perKey, spend, resold = {}, 0, {}
@@ -399,6 +444,22 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                 sat = sat or since
                 limit, reason, worth, cap, deRoom, deFull = judge(setmetatable({ market = false }, { __index = v }), s)
             end
+            local cl
+            if reason == "market" and not r.own then
+                cl = clusterOf[r]
+                if cl == nil then
+                    local n, lo, hi = L.cluster(id, key, r.u)
+                    cl = n >= L.CLUSTER_MIN and { n = n, lo = lo, hi = hi } or false
+                    clusterOf[r] = cl
+                end
+                if cl then
+                    -- priced like its other versions: only its own sales say it is worth more
+                    shared = shared or cl
+                    local sp = (v.soldN or 0) >= P.SOLD_MIN and v.soldPrice or nil
+                    v = setmetatable({ market = sp and math.min(v.market, sp) or false, soldLower = sp and true }, { __index = v })
+                    limit, reason, worth, cap, deRoom, deFull = judge(v, s)
+                end
+            end
             if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and spend + r.u <= money
                 and worth - r.u >= ns.Value.minProfit(reason, s, id)
                 and (perKey[key] or 0) + (copiesBought[id] or 0) < cap
@@ -410,7 +471,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                 auctions[#auctions + 1] = { auctionID = r.auctionID, u = r.u, c = r.c, worth = worth, reason = reason,
                     market = v.market, rate = v.rate, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
-                    link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since }
+                    link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since,
+                    cluster = reason == "market" and cl or nil }
             end
         end
         local picked, tightened = {}, false
@@ -445,6 +507,10 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         if sat then
             return nil, ("cheapest listed %.0f h unsold"):format((time() - sat) / 3600)
         end
+        if shared then
+            return nil, ("listed like %d other versions (%s-%s), too few sales of its own"):format(shared.n,
+                ns.money(shared.lo), ns.money(shared.hi))
+        end
         return nil, "no listing under the limit"
     end
     -- The next press buys the first (cheapest) auction; the profit is the whole set's.
@@ -469,6 +535,7 @@ function L.setTotals(d)
     d.market, d.rate, d.room, d.full = a.market, a.rate, a.room, a.full
     L.nameOf(d)
     d.soldPrice, d.soldN, d.soldLower, d.listedSince = a.soldPrice, a.soldN, a.soldLower, a.since
+    d.cluster = a.cluster
     local profit, cost, each = 0, 0, nil
     for _, x in ipairs(d.auctions) do
         profit, cost = profit + x.worth - x.u, cost + x.u
@@ -589,6 +656,8 @@ local function diagnose(id, res, why, val, valOf, seen, hint)
         cls = "profit under the minimum"
     elseif why and why:find("^cheapest listed") then
         cls = "cheapest listed unsold for hours"
+    elseif why and why:find("^listed like") then
+        cls = "priced like its other versions"
     elseif not lim then
         cls = "no value at check"
     elseif r.u > lim then
