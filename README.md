@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.78.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.79.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -821,6 +821,14 @@ list is built in; it asks the game.
 - `/snipe price <item>` shows "vendor 25s 00c (no merchant buys it)", or "(game tooltip: not
   known)" when it can't tell yet. Check it on Blinding Powder and on a normal item.
 - The bags (0.2.77) and AH prices held under the vendor price stay as further checks.
+
+### A tooltip of a name alone is whole (0.2.79)
+
+Blinding Powder's tooltip can be its name and nothing more; 0.2.78 took a one-line tooltip for one
+not filled in yet and never decided ("game tooltip: not known"). Once the item is loaded (its
+name known) its tooltip is whole, so one line is enough. When it still can't tell, `/snipe price`
+adds what the game's tooltip data holds (its lines' types and texts) and whether a sell price
+line has been seen on some item.
 
 ## Not yet
 

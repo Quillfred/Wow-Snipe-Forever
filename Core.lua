@@ -291,7 +291,8 @@ function ns.gameSells(id)
     end
     local TI = C_TooltipInfo
     local data = TI and TI.GetItemByID and (C_Item and C_Item.GetItemInfo or GetItemInfo)(id) and TI.GetItemByID(id)
-    if not (data and type(data.lines) == "table" and #data.lines > 1) then
+    -- (the item loaded, its tooltip is whole: a name alone is a whole tooltip, Blinding Powder's)
+    if not (data and type(data.lines) == "table" and #data.lines > 0) then
         return nil -- not loaded yet: asked again next time
     end
     local lineType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice
@@ -604,6 +605,22 @@ local function priceReport(id, arg, out)
     out(("  vendor %s%s, disenchant %s"):format(ns.money(v.vendor or 0), (ns.db.noSell[id] or gs == false)
         and " (no merchant buys it)" or gs == nil and v.vendor and v.vendor > 0 and " (game tooltip: not known)" or "",
         v.de and ns.money(v.de) or "-"))
+    if gs == nil and v.vendor and v.vendor > 0 then
+        -- why not known: what the tooltip data holds
+        local TI = C_TooltipInfo
+        local data = TI and TI.GetItemByID and TI.GetItemByID(id)
+        local lines = data and type(data.lines) == "table" and data.lines
+        local t = {}
+        for i, line in ipairs(lines or {}) do
+            if i > 8 then
+                break
+            end
+            t[#t + 1] = ("%s:%s"):format(tostring(line.type), tostring(line.leftText):sub(1, 24))
+        end
+        out(("    game tooltip: %s; a sell price line seen on some item: %s"):format(
+            not TI and "no C_TooltipInfo" or not lines and "no data" or (#lines .. " lines " .. table.concat(t, ", ")),
+            ns.db.tipSellLine and "yes" or "not yet"))
+    end
     local limit, reason, worth = V.limit(v)
     if limit then
         out(("  buys at %s or less (%s value %s); a resale is also capped at the next listing left"):format(

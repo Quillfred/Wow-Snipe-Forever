@@ -3587,10 +3587,13 @@ do
     local n = asked
     check(ns.gameSells(POW) == false and ns.gameSells(OK) == true and asked == n, "asked once an item per session")
     check(ns.gameSells(99999) == nil, "an item not loaded: not known")
-    tips[14702] = { { leftText = "Half" } }
-    items[14702] = { name = "Half", vendor = 100 }
+    tips[14702] = { { leftText = "Blinding Powder" } } -- a name alone: a whole tooltip, no sell price
+    items[14702] = { name = "Blinding Powder", vendor = 125 }
     tips[14703] = { { leftText = "Ghost" }, { leftText = "x" } } -- tooltip data, but the item isn't loaded
-    check(ns.gameSells(14702) == nil and ns.gameSells(14703) == nil, "a tooltip of one line, or an item not loaded: not known")
+    tips[14704] = {} -- no lines
+    items[14704] = { name = "Empty", vendor = 100 }
+    check(ns.gameSells(14702) == false and ns.gameSells(14703) == nil and ns.gameSells(14704) == nil,
+        "a tooltip of its name alone: no sell price; an item not loaded, or no lines: not known")
     -- the deal check: no vendor deal for it, the trinket still one
     local s = ns.db.settings
     local function judged(id)
@@ -3616,8 +3619,15 @@ do
     ns.tipSells[OK] = nil
     _G.C_TooltipInfo = nil
     SlashCmdList.FOREVERSNIPER("price " .. OK)
+    tips[14705] = nil
+    items[14705] = { name = "Unknown Tip", vendor = 300 }
+    _G.C_TooltipInfo = { GetItemByID = function(id) return id == 14705 and { lines = {} } or nil end }
+    SlashCmdList.FOREVERSNIPER("price 14705")
+    _G.C_TooltipInfo = nil
     DEFAULT_CHAT_FRAME.AddMessage = add
     local text = table.concat(out, "\n")
+    check(text:find("game tooltip: 0 lines ; a sell price line seen on some item: yes", 1, true)
+        and text:find("game tooltip: no C_TooltipInfo", 1, true), "not known: /snipe price says what the tooltip holds")
     check(text:find("vendor 25s 00c (no merchant buys it)", 1, true) and text:find("vendor 25s 00c (game tooltip: not known)", 1, true),
         "/snipe price says whether a merchant buys it")
     for k in pairs(ns.tipSells) do ns.tipSells[k] = nil end
