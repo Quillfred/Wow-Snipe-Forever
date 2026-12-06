@@ -1005,6 +1005,19 @@ end
 local heldDay = today
 clock = clock + 6
 n = 0
+repeat tick(1, 0.016); n = n + 1 until ns.Scan.state ~= "waiting" or n > 5000
+-- 0.2.71: the player using the game's AH window: reading (it loads item data) waits
+check(ns.Scan.state == "reading", "foreign scan: reading")
+ns.AH.pauseUntil = clock + 100
+local scanCalls = 0
+local realGRI = C_AuctionHouse.GetReplicateItemInfo
+C_AuctionHouse.GetReplicateItemInfo = function(...) scanCalls = scanCalls + 1; return realGRI(...) end
+tick(20, 0.016)
+check(ns.Scan.state == "reading" and scanCalls == 0, "the player's AH use: the scan's reading waits")
+ns.AH.pauseUntil = 0
+tick(1, 0.016)
+check(scanCalls > 0, "and goes on after")
+C_AuctionHouse.GetReplicateItemInfo = realGRI
 repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
 check(ns.realm.scans == scansBefore + 1 and ns.Scan.last.source == "another addon's", "foreign scan read")
 check(ns.realm.items[6001] and ns.realm.items[6001][math.floor(wall / 86400)], "foreign scan recorded")
@@ -1151,6 +1164,13 @@ do
     ns.Value.browseKey({ itemID = SFX, itemLevel = 40, itemSuffix = 778 })
     check(ns.Value.lookups.key == k0 + 1, "keyNames 0: no key name lookups")
     ns.db.settings.keyNames = 1
+    -- 0.2.71: the player using the game's AH window: no key name asked; asked once it ends
+    ns.AH.pauseUntil = clock + 5
+    ns.Value.browseKey({ itemID = SFX, itemLevel = 40, itemSuffix = 779 })
+    check(ns.Value.lookups.key == k0 + 1, "the player's AH use: no key name lookups")
+    ns.AH.pauseUntil = 0
+    ns.Value.browseKey({ itemID = SFX, itemLevel = 40, itemSuffix = 779 })
+    check(ns.Value.lookups.key == k0 + 2, "asked once the player's use ends (not marked asked meanwhile)")
     check(ns.Value.learnSuffix(key, "|cnIQ2:|Hitem:" .. SFX .. "::::::::40:1490:::1:12719|h[Bandit Cloak of the Whale]|h|r")
         and ns.Value.browseKey(key) == SFX .. ":of the Whale", "browse suffix named from a check's link")
     ns.Value.clear()
@@ -1491,6 +1511,20 @@ do
     local vr = ns.Browse.vendorRows
     check(vr.rounds >= 1 and vr.grey >= 1 and vr.white >= 1, "vendor rounds count their grey and white rows")
     C_Item.GetItemQualityByID = function(id) return items[id] and items[id].quality end
+    do -- 0.2.71: quality from the item cache first; the AH's key cache only when that has none, and
+        -- never while the player uses the game's AH window
+        local qo, realKI, kc = ns.Browse.qualityOf, C_AuctionHouse.GetItemKeyInfo, 0
+        C_AuctionHouse.GetItemKeyInfo = function() kc = kc + 1; return { quality = 3 } end
+        check(qo({ itemID = W1 }) == items[W1].quality and kc == 0, "quality from the item cache: no AH key lookup")
+        local realQ = C_Item.GetItemQualityByID
+        C_Item.GetItemQualityByID = function() return nil end
+        check(qo({ itemID = W1 }) == 3 and kc == 1, "item cache empty: the AH's key cache")
+        ns.AH.pauseUntil = clock + 5
+        check(qo({ itemID = W1 }) == nil and kc == 1, "the player's AH use: no AH key lookup")
+        ns.AH.pauseUntil = 0
+        C_Item.GetItemQualityByID = realQ
+        C_AuctionHouse.GetItemKeyInfo = realKI
+    end
     ns.Deals.clear()
     ns.Deals.candidate(W1, nil, 100000, 300000, "vendor")
     check(ns.Deals.found["vendor grey"] == 1 and ns.Deals.queueOrder()[1] == W1, "a grey candidate's source says grey")

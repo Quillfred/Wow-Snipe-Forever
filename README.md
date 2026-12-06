@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.70.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.71.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -686,6 +686,20 @@ a second or two later, landed on it.
 - The Deal sounds window has a play button beside each type's dropdown: it plays that type's
   sound without changing it.
 
-## Not yet
+### The game's AH window left alone while you use it (0.2.71)
+
+Clicking a row in the game's own AH window after a search could raise a Blizzard error
+(`AuctionHouseFrame.lua:686: attempt to index local 'itemKeyInfo'`). The game's click reads its
+item-key cache and fails when that item's info is missing. The sniper works the same cache hard
+(item-key lookups on browse rows, and the full scan's read of every row), so while you use the
+game's window (the pointer on it, or within 10 s of your own search, post or cancel):
+
+- browse rounds read quality from the item cache only, and ask the AH for no key names (they are
+  asked in a later round); outside those times the item cache is read first too, so the AH's key
+  cache is asked far less;
+- a full scan that came in waits to be read until you are done (nothing is lost: the answer stays
+  until the next scan).
+
+If the error shows again, press Search in the game's window once more: the rows reload their info.
 
 Nothing planned beyond these; tell me what's missing in game.

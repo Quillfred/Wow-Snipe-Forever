@@ -646,11 +646,13 @@ function S.step()
     if S.state == "waiting" then
         waitStep()
     elseif S.state == "reading" then
-        readStep()
+        if not ns.AH.playerActive() then -- reading loads item data; the game's AH window in use waits (0.2.71)
+            readStep()
+        end
     elseif S.state == "evaluating" then
         evalStep()
     elseif ns.running and ns.AH.open and S.available and S.cooldownLeft() == 0
-        and ns.AH.pending() == 0 and not ns.Buy.busy() and gt() >= ns.AH.pauseUntil and not ns.AH.playerUsingAH()
+        and ns.AH.pending() == 0 and not ns.Buy.busy() and not ns.AH.playerActive()
         and not ns.Browse.running() and not ns.Browse.startupPending() then
         -- only into a quiet AH (nobody else's search in the last 10 s), between browse rounds,
         -- and after Start's first Rare+ and greenHigh rounds

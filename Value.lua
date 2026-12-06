@@ -303,7 +303,8 @@ function V.browseKey(key)
     -- Ask the AH for the key's name at most once every 10 minutes per key (each unanswered ask
     -- is a server request; a round can hold tens of thousands of unnamed rows).
     local now = GetTime()
-    if ns.db.settings.keyNames ~= 1 or (keyAsked[num] and now - keyAsked[num] < V.KEY_RETRY) then
+    if ns.db.settings.keyNames ~= 1 or (keyAsked[num] and now - keyAsked[num] < V.KEY_RETRY)
+        or ns.AH.playerActive() then -- the game's AH window in use: asked a later round (0.2.71)
         return nil
     end
     keyAsked[num] = now

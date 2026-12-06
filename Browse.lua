@@ -265,16 +265,17 @@ local function classOf(id)
     end
 end
 
--- Quality from the AH's own item key cache, else the item cache; nil when not loaded yet.
+-- Quality from the item cache, else the AH's own item key cache; nil when not loaded yet.
+-- The AH's cache is asked only when the item cache has nothing, and never while the player uses
+-- the game's AH window (0.2.71: its row clicks read that cache).
 local function qualityOf(key)
+    local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(key.itemID)
+    if q or ns.AH.playerActive() then
+        return q
+    end
     local AH = C_AuctionHouse
     local info = AH and AH.GetItemKeyInfo and AH.GetItemKeyInfo(key)
-    if info and info.quality then
-        return info.quality
-    end
-    if C_Item and C_Item.GetItemQualityByID then
-        return C_Item.GetItemQualityByID(key.itemID)
-    end
+    return info and info.quality
 end
 
 -- The next round's kind: gear and goods in turn, vendor every vendorEvery-th round.
@@ -1006,5 +1007,7 @@ function B.onClose()
     end
     round = nil
 end
+
+B.qualityOf = qualityOf -- for tests
 
 return B

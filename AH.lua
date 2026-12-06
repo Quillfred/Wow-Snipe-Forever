@@ -122,6 +122,14 @@ function A.playerUsingAH()
     return F ~= nil and F.IsShown ~= nil and F:IsShown() and F.IsMouseOver ~= nil and F:IsMouseOver() and true or false
 end
 
+-- 0.2.71: the player is using the game's AH window: the pointer on it, or their own search, post
+-- or cancel in the last PLAYER_PAUSE seconds. The game's window then reads its item-key cache when a
+-- row is clicked (and errors if the info is missing), so our cache-heavy work waits: the browse
+-- rounds' item-key lookups (Browse, Value) and the full scan's reading (Scan).
+function A.playerActive()
+    return now() < A.pauseUntil or A.playerUsingAH()
+end
+
 function A.ready()
     if not AH or not AH.IsThrottledMessageSystemReady or AH.IsThrottledMessageSystemReady() then
         return true
