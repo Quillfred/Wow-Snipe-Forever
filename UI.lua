@@ -25,6 +25,7 @@ local offset = 0 -- deals scrolled past (mouse wheel over the list)
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
 U.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on a Buy button
+U.STRATA = "HIGH" -- under dialogs (DIALOG: the game's popups, Disenchant next) and tooltips
 local lastStatus = ""
 
 -- Window positions live in the saved data (ns.db.windows), so they survive a /reload.
@@ -52,6 +53,8 @@ local function make()
     frame = CreateFrame("Frame", "ForeverSniperFrame", UIParent)
     frame:SetSize(WIDTH, -U.HEAD_TOP + 22 + ROWS * ROW_H + 40 + 34 + 46)
     U.place(frame, "main", "CENTER", "CENTER", 300, 100)
+    frame:SetFrameStrata(U.STRATA) -- above action bars, unit frames and meters (the ledger docks to it)
+    frame:SetToplevel(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -548,7 +551,7 @@ function U.fillRow(row, d, note, top)
         return
     end
     local cells, stale = U.cells(d)
-    row.icon:SetTexture(d.icon or (GetItemIcon and GetItemIcon(d.id)))
+    row.icon:SetTexture(d.icon or ns.itemIcon(d.id))
     local q = d.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(d.id))
     local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     row.iconBorder:SetColorTexture(qc and qc.r or 0.3, qc and qc.g or 0.33, qc and qc.b or 0.37, 1)

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.83.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.84.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -898,6 +898,14 @@ its text is for copying.
   a slim scroll bar, page buttons (a page at a time), and Post next / Cancel next.
 - Disenchant next keeps its place over Post next, in the same style.
 - A missing character in the game's font would show as a box: report it if you see one.
+
+### Above other windows; icons; coloured amounts (0.2.84)
+
+- The sniper and ledger windows are on the HIGH layer: above action bars, unit frames and
+  meters, under the game's popups, Disenchant next and tooltips. Clicking one brings it forward.
+- Item icons show in both tables (from the item data the client always holds).
+- Coloured amounts (a disenchanted item's materials sold, gold in the mail) show coins too: the
+  colour code before them no longer hid them.
 
 ## Not yet
 

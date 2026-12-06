@@ -42,12 +42,31 @@ end
 local function cc(c)
     return c .. ns.COIN.c
 end
+-- A colour code's last hex digit touches the amount after it ("|cffc080ff7g 94s"): a mark
+-- (\001) is put between them while the amounts are found, then taken out.
 function ns.coinify(text)
     if type(text) ~= "string" then
         return text
     end
-    return (text:gsub("%f[%w](%d+)g (%d%d)s%f[%W]", gs):gsub("%f[%w](%d+)s (%d%d)c%f[%W]", sc)
-        :gsub("%f[%w](%d+)c%f[%W]", cc))
+    return (text:gsub("(|c%x%x%x%x%x%x%x%x)", "%1\001"):gsub("%f[%w](%d+)g (%d%d)s%f[%W]", gs)
+        :gsub("%f[%w](%d+)s (%d%d)c%f[%W]", sc):gsub("%f[%w](%d+)c%f[%W]", cc):gsub("\001", ""))
+end
+
+-- An item's icon: the item data the client always holds (GetItemIcon isn't on every client).
+function ns.itemIcon(id)
+    if not id then
+        return nil
+    end
+    if C_Item and C_Item.GetItemIconByID then
+        local icon = C_Item.GetItemIconByID(id)
+        if icon then
+            return icon
+        end
+    end
+    if GetItemInfoInstant then
+        return (select(5, GetItemInfoInstant(id)))
+    end
+    return GetItemIcon and GetItemIcon(id) or nil
 end
 
 function ns.money(c)

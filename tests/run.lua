@@ -3222,7 +3222,7 @@ do
     local tl = W.tiles(t)
     check(#tl == 6 and tl[1].value:find("+22g 00s", 1, true) and tl[1].sub:find("+20g 00s", 1, true)
         and tl[3].value == "36g 20s" and tl[3].sub == "3 sold, net \194\183 5 other" and tl[3].tip:find("5 for 20s 00c", 1, true)
-        and tl[4].value == "12g 00s" and tl[5].value == "-" and tl[6].sub == "open the mailbox to update",
+        and tl[4].value == "12g 00s" and tl[5].value == "-" and tl[6].sub == "open mailbox to update",
         "the six tiles: profit (7 days under it), sold (other sales in its tooltip), unsold, vendors, mail")
     check(W.deLine(t):find("1 items for 5g 00s", 1, true) and W.deLine({ deN = 0 }) == "", "the disenchanting strip, only when some were")
     local n = W.tabCounts()
@@ -5776,6 +5776,15 @@ do
     check(ns.coinify("Rank 12cm, x12c, 1g 00sec") == "Rank 12cm, x12c, 1g 00sec", "only whole amounts: not inside words")
     check(ns.coinify("|cff40ff40+22g 00s|r (5 for 20s 00c)") == "|cff40ff40+22" .. G .. " 00" .. S .. "|r (5 for 20" .. S .. " 00" .. C .. ")",
         "amounts in colour codes and brackets")
+    check(ns.coinify("|cffc080ff7g 94s|r |cffffd1003s 05c|r|cff00000075c|r") == "|cffc080ff7" .. G .. " 94" .. S .. "|r |cffffd1003"
+        .. S .. " 05" .. C .. "|r|cff00000075" .. C .. "|r", "an amount right after a colour code")
+    check(ns.itemIcon(nil) == nil, "no item: no icon")
+    local realII = _G.GetItemInfoInstant
+    _G.GetItemInfoInstant = function(id) return id, "Armor", "Mail", "", 135000 + id end
+    check(ns.itemIcon(5) == 135005, "the icon from the item data the client holds")
+    C_Item.GetItemIconByID = function(id) return id == 7 and 777 or nil end
+    check(ns.itemIcon(7) == 777 and ns.itemIcon(5) == 135005, "the newer call first, the older when it has none")
+    C_Item.GetItemIconByID, _G.GetItemInfoInstant = nil, realII
     local link = "|cff1eff00|Hitem:14200::::::::40|h[Helm 2c]|h|r"
     check(ns.coinify(link) == link:gsub("2c", "2" .. C), "an item link's codes untouched")
     check(ns.coinify(ns.coinify("1g 00s")) == ns.coinify("1g 00s") and ns.coinify(nil) == nil, "twice is the same; no text, no change")

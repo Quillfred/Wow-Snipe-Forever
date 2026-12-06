@@ -142,7 +142,7 @@ function W.tiles(t)
         { label = "To vendors", value = t.vendorN > 0 and ns.money(t.vendorNet) or "-",
             sub = t.vendorN > 0 and ("%d sold"):format(t.vendorN) or "none" },
         { label = "In the mail", value = mail and (K.HEX.amber .. "about " .. ns.money(t.waitNet) .. "|r") or "-",
-            sub = mail and ("%d sold \194\183 open the mailbox"):format(t.waitN) or "open the mailbox to update",
+            sub = mail and ("%d sold \194\183 open the mailbox"):format(t.waitN) or "open mailbox to update",
             tip = "Sold, the gold waiting in your mailbox: its price less the AH cut, until you open the mailbox." },
     }
 end
@@ -352,7 +352,7 @@ local function fill(row, it, note)
         end
         return
     end
-    row.icon:SetTexture(it.id and GetItemIcon and GetItemIcon(it.id) or nil)
+    row.icon:SetTexture(ns.itemIcon(it.id))
     local q = it.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(it.id))
     local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     row.iconBorder:SetColorTexture(qc and qc.r or 0.3, qc and qc.g or 0.33, qc and qc.b or 0.37, 1)
