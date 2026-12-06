@@ -16,14 +16,14 @@ D.SETTINGS = {
     maxSpend = { 5000000, 1, P.MAX_PRICE }, -- copper per purchase (500g)
     maxUnits = { 20, 1, 10000 }, -- commodity units per deal
     maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
-    postDuration = { 2, 1, 3 }, -- Post next: 1 = 12 h, 2 = 24 h, 3 = 48 h
+    postDuration = { 2, 1, 3 }, -- Post next: 1 = 2 h, 2 = 8 h, 3 = 24 h
     sittingHours = { 12, 1, 72 }, -- a cheapest listing seen unsold this long is no resale deal
     resaleNeedsSales = { 1, 0, 1 }, -- 1: a resale needs P.SOLD_MIN units of its own version seen sold (14 days)
     cancelMinProfit = { 2000, 0, P.MAX_PRICE }, -- Cancel next: a repost must still make this after both deposits (20s)
     minDays = { 3, 1, 14 }, -- days of data before market deals are offered
     staleDays = { 2, 0, 13 }, -- newest data must be at most this many days old
     maxSellerShare = { 0.8, 0.1, 1 }, -- skip when one seller holds more of the market
-    depositRate = { 0.6, 0, 10 }, -- 24 h relist deposit as a share of vendor price (measured in game: 60%)
+    depositRate = { 0.6, 0, 10 }, -- 24 h deposit as a share of the sell price (measured: 60%); 2 h and 8 h are 1/12 and 1/3 of it
     relists = { 1, 0, 10 }, -- expected failed relists per unit
     recheckAge = { 8, 1, 120 }, -- seconds a deal's auctions stay trusted
     dealHold = { 8, 0, 60 }, -- seconds other searches wait after a new deal is found, so a press finds the AH free (0: off)

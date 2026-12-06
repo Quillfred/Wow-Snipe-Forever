@@ -26,7 +26,6 @@ S.OWN_RECHECK = 300 -- seconds between undercut checks of one of your auctions
 S.MIN_LEFT = 1800 -- an auction with less time left than this isn't cancelled (it comes back soon)
 S.PENDING_WAIT = 10 -- seconds to wait for the game's answer to a post or cancel
 S.PACE_HOLD = 3 -- seconds searches wait after a press found the AH busy, so the next press goes
-S.DEPOSIT_SHARE = { 0.5, 1, 2 } -- 12 h, 24 h, 48 h deposits against depositRate's 24 h share
 
 S.next = nil -- the next post: { bag, slot, id, key, name, buy, qty, commodity, price, floor, ... }
 S.cancel = nil -- the next cancel: { auctionID, post, name, unit, price, gain, ... }
@@ -128,7 +127,7 @@ function S.deposit(loc, id, qty, commodity)
         return v
     end
     local vendor = ns.db.vendor[id] or 0
-    return math.floor(vendor * ns.db.settings.depositRate * S.DEPOSIT_SHARE[d] * qty + 0.5)
+    return math.floor(vendor * ns.db.settings.depositRate * (P.DEPOSIT_SHARE[d] or 1) * qty + 0.5)
 end
 
 -- The lowest price that loses nothing: cost (or the vendor price, if more) and the deposit, after

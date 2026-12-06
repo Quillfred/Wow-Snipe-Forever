@@ -668,10 +668,10 @@ for _, c in ipairs(calls) do
         check(false, "purchase call outside a key press")
     end
 end
--- 0.2.60: vendor before resale; resales by profit: gear (95g - 30s deposit - 30g = 64.7g) >
--- commodity (20 x (1.9g - 60c) - 16g = 21.88g).
-check(ns.Deals.list[1].id == VENDOR and ns.Deals.list[2].id == GEAR and ns.Deals.list[2].profit == 647000
-    and ns.Deals.list[3].id == COMMODITY and ns.Deals.list[3].profit == 218800, "vendor first, then resale by profit, exact profits")
+-- 0.2.60: vendor before resale; resales by profit: gear (95g - 10s deposit - 30g = 64.9g) >
+-- commodity (20 x (1.9g - 20c) - 16g = 21.96g). The deposits: 8 h posts (1/3 of the 24 h 60%).
+check(ns.Deals.list[1].id == VENDOR and ns.Deals.list[2].id == GEAR and ns.Deals.list[2].profit == 649000
+    and ns.Deals.list[3].id == COMMODITY and ns.Deals.list[3].profit == 219600, "vendor first, then resale by profit, exact profits")
 -- Buy on a deal's own row: here gear, then the commodity (Buy next would take the vendor deal first).
 local function pressId(id)
     inPress = true
@@ -1176,7 +1176,7 @@ do
     tick(10)
     local d = ns.Deals.list[1]
     check(d and d.id == SFX and #d.auctions == 1 and d.auctions[1].auctionID == 62 and d.reason == "market"
-        and d.profit == 947000 - 500000, "gear deal judged per suffix")
+        and d.profit == 949000 - 500000, "gear deal judged per suffix")
     check(ns.db.suffixNames[SFX .. ":14309"] == SFX .. ":of the Monkey" and ns.AH.suffixes.learned >= 1,
         "a deal check names its key's suffix")
     -- browse keys number suffixes their own way: the name is learned from a check's links
@@ -3680,6 +3680,29 @@ do
         "/snipe price says whether a merchant buys it")
     for k in pairs(ns.tipSells) do ns.tipSells[k] = nil end
     ns.db.tipSellLine = nil
+end
+
+-- 0.2.82: deposits follow Forever's post durations (2 h, 8 h, 24 h: 1/12, 1/3, 1 of the 24 h one)
+do
+    local s = ns.db.settings
+    local d0, r0, rl0 = s.postDuration, s.depositRate, s.relists
+    s.depositRate, s.relists = 0.6, 1
+    s.postDuration = 3
+    check(P.lostDeposit(100, s) == 60, "24 h: 60% of the sell price (12c for 20 Vision Dust)")
+    s.postDuration = 2
+    check(P.lostDeposit(100, s) == 20, "8 h: a third (4c for 20 Vision Dust)")
+    s.postDuration = 1
+    check(P.lostDeposit(1200, s) == 60, "2 h: a twelfth (1c for 20 Vision Dust)")
+    s.postDuration = 2
+    local AH = _G.C_AuctionHouse
+    _G.C_AuctionHouse = nil -- the game can't say: the estimate
+    ns.db.vendor[11137] = 1
+    check(ns.Sell.deposit(nil, 11137, 20, true) == 4, "the fallback deposit at 8 h: 4c for 20 Vision Dust")
+    s.postDuration = 3
+    check(ns.Sell.deposit(nil, 11137, 20, true) == 12, "at 24 h: 12c")
+    _G.C_AuctionHouse = AH
+    ns.db.vendor[11137] = nil
+    s.postDuration, s.depositRate, s.relists = d0, r0, rl0
 end
 
 -- 0.2.80: the client's no-vendor-value items (NoVendor.lua): vendor value 0 with no item load.

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.81.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.82.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -257,7 +257,7 @@ and how long the last purchase took to be answered.
 | maxCopies | 3 | copies of one gear item per session |
 | minDays / staleDays | 3 / 2 | days of data needed; the newest data must be at most this old |
 | maxSellerShare | 0.8 | skip items where one seller holds more of the cheap listings |
-| depositRate / relists | 0.6 / 1 | lost deposit = vendor price × rate × expected failed relists (0.6 = 24 h, measured; 8 h is 0.2, 2 h is 0.05) |
+| depositRate / relists | 0.6 / 1 | lost deposit = sell price × rate (the 24 h deposit, measured) × the share of `postDuration` (2 h 1/12, 8 h 1/3, 24 h 1) × expected failed relists |
 | recheckAge | 8 | seconds a deal's auctions are trusted |
 | dealHold | 8 | seconds other searches wait after a new deal is found, so your press finds the AH free (0: off) |
 | quoteTolerance | 0.05 | how far a commodity quote may rise above what was seen |
@@ -316,7 +316,7 @@ and how long the last purchase took to be answered.
 4. While a scan's answer is awaited, search for something yourself in the AH: the sniper pauses for
    10 s and your search works normally.
 5. Deposit: measured as 60% of vendor price for 24 h (Silken Thread: 125c vendor, 75c per unit).
-   If you relist for 8 h, set `/snipe set depositRate 0.2`.
+   Shorter posts follow `postDuration` (2 h 1/12, 8 h 1/3 of it); leave depositRate at 0.6.
 6. Sound: turn on *Sound in Background* (System → Sound) if you alt-tab while waiting.
 7. After `/reload`, `/snipe status` keeps the full-scan cooldown (no early scan).
 
@@ -446,7 +446,7 @@ One press is one post or one cancel; nothing is posted or cancelled without a pr
     deposit, after the 5% cut. Under the floor, the item is held for 5 minutes and the next one
     comes up ("held: the cheapest is X, under your floor Y"; with nothing listed, "nothing listed;
     market value X, under your floor Y").
-  - Duration: `postDuration` (2 = 24 h; 1 = 12 h, 3 = 48 h). The deposit comes from the game.
+  - Duration: `postDuration` (2 = 8 h; 1 = 2 h, 3 = 24 h). The deposit comes from the game.
     Commodities post the whole stack at the unit price.
   - The price must be checked in the last 30 s. While the AH is open, the item on offer is
     re-checked every 25 s in the background (one search), so one press is enough. If the game asks
@@ -843,9 +843,8 @@ Torment, Elementium Bar and a few legendaries.
 - Their vendor price is 0 for everything that asks what a merchant pays: vendor deals, Post
   next's floor, vendor sales in the ledger. `/snipe price` says "(no merchant buys it)". No item
   load is needed, so it works for items you have never held.
-- The AH deposit estimate still uses their listed sell price (the higher, safer guess) until it
-  is checked in game; Post next uses the game's own deposit anyway. To check: start posting one
-  Strange Dust and look at the deposit shown.
+- The AH deposit still uses their listed sell price: checked in game in 0.2.82 (Vision Dust,
+  sell price 1c: 20 for 24 h cost 12c).
 - Material values for disenchanting come only from AH prices: no vendor value or floor anywhere.
 - The tooltip, bag and AH-price checks (0.2.77-0.2.79) stay, for items a later build adds.
 
@@ -867,6 +866,19 @@ gamepad UI's sell (X Sell) then calls a protected function from there and is blo
 - The AH's own hooks (on C_AuctionHouse queries, posts and cancels, to pause when you use the
   AH yourself) remain. If a similar "tried to call the protected function" error shows at the
   AH, report it.
+
+### Deposits at Forever's post durations (0.2.82)
+
+Forever's post durations are 2, 8 and 24 hours (`postDuration` 1, 2, 3), not 12, 24 and 48.
+Measured in game (Vision Dust x20, sell price 1c): 1c, 4c and 12c, so 1/12, 1/3 and 1 of the
+24 h deposit (60% of the sell price, also for items no merchant buys).
+
+- Post next's default, `postDuration` 2, posts for 8 hours (as before; only the labels were
+  wrong). For 24 hours: `/snipe set postDuration 3`.
+- The deposit a failed relist loses (in buy limits and disenchant resale values) now follows
+  `postDuration`: at 8 h, a third of what it counted before. Leave `depositRate` at 0.6 (the
+  24 h rate); if you had set it to 0.2 for 8 h posts, set it back to 0.6.
+- The deposit estimate when the game can't give one uses the same shares.
 
 ## Not yet
 

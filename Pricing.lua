@@ -477,9 +477,15 @@ function P.marketProblem(m, today, s)
     return nil
 end
 
--- Deposit lost per unit when a relist expires unsold.
+-- Forever's post durations (postDuration 1, 2, 3) and their deposits against the 24 h one
+-- (measured in game: Vision Dust x20 at 1c: 1c, 4c, 12c).
+P.DURATION_HOURS = { 2, 8, 24 }
+P.DEPOSIT_SHARE = { 1 / 12, 1 / 3, 1 }
+
+-- Deposit lost per unit when a relist expires unsold, at the duration Post next posts for.
 function P.lostDeposit(vendor, s)
-    return floor((vendor or 0) * s.depositRate * s.relists + 0.5)
+    local share = P.DEPOSIT_SHARE[s.postDuration] or 1
+    return floor((vendor or 0) * s.depositRate * share * s.relists + 0.5)
 end
 
 -- The highest unit price worth buying at, and why. market may be nil (or untrusted: pass nil);
