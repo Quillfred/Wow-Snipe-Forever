@@ -128,6 +128,20 @@ function V.deMats(id)
     return deMatsCache[id]
 end
 
+-- Whether disenchanting an item gives only one material (every outcome the same item, e.g. a
+-- shard 100%): then a profitable disenchant goes before a resale (Deals, Disenchant next).
+function V.deSingle(id)
+    local mats = V.deMats(id)
+    if not mats then
+        return false
+    end
+    local n = 0
+    for _ in pairs(mats) do
+        n = n + 1
+    end
+    return n == 1
+end
+
 -- The material most of an item's disenchant value comes from, and its units per item.
 function V.deMain(id)
     local c = deMainCache[id]
@@ -465,7 +479,7 @@ function V.of(id, day, pk)
     return { id = id, market = market, why = why, relist = relist, held = why == "held" and held or nil,
         m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired,
         sellThrough = st, vendor = vendor, noVendor = noVendor, de = de,
-        deMat = deMat, dePer = dePer, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
+        deMat = deMat, dePer = dePer, deSingle = de and V.deSingle(id) or nil, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
         flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }
 end

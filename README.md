@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.91.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.92.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -969,6 +969,15 @@ cost is spent whatever the roll gave. Their floor is the deposit and the vendor 
 the AH cut), so Post next offers them 1 silver under the cheapest, like anything else. Cancel next
 likewise doesn't count their cost against a repost. Their cost still counts in the ledger: the
 roll's gain or loss shows on the disenchanted item's row.
+
+### One-material disenchants go first (0.2.92)
+
+When disenchanting an item gives only one material (every outcome the same item, e.g. a Large
+Brilliant Shard 100%), and disenchanting it profits at the listing's price (under the disenchant
+buy limit, with at least the minimum disenchant profit), the deal is a disenchant deal even if a
+resale would be worth more. A listing priced above that still counts as a resale. Disenchant next
+agrees: a bought item whose one material is worth more than it cost is disenchanted, not posted.
+Items that can give several materials are judged as before (the higher value wins).
 
 ## Not yet
 

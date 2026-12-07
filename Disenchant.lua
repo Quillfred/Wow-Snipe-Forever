@@ -58,7 +58,8 @@ end
 
 -- What disenchanting one is worth against reselling it (after the cut and a lost relist deposit).
 -- Returns de, resale (nil with no trusted market value), or nil when disenchanting doesn't win.
-function E.worth(id, key)
+-- One material only (V.deSingle) and worth more than it cost: disenchanting wins over a resale.
+function E.worth(id, key, cost)
     local day = ns.Data.today()
     local v = V.of(id, day, key ~= id and key or nil)
     if v.poor or not v.de then
@@ -68,7 +69,7 @@ function E.worth(id, key)
     if v.market then
         resale = math.floor(v.market * (1 - P.AH_CUT)) - P.lostDeposit(v.vendor, ns.db.settings)
     end
-    if resale and resale > v.de then
+    if resale and resale > v.de and not (cost and v.de > cost and V.deSingle(id)) then
         return nil
     end
     return v.de, resale
@@ -105,7 +106,7 @@ function E.pick()
                 local name = ns.Ledger.linkName(link)
                 for _, b in ipairs(list) do
                     if not name or b.name == name then
-                        local de, resale = E.worth(id, b.key)
+                        local de, resale = E.worth(id, b.key, b.cost / b.qty)
                         if de and (not best or de > best.de) then
                             best = { bag = bag, slot = slot, id = id, name = b.name, de = de, resale = resale, buy = b }
                         end

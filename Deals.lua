@@ -511,6 +511,13 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                     limit, reason, worth, cap, deRoom, deFull = judge(v, s)
                 end
             end
+            if reason == "market" and v.deSingle then
+                -- one material only: disenchanting goes first when it profits at this price
+                local l2, r2, w2, c2, dr2, df2 = judge(setmetatable({ market = false }, { __index = v }), s)
+                if r2 == "disenchant" and r.u <= l2 and w2 - r.u >= ns.Value.minProfit(r2, s, id) then
+                    limit, reason, worth, cap, deRoom, deFull, cl = l2, r2, w2, c2, dr2, df2, nil
+                end
+            end
             if limit and r.u <= limit and not r.own and r.u <= s.maxSpend and spend + r.u <= money
                 and worth - r.u >= ns.Value.minProfit(reason, s, id)
                 and (perKey[key] or 0) + (copiesBought[id] or 0) < cap

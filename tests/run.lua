@@ -1112,6 +1112,65 @@ ns.Deals.check(DEGEAR, true)
 tick(10)
 local dd = ns.Deals.list[1]
 check(dd and dd.id == DEGEAR and dd.reason == "disenchant" and dd.profit == 64125 - 10000, "disenchant deal")
+local goodLoot0 = SkillRouteAPI.DisenchantLoot
+-- 0.2.92: one material only, profitable at the price: disenchanting goes before a resale
+do
+    local realOf = ns.Value.of
+    ns.Value.of = function(id, ...)
+        local v = realOf(id, ...)
+        if id == DEGEAR then
+            v.market, v.why, v.rate, v.rate7, v.rateFast = 150000, nil, 5, 5, 5
+        end
+        return v
+    end
+    local function run(rows)
+        searchResults[DEGEAR] = { item = rows }
+        ns.Deals.clear()
+        ns.Deals.check(DEGEAR, true)
+        tick(10)
+        local out = {}
+        for _, a in ipairs(ns.Deals.list[1] and ns.Deals.list[1].auctions or {}) do out[#out + 1] = a.reason .. "@" .. a.u end
+        return table.concat(out, ",")
+    end
+    ns.Value.clear()
+    local two = run({ { 10000, 1, 5555 } })
+    check(two == "market@10000", "two materials: the resale, worth more, goes first: " .. two)
+    SkillRouteAPI.DisenchantLoot = function(key) return key == 7 and { { DUST, 1, 3, 3 } } or nil end
+    ns.Value.clear()
+    check(ns.Value.deSingle(DEGEAR) == true and ns.Value.of(DEGEAR, today).deSingle == true, "one material: known as such")
+    local one = run({ { 10000, 1, 5555 }, { 50000, 1, 5556 } })
+    check(one == "disenchant@10000,market@50000",
+        "one material: disenchanted where it profits, resold where only a resale does: " .. one)
+    -- Disenchant next agrees: a bought one is disenchanted when its one material beats its cost
+    local deV = ns.Value.of(DEGEAR, today).de
+    check(ns.DE.worth(DEGEAR, DEGEAR, deV - 1) == deV, "Disenchant next: one material worth more than it cost")
+    check(ns.DE.worth(DEGEAR, DEGEAR, deV) == nil and ns.DE.worth(DEGEAR, DEGEAR) == nil,
+        "not when it cost as much, or its cost is unknown: the resale, worth more, stays")
+    -- with a bought one in the bags: Disenchant next takes it, Post next leaves it
+    local realC, realIPS, realII = _G.C_Container, _G.IsPlayerSpell, _G.GetItemInfoInstant
+    local L0 = ns.realm.ledger
+    ns.realm.ledger = { buys = { { at = wall, id = DEGEAR, key = DEGEAR, name = "DE Gear", qty = 1, cost = 10000, reason = "market", left = 1 } },
+        mats = {}, sales = {}, expired = {}, posts = {} }
+    _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and 1 or 0 end,
+        GetContainerItemInfo = function(b, sl) if b == 0 and sl == 1 then
+            return { itemID = DEGEAR, hyperlink = "|cff1eff00|Hitem:" .. DEGEAR .. "::::::::|h[DE Gear]|h|r", stackCount = 1 } end end }
+    _G.IsPlayerSpell = function() return true end
+    _G.GetItemInfoInstant = function(x) return x, "Armor", "Cloth", "", 1, 4 end
+    local pick = ns.DE.pick()
+    check(pick and pick.id == DEGEAR, "Disenchant next takes a bought one (it cost less than its one material)")
+    check(#ns.Sell.candidates() == 0, "and Post next leaves it to Disenchant next")
+    ns.realm.ledger.buys[1].cost = deV
+    check(ns.DE.pick() == nil and #ns.Sell.candidates() == 1, "costing as much: resold, as before")
+    ns.realm.ledger, _G.C_Container, _G.IsPlayerSpell, _G.GetItemInfoInstant = L0, realC, realIPS, realII
+    SkillRouteAPI.DisenchantLoot = goodLoot0
+    ns.Value.clear()
+    check(ns.DE.worth(DEGEAR, DEGEAR, 1) == nil, "two materials: the resale stays")
+    SkillRouteAPI.DisenchantLoot = goodLoot0
+    ns.Value.of = realOf
+    ns.Value.clear()
+    searchResults[DEGEAR] = { item = { { 10000, 1, 5555 } } }
+    ns.Deals.clear()
+end
 -- A malformed or failing answer gives no disenchant value (never an error or a guess).
 local goodLoot = SkillRouteAPI.DisenchantLoot
 for _, bad in ipairs({ { { DUST, 0.75, 2, 5 }, { ESSENCE, 0.9, 1, 2 } }, { { DUST, "x", 2, 5 } }, { { DUST, 0.5, 5, 2 } }, "junk" }) do
