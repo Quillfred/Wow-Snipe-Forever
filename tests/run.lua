@@ -1161,6 +1161,27 @@ do
     check(ns.DE.worth(DEGEAR, DEGEAR, deV - 1) == deV, "Disenchant next: one material worth more than it cost")
     check(ns.DE.worth(DEGEAR, DEGEAR, deV) == nil and ns.DE.worth(DEGEAR, DEGEAR) == nil,
         "not when it cost as much, or its cost is unknown: the resale, worth more, stays")
+    -- a vendor paying as much (Thaumaturgist Staff: vendor 3g 57s, disenchant about 1g 62s): never disenchanted
+    local of1 = ns.Value.of
+    local vend, noMarket
+    ns.Value.of = function(id, ...)
+        local v = of1(id, ...)
+        if id == DEGEAR then
+            local c = {}
+            for k, x in pairs(v) do c[k] = x end
+            c.vendor = vend
+            if noMarket then c.market = nil end
+            v = c
+        end
+        return v
+    end
+    vend = deV
+    check(ns.DE.worth(DEGEAR, DEGEAR, 1) == nil, "a vendor paying as much as the disenchant: not disenchanted")
+    noMarket = true
+    check(ns.DE.worth(DEGEAR, DEGEAR, 1) == nil, "nor with no market value")
+    vend = deV - 1
+    check(ns.DE.worth(DEGEAR, DEGEAR, 1) == deV, "a vendor paying less: disenchanted")
+    ns.Value.of = of1
     -- with a bought one in the bags: Disenchant next takes it, Post next leaves it
     local realC, realIPS, realII = _G.C_Container, _G.IsPlayerSpell, _G.GetItemInfoInstant
     local L0 = ns.realm.ledger

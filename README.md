@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.98.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.99.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1045,6 +1045,13 @@ To check it in game (Linen Cloth's price, when sniper has seen one):
 
 The In the mail tile's second line now reads "16 sold, not collected", short enough for the
 tile. Hover the tile for where the gold is (your mailbox).
+
+## A vendor paying more is never disenchanted (0.2.99)
+
+Disenchant next compared disenchanting only with a resale on the AH. With no trusted AH price
+(Thaumaturgist Staff of the Wolf: "1g 61s vs resale none") disenchanting won, even though a
+vendor pays 3g 57s. Now an item whose vendor price is at least its disenchant value is never
+disenchanted: the vendor's gold is certain and takes no cast. Sell it to a vendor.
 
 ## Not yet
 

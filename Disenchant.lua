@@ -57,12 +57,13 @@ local function numSlots(bag)
 end
 
 -- What disenchanting one is worth against reselling it (after the cut and a lost relist deposit).
--- Returns de, resale (nil with no trusted market value), or nil when disenchanting doesn't win.
+-- Returns de, resale (nil with no trusted market value), or nil when disenchanting doesn't win
+-- (a vendor paying as much always wins: certain gold, no cast).
 -- One material only (V.deSingle) and worth more than it cost: disenchanting wins over a resale.
 function E.worth(id, key, cost)
     local day = ns.Data.today()
     local v = V.of(id, day, key ~= id and key or nil)
-    if v.poor or not v.de then
+    if v.poor or not v.de or (v.vendor or 0) >= v.de then -- a vendor pays at least as much, for sure
         return nil
     end
     local resale
