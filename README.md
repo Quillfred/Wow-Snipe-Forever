@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.89.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.90.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -954,6 +954,13 @@ Removing a material's row (shift-right-click) now also keeps the disenchanted pa
 recorded before 0.2.76, which carry no count of their disenchanted units (the ledger counts all
 they matched, as it does for the rows). Before, those sales came out whole, and the disenchanted
 items' rows lost their materials' sales.
+
+### Why an item is held (0.2.90)
+
+Post next's tooltip (hover the button or its text) lists each item held under its floor, why, and
+when its price is checked again, e.g. "5 x Illusion Dust: the cheapest is 1g 20s, under your
+floor 1g 45s; checked again in 4m". The floor is what the item cost (or its vendor price, if
+more) plus the deposit, after the AH cut: the lowest price that loses nothing.
 
 ## Not yet
 

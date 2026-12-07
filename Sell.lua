@@ -284,11 +284,13 @@ end
 function S.pick()
     local list = S.candidates()
     S.next, S.held, S.waiting = nil, 0, 0
+    S.heldList = {} -- the held items and why: Post next's tooltip
     local now = gt()
     for _, n in ipairs(list) do
         local c = checked[checkKey(n)]
         if c and c.why and now - c.at < S.HOLD then
             S.held = S.held + 1
+            S.heldList[#S.heldList + 1] = { name = n.name, qty = n.qty, why = c.why, untilT = c.at + S.HOLD }
         elseif c and c.price then
             n.price, n.floor, n.lowest, n.own, n.deposit, n.checkedAt = c.price, c.floor, c.lowest, c.own, c.deposit, c.at
             n.commodity = c.commodity
@@ -630,6 +632,16 @@ end
 
 function S.onBags()
     dirty = true
+end
+
+-- Post next's tooltip: each held item, why, and when its price is checked again.
+function S.heldLines()
+    local out, now = {}, gt()
+    for _, h in ipairs(S.heldList or {}) do
+        out[#out + 1] = ("%s%s: %s; checked again in %dm"):format(h.qty > 1 and (h.qty .. " x ") or "", h.name, h.why,
+            math.max(1, math.ceil((h.untilT - now) / 60)))
+    end
+    return out
 end
 
 -- Text for the ledger window's sell bar.

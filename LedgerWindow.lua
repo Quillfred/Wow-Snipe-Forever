@@ -590,7 +590,7 @@ local function make()
     bottom:SetHeight(46)
     K.fill(bottom, K.C.bar):SetAllPoints()
     K.edge(bottom, "TOP")
-    local function sellButton(label, kind, x, w, tw, fn)
+    local function sellButton(label, kind, x, w, tw, fn, more)
         local b = K.button(bottom, label, kind, w, 28, fn)
         b:SetPoint("LEFT", x, 0)
         -- the pointer on the button: a press is coming, other searches wait (AH.hold)
@@ -615,6 +615,9 @@ local function make()
                 GameTooltip:SetOwner(owner, "ANCHOR_TOP")
                 GameTooltip:SetText(label, 1, 1, 1)
                 GameTooltip:AddLine(t:GetText() or "", nil, nil, nil, true)
+                for _, line in ipairs(more and more() or {}) do
+                    GameTooltip:AddLine(ns.coinify(line), 0.75, 0.75, 0.75, true)
+                end
                 GameTooltip:Show()
             end
         end
@@ -642,6 +645,8 @@ local function make()
     local mid = W.WIDTH / 2
     W.postButton, postText, W.postHit = sellButton("Post next", "primary", 11, 92, mid - 92 - 11 - 8 - 12, function()
         ns.Sell.postPress() -- a click is a hardware event, like the key binding
+    end, function()
+        return ns.Sell.heldLines() -- each held item: why, and when it is checked again
     end)
     W.cancelButton, cancelText, W.cancelHit = sellButton("Cancel next", "secondary", mid, 100,
         W.WIDTH - mid - 100 - 8 - 12, function()

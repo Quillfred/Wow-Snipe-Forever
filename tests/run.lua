@@ -4036,6 +4036,18 @@ do
     fire("BAG_UPDATE_DELAYED")
     tick(40)
     check(S.next and S.next.id == PO and S.held == 1, "bracers held under their floor; the ore next")
+    local hl = S.heldLines()
+    check(#hl == 1 and hl[1]:find("under your floor", 1, true) and hl[1]:find(": the cheapest is ", 1, true)
+        and hl[1]:find("checked again in 5m", 1, true), "Post next's tooltip: the held item, why, when it's checked again: " .. tostring(hl[1]))
+    if ns.LedgerWindow.postButton then
+        local lines, realTip = {}, _G.GameTooltip
+        _G.GameTooltip = setmetatable({ AddLine = function(_, t) lines[#lines + 1] = t end },
+            { __index = function() return function() end end })
+        ns.LedgerWindow.postButton.scripts.OnEnter(ns.LedgerWindow.postButton)
+        ns.LedgerWindow.postButton.scripts.OnLeave(ns.LedgerWindow.postButton)
+        _G.GameTooltip = realTip
+        check(#lines == 2 and lines[2] == ns.coinify(hl[1]), "the button's tooltip shows it, with coins")
+    end
     check(S.next.commodity and S.next.price == 8900 and S.next.qty == 20, "the ore: a commodity, 89s each")
     -- a stale price: the press checks it again first
     clock = clock + S.FRESH + 1
