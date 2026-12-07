@@ -5438,6 +5438,21 @@ do
     check(N.forDeal("vendor") == 777 and played[#played][1] == 777, "the client's own SOUNDKIT id when it has one")
     _G.SOUNDKIT = nil
     check(N.play("nope") == nil and N.play("ping") == 3175, "an unknown sound plays nothing")
+    -- 0.2.100: more sounds; every one a client sound, each key and sound once, None last
+    local keys, ids, good = {}, {}, true
+    for i, e in ipairs(N.LIST) do
+        if keys[e[1]] or (e[1] ~= "none" and (type(e[3]) ~= "string" or type(e[4]) ~= "number" or ids[e[4]])) then
+            good = false
+        end
+        keys[e[1]] = true
+        if e[4] then ids[e[4]] = true end
+    end
+    check(good and #N.LIST >= 23 and N.LIST[#N.LIST][1] == "none" and N.play("boss") == 12197 and N.play("bgready") == 8459,
+        "more sounds: each once, each a client sound, None last")
+    ns.db.sounds = { market = "friend", vendor = "bogus" }
+    N.clean(ns.db)
+    check(ns.db.sounds.market == "friend" and ns.db.sounds.vendor == nil, "a new sound is kept when saved; an unknown one dropped")
+    ns.db.sounds = { vendor = "coin", disenchant = "none" }
     -- the bell, left of the X, opens and closes the window
     local bell = N.bell
     check(bell and bell.scripts.OnClick and N.bellTexture == N.BELL, "the bell button, with the bell icon")

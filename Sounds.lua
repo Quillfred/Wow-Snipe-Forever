@@ -17,6 +17,19 @@ N.LIST = {
     { "whisper", "Whisper", "TELL_MESSAGE", 3081 },
     { "invite", "Party invite", "IG_PLAYER_INVITE", 880 },
     { "ping", "Map ping", "MAP_PING", 3175 },
+    -- 0.2.100: more, each one the Classic Era client's own UI plays
+    { "boss", "Boss emote", "RAID_BOSS_EMOTE_WARNING", 12197 },
+    { "bgready", "Battleground ready", "PVP_THROUGH_QUEUE", 8459 },
+    { "queue", "Queue joined", "PVP_ENTER_QUEUE", 8458 },
+    { "pvp", "PvP flag", "IG_PVP_UPDATE", 4574 },
+    { "alarm1", "Alarm, short", "ALARM_CLOCK_WARNING_1", 18871 },
+    { "alarm2", "Alarm, double", "ALARM_CLOCK_WARNING_2", 12867 },
+    { "friend", "Friend online", "UI_BNET_TOAST", 18019 },
+    { "gm", "GM message", "GM_CHAT_WARNING", 15273 },
+    { "repair", "Repair", "ITEM_REPAIR", 7994 },
+    { "money", "Coin pickup", "MONEY_FRAME_OPEN", 891 },
+    { "scroll", "Quest scroll", "IG_WRITE_QUEST", 3093 },
+    { "bag", "Bag open", "IG_BACKPACK_OPEN", 862 },
     { "none", "None" },
 }
 -- deal types, in the window's order: { deal reason, name }
@@ -99,6 +112,7 @@ end
 local function makeList()
     list = CreateFrame("Frame", nil, win)
     list:SetFrameStrata("FULLSCREEN_DIALOG")
+    list:SetClampedToScreen(true) -- a long list stays on screen
     list:SetSize(150, #N.LIST * N.ITEM_H + 8)
     list:EnableMouse(true)
     local bg = list:CreateTexture(nil, "BACKGROUND")

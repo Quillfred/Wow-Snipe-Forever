@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.99.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.100.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1052,6 +1052,13 @@ Disenchant next compared disenchanting only with a resale on the AH. With no tru
 (Thaumaturgist Staff of the Wolf: "1g 61s vs resale none") disenchanting won, even though a
 vendor pays 3g 57s. Now an item whose vendor price is at least its disenchant value is never
 disenchanted: the vendor's gold is certain and takes no cast. Sell it to a vendor.
+
+## More deal sounds (0.2.100)
+
+The deal sounds window (the bell beside the sniper window's X) has 12 more sounds to pick from:
+Boss emote, Battleground ready, Queue joined, PvP flag, Alarm short, Alarm double, Friend online,
+GM message, Repair, Coin pickup, Quest scroll and Bag open. Each is a sound the Classic Era
+client's own interface plays. The list stays on screen however long it is.
 
 ## Not yet
 
