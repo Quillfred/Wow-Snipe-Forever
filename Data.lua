@@ -16,7 +16,7 @@ D.SETTINGS = {
     maxSpend = { 5000000, 1, P.MAX_PRICE }, -- copper per purchase (500g)
     maxUnits = { 20, 1, 10000 }, -- commodity units per deal
     maxCopies = { 3, 1, 100 }, -- auctions of one gear item per deal
-    postDuration = { 2, 1, 3 }, -- Post next: 1 = 2 h, 2 = 8 h, 3 = 24 h
+    postDuration = { 1, 1, 3 }, -- Post next: 1 = 2 h (the default since 0.2.106), 2 = 8 h, 3 = 24 h
     sittingHours = { 12, 1, 72 }, -- a cheapest listing seen unsold this long is no resale deal
     resaleNeedsSales = { 1, 0, 1 }, -- 1: a resale needs P.SOLD_MIN units of its own version seen sold (14 days)
     cancelMinProfit = { 2000, 0, P.MAX_PRICE }, -- Cancel next: a repost must still make this after both deposits (20s)
@@ -95,6 +95,14 @@ function D.load(raw, day)
             notes[#notes + 1] = "greenLow rounds now start at level 21 (greens 1-20 are left to the full scan)"
         end
         raw.settingsRev = 3
+    end
+    -- 0.2.106: Post next lists for 2 hours by default (was 8); move the old default along.
+    if raw.settingsRev < 4 then
+        if s.postDuration == 2 then
+            s.postDuration = 1
+            notes[#notes + 1] = "Post next now lists for 2 hours (/snipe set postDuration 2 for 8 hours)"
+        end
+        raw.settingsRev = 4
     end
     -- The last full scan's summary, shown in the window after a /reload.
     local l = raw.lastScan

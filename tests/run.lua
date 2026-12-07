@@ -672,9 +672,10 @@ for _, c in ipairs(calls) do
     end
 end
 -- 0.2.60: vendor before resale; resales by profit: gear (95g - 10s deposit - 30g = 64.9g) >
--- commodity (20 x (1.9g - 20c) - 16g = 21.96g). The deposits: 8 h posts (1/3 of the 24 h 60%).
-check(ns.Deals.list[1].id == VENDOR and ns.Deals.list[2].id == GEAR and ns.Deals.list[2].profit == 649000
-    and ns.Deals.list[3].id == COMMODITY and ns.Deals.list[3].profit == 219600, "vendor first, then resale by profit, exact profits")
+-- commodity (20 x (1.9g - 5c) - 16g = 21.99g). The deposits: 2 h posts (1/12 of the 24 h 60%;
+-- 0.2.106, 8 h before: 10s and 20c).
+check(ns.Deals.list[1].id == VENDOR and ns.Deals.list[2].id == GEAR and ns.Deals.list[2].profit == 649750
+    and ns.Deals.list[3].id == COMMODITY and ns.Deals.list[3].profit == 219900, "vendor first, then resale by profit, exact profits")
 -- Buy on a deal's own row: here gear, then the commodity (Buy next would take the vendor deal first).
 local function pressId(id)
     inPress = true
@@ -1084,7 +1085,7 @@ check(#callsNamed("ReplicateItems") == ours, "no own call during the cooldown")
 do
     local db = ns.Data.load({ version = 1, settings = { depositRate = 0.15 }, lastScan = { at = 5, rows = 1, items = 1,
         candidates = 0, waitS = 3 } }, 100)
-    check(db.settings.depositRate == 0.6 and db.settingsRev == 3, "old deposit default moved to 0.6")
+    check(db.settings.depositRate == 0.6 and db.settingsRev == 4, "old deposit default moved to 0.6")
     check(db.lastScan and db.lastScan.rows == 1, "last scan summary kept")
     local db2 = ns.Data.load({ version = 1, settings = { depositRate = 0.2 }, settingsRev = 2, lastScan = { at = "x" } }, 100)
     check(db2.settings.depositRate == 0.2 and db2.lastScan == nil, "chosen rate kept, bad summary dropped")
@@ -1274,7 +1275,7 @@ do
     tick(10)
     local d = ns.Deals.list[1]
     check(d and d.id == SFX and #d.auctions == 1 and d.auctions[1].auctionID == 62 and d.reason == "market"
-        and d.profit == 949000 - 500000, "gear deal judged per suffix")
+        and d.profit == 949750 - 500000, "gear deal judged per suffix")
     check(ns.db.suffixNames[SFX .. ":14309"] == SFX .. ":of the Monkey" and ns.AH.suffixes.learned >= 1,
         "a deal check names its key's suffix")
     -- browse keys number suffixes their own way: the name is learned from a check's links
@@ -2237,7 +2238,15 @@ do
     check(ns.Browse.levelsOf("greenLow") == nil, "greenLowFrom 1: no lowest level")
     st.greenLowFrom = 21
     local mdb = ns.Data.load({ version = 1, settingsRev = 2, settings = { greenLowFrom = 1 } }, 100)
-    check(mdb.settings.greenLowFrom == 21 and mdb.settingsRev == 3, "the old greenLowFrom default moves to 21, once")
+    check(mdb.settings.greenLowFrom == 21 and mdb.settingsRev == 4, "the old greenLowFrom default moves to 21, once")
+    -- 0.2.106: Post next lists for 2 hours; a saved 8 h (the old default) moves along, once
+    local pdb, pnotes = ns.Data.load({ version = 1, settingsRev = 3, settings = { postDuration = 2 } }, 100)
+    check(pdb.settings.postDuration == 1 and pdb.settingsRev == 4, "a saved 8 h moves to 2 h")
+    check(ns.Data.load({ version = 1, settingsRev = 4, settings = { postDuration = 2 } }, 100).settings.postDuration == 2,
+        "set back to 8 h afterwards: kept")
+    check(ns.Data.load({ version = 1, settingsRev = 3, settings = { postDuration = 3 } }, 100).settings.postDuration == 3,
+        "24 h, chosen: kept")
+    check(ns.Data.load({ version = 1, settings = {} }, 100).settings.postDuration == 1, "a new install: 2 h")
     check(ns.Data.load({ version = 1, settingsRev = 3, settings = { greenLowFrom = 1 } }, 100).settings.greenLowFrom == 1,
         "greenLowFrom set to 1 after that stays")
 end
@@ -4150,8 +4159,8 @@ do
     local p0 = count("PostItem")
     key(ns.PostNext)
     local post = callsNamed("PostItem")
-    check(#post == p0 + 1 and post[#post].args[1].slotIndex == 1 and post[#post].args[2] == 2 and post[#post].args[3] == 1
-        and post[#post].args[4] == nil and post[#post].args[5] == 499900, "a press posts it: 24 h, buyout 49g 99s")
+    check(#post == p0 + 1 and post[#post].args[1].slotIndex == 1 and post[#post].args[2] == 1 and post[#post].args[3] == 1
+        and post[#post].args[4] == nil and post[#post].args[5] == 499900, "a press posts it: 2 h (the default), buyout 49g 99s")
     key(ns.PostNext)
     check(count("PostItem") == p0 + 1 and ns.UI.statusText():find("waiting for the game's answer"), "one post at a time")
     key(ns.BuyNext)

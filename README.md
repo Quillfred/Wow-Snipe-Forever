@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.105.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.106.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -446,7 +446,7 @@ One press is one post or one cancel; nothing is posted or cancelled without a pr
     deposit, after the 5% cut. Under the floor, the item is held for 5 minutes and the next one
     comes up ("held: the cheapest is X, under your floor Y"; with nothing listed, "nothing listed;
     market value X, under your floor Y").
-  - Duration: `postDuration` (2 = 8 h; 1 = 2 h, 3 = 24 h). The deposit comes from the game.
+  - Duration: `postDuration` (1 = 2 h, the default since 0.2.106; 2 = 8 h, 3 = 24 h). The deposit comes from the game.
     Commodities post the whole stack at the unit price.
   - The price must be checked in the last 30 s. While the AH is open, the item on offer is
     re-checked every 25 s in the background (one search), so one press is enough. If the game asks
@@ -1137,6 +1137,13 @@ price, the real price is kept (saved) and used for vendor deals from then on, an
 so once. At login the vendor sales already in your ledger are read the same way, so Lich's Index
 Finger is known at 50s right away. Gear isn't learned this way: each version's link carries its
 own price.
+
+## Post next lists for 2 hours (0.2.106)
+
+Post next now posts for 2 hours by default (it was 8). If your saved setting was the old 8-hour
+default, it moves to 2 hours once, and the chat says so; a 24-hour choice is kept. The shorter
+post's deposit is a quarter of the 8-hour one, and the deals' profits count that lower deposit
+risk. For 8 hours again: `/snipe set postDuration 2`.
 
 ## Not yet
 
