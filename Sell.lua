@@ -145,6 +145,7 @@ function S.candidates()
     if not l then
         return out
     end
+    S.away = {} -- unsold buys not in the bags (an expiry's mail not taken yet, the bank): Post next's tooltip
     local left = {} -- name -> { buy, ... } with units left to post
     local units = {}
     for _, b in ipairs(l.buys) do
@@ -165,11 +166,16 @@ function S.candidates()
         return out
     end
     -- units already on the AH (live posts) are not in the bags to post again; a post the last list
-    -- of your auctions no longer has is off the AH, whatever the ledger knows yet
+    -- of your auctions no longer has is off the AH, whatever the ledger knows yet. Sold units whose
+    -- mail isn't read yet are still on their buy (the mail takes them off): not in the bags either.
     local onAH = S.onAH
     for _, p in ipairs(l.posts or {}) do
-        if p.state == "live" and units[p.name] and not (onAH and p.auctionID and not onAH[p.auctionID]) then
-            units[p.name] = units[p.name] - p.qty
+        if units[p.name] then
+            if p.state == "live" and not (onAH and p.auctionID and not onAH[p.auctionID]) then
+                units[p.name] = units[p.name] - p.qty
+            elseif p.state == "sold" and p.waiting then
+                units[p.name] = units[p.name] - (p.waitQty or p.qty)
+            end
         end
     end
     -- bags 0-4 and the reagent bag (5) after them, where the game puts crafting reagents
@@ -190,10 +196,33 @@ function S.candidates()
             end
         end
     end
+    for name, n in pairs(units) do
+        if n > 0 then
+            S.away[#S.away + 1] = { name = name, qty = n }
+        end
+    end
+    table.sort(S.away, function(a, b)
+        return a.name < b.name
+    end)
     table.sort(out, function(a, b)
         return a.at < b.at
     end)
     return out
+end
+
+-- Why there's nothing to post: "1 held under their floor · 2 not in your bags" ("" for none).
+function S.nothingWhy()
+    local parts, away = {}, 0
+    for _, a in ipairs(S.away or {}) do
+        away = away + a.qty
+    end
+    if (S.held or 0) > 0 then
+        parts[#parts + 1] = ("%d held under their floor"):format(S.held)
+    end
+    if away > 0 then
+        parts[#parts + 1] = ("%d not in your bags"):format(away)
+    end
+    return table.concat(parts, " \194\183 ")
 end
 
 local function checkKey(n)
@@ -536,8 +565,8 @@ function S.postPress()
     S.refresh()
     local n = S.next
     if not n then
-        return say((S.held or 0) > 0 and ("nothing to post: %d held under their floor"):format(S.held)
-            or "nothing to post: no unsold sniper buys in your bags")
+        local why = S.nothingWhy()
+        return say(why ~= "" and ("nothing to post: " .. why) or "nothing to post: no unsold sniper buys in your bags")
     end
     if not n.price or not n.checkedAt or gt() - n.checkedAt > S.FRESH then
         if not n.checking then
@@ -668,6 +697,10 @@ function S.heldLines()
         out[#out + 1] = ("%s%s: %s; checked again in %dm"):format(h.qty > 1 and (h.qty .. " x ") or "", h.name, h.why,
             math.max(1, math.ceil((h.untilT - now) / 60)))
     end
+    for _, a in ipairs(S.away or {}) do
+        out[#out + 1] = ("%s%s: not in your bags; expired ones come back by mail: take them from the mailbox"):format(
+            a.qty > 1 and (a.qty .. " x ") or "", a.name)
+    end
     return out
 end
 
@@ -675,8 +708,8 @@ end
 function S.postText()
     local n = S.next
     if not n then
-        return (S.held or 0) > 0 and ("|cff888888nothing to post (%d held under their floor)|r"):format(S.held)
-            or "|cff888888nothing to post|r"
+        local why = S.nothingWhy()
+        return why ~= "" and ("|cff888888nothing to post (%s)|r"):format(why) or "|cff888888nothing to post|r"
     end
     if not n.price then
         return ("%s: |cff888888checking the price|r"):format(n.name)

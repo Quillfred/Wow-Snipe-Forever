@@ -6568,5 +6568,51 @@ do
     _G.PlaySound, _G.PlaySoundFile, _G.StopSound = realPS, realPSF, realStop
 end
 
+-- 0.2.102: Post next names unsold buys that aren't in the bags; sold units not read yet aren't postable
+do
+    local S, L0 = ns.Sell, ns.realm.ledger
+    local realC = _G.C_Container
+    local VS, BELT, SAC = 17201, 17202, 17203
+    items[VS] = { name = "Venom Sac", vendor = 10, classID = 7, quality = 1 }
+    items[BELT] = { name = "Raider Belt", vendor = 10, classID = 4, quality = 2 }
+    items[SAC] = { name = "Wine", vendor = 10, classID = 0, quality = 1 }
+    local function link(id, name) return "|cffffffff|Hitem:" .. id .. "::::::::|h[" .. name .. "]|h|r" end
+    local bag = { { itemID = VS, hyperlink = link(VS, "Venom Sac"), stackCount = 1 },
+        { itemID = SAC, hyperlink = link(SAC, "Wine"), stackCount = 15 } }
+    _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
+        GetContainerItemInfo = function(b, sl) return b == 0 and bag[sl] or nil end }
+    ns.realm.ledger = { mats = {}, sales = {}, expired = {}, buys = {
+        { at = wall, id = VS, key = VS, name = "Venom Sac", qty = 3, cost = 300, reason = "market", left = 3 },
+        { at = wall, id = BELT, key = BELT, name = "Raider Belt", qty = 1, cost = 450, reason = "market", left = 1 },
+        { at = wall, id = SAC, key = SAC, name = "Wine", qty = 15, cost = 1500, reason = "market", left = 15 } },
+        posts = { { name = "Wine", qty = 15, state = "sold", waiting = true, waitQty = 14, unit = 1100, cost = 1500 } } }
+    local c = S.candidates()
+    local got = {}
+    for _, n in ipairs(c) do got[n.name] = n.qty end
+    check(got["Venom Sac"] == 1 and got["Wine"] == 1 and got["Raider Belt"] == nil,
+        "the bags' units only; 14 sold Wine whose mail isn't read aren't posted again (the bag has 15)")
+    local away = {}
+    for _, a in ipairs(S.away) do away[#away + 1] = a.qty .. " " .. a.name end
+    check(table.concat(away, ",") == "1 Raider Belt,2 Venom Sac", "not in the bags: " .. table.concat(away, ","))
+    S.held = 0
+    S.next = nil
+    check(S.postText() == "|cff888888nothing to post (3 not in your bags)|r", "the bar says how many aren't in the bags")
+    S.held = 1
+    check(S.nothingWhy() == "1 held under their floor \194\183 3 not in your bags", "held, and away")
+    S.heldList = {}
+    local hl = S.heldLines()
+    check(#hl == 2 and hl[2]:find("^2 x Venom Sac: not in your bags; expired ones come back by mail") and hl[1]:find("^Raider Belt: not"),
+        "the tooltip names them and where to look")
+    bag[3] = { itemID = BELT, hyperlink = link(BELT, "Raider Belt"), stackCount = 1 }
+    S.candidates()
+    check(#S.away == 1 and S.away[1].name == "Venom Sac", "taken from the mailbox: no longer away")
+    local posts = ns.realm.ledger.posts
+    posts[#posts + 1] = { name = "Raider Belt", qty = 2, state = "live" } -- more live than left (bought elsewhere too)
+    S.candidates()
+    check(#S.away == 1 and S.away[1].name == "Venom Sac", "more on the AH than left: none counted away")
+    S.held, S.heldList, S.away = 0, {}, {}
+    ns.realm.ledger, _G.C_Container = L0, realC
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

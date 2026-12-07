@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.101.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.102.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1080,6 +1080,15 @@ none of these sounds; it plays what your addons provide. Notes:
 
 In game: open the bell window and check the groups; play a few; pick an EllesmereUI sound and
 /reload (the choice stays); disable EllesmereUI and /reload ("(not loaded)", Raid warning plays).
+
+## Post next says what isn't in your bags (0.2.102)
+
+Post next only posts what is in your bags. An expired auction comes back by mail, so until you
+take it from the mailbox there's nothing to post. The bar now says so: "nothing to post (1 held
+under their floor · 2 not in your bags)", and hovering Post next lists each one.
+
+Fixed too: units that sold but whose mail you haven't opened yet were still counted as
+postable, so Post next could post more of an item from your bags than the sniper bought.
 
 ## Not yet
 
