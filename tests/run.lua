@@ -5947,5 +5947,144 @@ do
     ns.UI.refresh()
 end
 
+-- 0.2.88: the sniper's columns end before Buy; names known only from mail; colours once loaded;
+-- a row with its own and its materials' sales
+do
+    local U, W, G = ns.UI, ns.LedgerWindow, ns.Ledger
+    local rowW = 760 - 24
+    local function fits(cols, right)
+        for i, c in ipairs(cols) do
+            local nx = cols[i + 1] and cols[i + 1].x or right
+            if c.x + c.w > nx then
+                return false, c.key
+            end
+        end
+        return true
+    end
+    local ok, k = fits(U.COLS, rowW - U.BUY_RIGHT - U.BUY_W - 4)
+    check(ok, "sniper columns: none runs into the next or under the Buy button (" .. tostring(k) .. ")")
+    ok, k = fits(W.COLS, rowW)
+    check(ok, "ledger columns: none runs into the next (" .. tostring(k) .. ")")
+    check(U.COLS[#U.COLS].w >= 110, "Seen is wide enough for '20 sold \194\183 0m, ~0 due'")
+
+    -- an item sold by mail, never bought here: its ID from its name, so its icon and colour show
+    local realII, realGI, realQ, realReq = _G.GetItemInfoInstant, _G.GetItemInfo, C_Item.GetItemQualityByID, ns.requestLoad
+    local known = { ["Slicer"] = 15100 }
+    _G.GetItemInfoInstant = function(x) return known[x] or (type(x) == "number" and x or nil), "Weapon", "", "", 135000 end
+    check(ns.itemIdByName("Slicer") == 15100 and ns.itemIdByName("Nope") == nil and ns.itemIdByName(nil) == nil,
+        "an ID from a name the client knows; nil when it doesn't")
+    _G.GetItemInfoInstant = function() return nil end
+    _G.GetItemInfo = function(x) if x == "Crate" then return "Crate", "|cffffffff|Hitem:15200::::::::|h[Crate]|h|r" end end
+    check(ns.itemIdByName("Crate") == 15200, "else from the cached item's link")
+    _G.GetItemInfoInstant = function(x) return known[x] or (type(x) == "number" and x or nil), "Weapon", "", "", 135000 end
+    local saved = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {} }
+    local L = ns.realm.ledger
+    G.sold(L, "Slicer", 1, 2850, wall)
+    local list = G.items(wall)
+    check(list[1].id == 15100, "a mail sale's row gets its item's ID")
+    -- quality: asked for when not loaded, the rows redrawn when it arrives
+    local asked = {}
+    ns.requestLoad = function(id) asked[#asked + 1] = id end
+    C_Item.GetItemQualityByID = function() return nil end
+    _G.GetItemInfo = function() return nil end
+    W.loading = {}
+    check(W.quality(15100) == nil and asked[1] == 15100 and W.loading[15100], "not loaded: asked for, and waited on")
+    local redraws, realRefresh = 0, W.refresh
+    W.refresh = function() redraws = redraws + 1 end
+    W.onItemInfo(99999)
+    check(redraws == 0, "another item arriving: no redraw")
+    W.onItemInfo(15100)
+    W.onItemInfo(15100)
+    W.loading[15101] = true
+    fire("ITEM_DATA_LOAD_RESULT", 15101, true)
+    check(redraws == 2 and not W.loading[15101], "an item loaded (the newer event) redraws too")
+    W.loading[15102] = true
+    fire("GET_ITEM_INFO_RECEIVED", 15102, true)
+    check(redraws == 3 and not W.loading[15102], "and the item info event")
+    redraws = 1
+    check(redraws == 1 and not W.loading[15100], "the item arrives: the rows redrawn once")
+    W.refresh = realRefresh
+    C_Item.GetItemQualityByID = function(id) return id == 15100 and 3 or nil end
+    _G.ITEM_QUALITY_COLORS = _G.ITEM_QUALITY_COLORS or {}
+    local q3 = ITEM_QUALITY_COLORS[3]
+    ITEM_QUALITY_COLORS[3] = { hex = "|cff0070dd", r = 0, g = 0.44, b = 0.87 }
+    check(W.quality(15100) == 3 and #asked == 1 and W.cells(list[1]).name:find("|cff0070dd[Slicer]", 1, true),
+        "loaded: its colour, nothing asked")
+    ITEM_QUALITY_COLORS[3] = q3
+    check(W.NO_ICON:find("QuestionMark", 1, true), "an item the client doesn't know: a question mark, not a blank square")
+    -- own sales and materials' sales on one row: one sum, so Sales net less Spent is its profit
+    L.buys = { { at = wall - 86400, id = 15300, key = 15300, name = "Gloves", qty = 2, cost = 40000, reason = "disenchant", left = 0, de = 1, deValue = 1 } }
+    L.mats = { { at = wall - 86400, id = 15400, key = 15400, name = "Dust", qty = 1, left = 1, cost = 20000, from = "Gloves" } }
+    L.sales = {}
+    L.buys[1].left = 1
+    G.sold(L, "Gloves", 1, 30000, wall)
+    G.sold(L, "Dust", 1, 25000, wall)
+    list = G.items(wall)
+    local gl
+    for _, it in ipairs(list) do if it.name == "Gloves" then gl = it end end
+    local cell = W.cells(gl).net
+    check(gl.shownNet == 55000 and cell:find("5g 50s", 1, true) and not cell:find(W.DE_COLOR or "|cffc080ff", 1, true)
+        and gl.profit == 55000 - 40000, "own and materials' sales: one sum on the row, its profit net less spent")
+    L.sales = { L.sales[2] }
+    L.buys[1].left = 1
+    list = G.items(wall)
+    for _, it in ipairs(list) do if it.name == "Gloves" then gl = it end end
+    check(W.cells(gl).net:find("2g 50s", 1, true) and W.cells(gl).net:find("|c", 1, true), "only its materials': purple")
+    -- sorting by Sales net: by the sum the column shows
+    G.sold(L, "Gloves", 1, 30000, wall)
+    L.buys[2] = { at = wall, id = 15800, key = 15800, name = "Hat", qty = 1, cost = 1, reason = "market", left = 1 }
+    G.sold(L, "Hat", 1, 40000, wall)
+    W.changed()
+    local sk1, sd1 = W.sortKey, W.sortDesc
+    W.sortKey = nil
+    W.sortBy("net")
+    check(W.list()[1].name == "Gloves" and W.list()[2].name == "Hat", "sorting by Sales net: Gloves' 5g 50s over Hat's 4g 00s")
+    -- an item the client doesn't know: the question mark
+    local shownIcon
+    local realShown = W.isShown
+    W.isShown = function() return true end
+    local realIcon = ns.itemIcon
+    ns.itemIcon = function() return nil end
+    W.rows[1].icon.SetTexture = function(_, x) shownIcon = x end
+    W.refresh()
+    check(shownIcon == W.NO_ICON, "unknown item: the question mark in its row")
+    ns.itemIcon, W.isShown = realIcon, realShown
+    W.rows[1].icon.SetTexture = nil
+    W.sortKey, W.sortDesc = sk1, sd1
+    -- removing a material's row: only its own records; the disenchanted ones stay on the gear's row
+    local function find(name)
+        for _, it in ipairs(G.items(wall)) do if it.name == name then return it end end
+    end
+    ns.realm.ledger = { buys = { { at = wall - 86400, id = 15500, key = 15500, name = "Belt", qty = 1, cost = 30000, reason = "disenchant", left = 0, de = 1, deValue = 1 },
+            { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 1, cost = 9000, reason = "market", left = 1 } },
+        mats = { { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 2, left = 2, cost = 30000, from = "Belt" },
+            { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 1, left = 1, cost = 5000, from = "Gone" } },
+        sales = {}, expired = {}, posts = { { name = "Shard", state = "live", qty = 1, unit = 1, at = wall } } }
+    L = ns.realm.ledger
+    G.sold(L, "Other", 1, 10, wall)
+    G.sold(L, "Shard", 2, 60000, wall) -- the bought one, then one from the belt
+    G.sold(L, "Shard", 3, 90000, wall) -- the belt's other, the one from "Gone", one from nowhere
+    L.mats[#L.mats + 1] = { at = wall, id = 15600, key = 15600, name = "Shard", qty = 1, left = 1, cost = 1, from = "Belt" } -- unsold
+    L.buys[#L.buys + 1] = { at = wall, id = 15700, key = 15700, name = "Plain", qty = 1, cost = 1, reason = "market", left = 1 }
+    L.mats[#L.mats + 1] = { at = wall, id = 15600, key = 15600, name = "Shard", qty = 1, left = 1, cost = 1, from = "Plain" } -- not disenchanted gear
+    local before = { find("Belt").profit, find("Belt").matNet }
+    local s2, s3 = L.sales[2], L.sales[3]
+    local n = G.remove("Shard")
+    local belt, sh = find("Belt"), find("Shard")
+    check(n == 6 and #L.buys == 2 and #L.mats == 2 and L.mats[1].from == "Belt" and L.mats[2].from == "Belt" and #L.posts == 0,
+        "the shard's own buy, post and the material from an item not in the ledger go; the belt's stay")
+    check(#L.sales == 3 and L.sales[2].qty == 1 and L.sales[2].net == 30000 and L.sales[3].qty == 1 and L.sales[3].net == 30000
+        and L.sales[2].deN == 1 and L.sales[1].name == "Other", "each shard sale keeps only the belt's part")
+    check(belt.profit == before[1] and belt.matNet == before[2] and sh.ownSold == 0 and sh.ownNet == 0,
+        "the belt's row is unchanged; the shard's row has nothing of its own left")
+    check(G.undoRemove() == "Shard" and L.sales[2] == s2 and L.sales[3] == s3 and #L.sales == 3 and #L.buys == 3
+        and #L.mats == 4 and L.mats[2].from == "Gone" and L.mats[4].from == "Plain" and #L.posts == 1, "undo: every record back whole, where it was")
+    ns.realm.ledger = saved
+    _G.GetItemInfoInstant, _G.GetItemInfo, C_Item.GetItemQualityByID, ns.requestLoad = realII, realGI, realQ, realReq
+    W.loading = {}
+    W.changed()
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

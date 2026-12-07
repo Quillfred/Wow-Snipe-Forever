@@ -26,6 +26,32 @@ local COLS = {
     { key = "rate", title = "Sells", x = 660, w = 40, j = "RIGHT" },
 }
 W.COLS = COLS
+W.NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark" -- an item the client doesn't know yet
+W.loading = {} -- items whose quality the game is loading: the rows redraw when one arrives
+
+-- An item's quality (its name's colour): nil while the game hasn't loaded the item, which is then
+-- asked for (once in 10 minutes, ns.requestLoad) and redrawn when it arrives (W.onItemInfo).
+function W.quality(id)
+    if not id then
+        return nil
+    end
+    local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+    if q == nil then
+        q = select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
+    end
+    if q == nil then
+        W.loading[id] = true
+        ns.requestLoad(id)
+    end
+    return q
+end
+
+function W.onItemInfo(id)
+    if W.loading[id] then
+        W.loading[id] = nil
+        W.refresh() -- ten rows: redrawn from the list already built, the ledger isn't read again
+    end
+end
 W.sortKey, W.sortDesc = "profit", true
 W.offset = 0
 -- The tabs: which items the table shows (counts in their titles), and the search box's text.
@@ -59,7 +85,7 @@ W.signed = signed
 
 -- What a column sorts by: what its cells show (a material's own sales, not those moved to the
 -- disenchanted items' rows).
-W.SORT_FIELD = { ah = "ownAH", vendor = "ownVendor", net = "ownNet" }
+W.SORT_FIELD = { ah = "ownAH", vendor = "ownVendor", net = "shownNet" }
 function W.sort()
     local k, desc = W.SORT_FIELD[W.sortKey] or W.sortKey, W.sortDesc
     table.sort(list, function(a, b)
@@ -189,17 +215,19 @@ end
 -- materials did (purple: Sales net and Profit from them); a material's row holds only its own
 -- (units bought, other sales, units still held).
 function W.cells(it)
-    local q = it.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(it.id))
+    local q = W.quality(it.id)
     local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     local hex = c and c.hex or "|cffffffff"
     local dim = "|cff666666-|r"
-    local net = it.ownNet
+    -- Sales net: its own sales (white; amber while gold is in the mail) and its materials' (purple),
+    -- as one sum when it has both (the tooltip splits it), so Sales net less Spent is its profit
+    local own, mats = it.ownNet + it.waitNet, (it.matSold or 0) > 0 and it.matNet or 0
     local netText = dim
-    if net > 0 or it.waitNet > 0 then
-        netText = ns.money(net + it.waitNet)
+    if own > 0 or it.waitNet > 0 then
+        netText = ns.money(own + mats)
         netText = it.waitNet > 0 and "|cffffd100" .. netText .. "|r" or netText
-    elseif (it.matSold or 0) > 0 then
-        netText = de(ns.money(it.matNet))
+    elseif mats > 0 then
+        netText = de(ns.money(mats))
     elseif it.deMissing then
         netText = "|cff9aa3adnot recorded|r"
     end
@@ -373,8 +401,8 @@ local function fill(row, it, note)
         end
         return
     end
-    row.icon:SetTexture(ns.itemIcon(it.id))
-    local q = it.id and select(3, (C_Item and C_Item.GetItemInfo or GetItemInfo)(it.id))
+    row.icon:SetTexture(ns.itemIcon(it.id) or W.NO_ICON)
+    local q = W.quality(it.id)
     local qc = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     row.iconBorder:SetColorTexture(qc and qc.r or 0.3, qc and qc.g or 0.33, qc and qc.b or 0.37, 1)
     row.iconBorder:Show()

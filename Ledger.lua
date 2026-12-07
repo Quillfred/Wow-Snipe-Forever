@@ -71,19 +71,48 @@ function G.remove(name)
     if not (l and name) then
         return 0
     end
-    local out, n = { name = name }, 0
+    -- materials of that name disenchanted from items still in the ledger stay: they are those
+    -- items' rows (their Sales net and Profit); so does the part of a sale that was those materials
+    local gear = {}
+    for _, b in ipairs(l.buys) do
+        if (b.de or 0) > 0 and b.name ~= name then
+            gear[b.name] = true
+        end
+    end
+    local budget = 0 -- units of those materials sold: that many units of its sales stay
+    for _, r in ipairs(l.mats or {}) do
+        if r.name == name and gear[r.from] then
+            budget = budget + r.qty - r.left
+        end
+    end
+    local out, n = { name = name, trimmed = {} }, 0
     for _, k in ipairs(G.LISTS) do
         local keep, gone = {}, {}
         for i, r in ipairs(l[k] or {}) do
-            if r.name == name then
-                gone[#gone + 1] = { i, r }
-            else
+            if r.name ~= name or (k == "mats" and gear[r.from]) then
                 keep[#keep + 1] = r
+            elseif k == "sales" and r.deN and budget > 0 then
+                local m = math.min(r.deN, budget)
+                budget = budget - m
+                if m < r.qty then -- only its own part comes out
+                    local c = math.floor((r.deCost or 0) * m / r.deN + 0.5)
+                    keep[#keep + 1] = { at = r.at, name = r.name, key = r.key, qty = m,
+                        net = math.floor(r.net * m / r.qty + 0.5), matched = m, cost = c,
+                        deN = m, deCost = c, vendor = r.vendor }
+                    out.trimmed[#out.trimmed + 1] = { #keep, r }
+                    n = n + 1
+                else
+                    keep[#keep + 1] = r
+                end
+            else
+                gone[#gone + 1] = { i, r }
             end
         end
         if #gone > 0 then
             l[k] = keep
             n = n + #gone
+        elseif #out.trimmed > 0 and k == "sales" then
+            l[k] = keep
         end
         out[k] = gone
     end
@@ -100,6 +129,9 @@ function G.undoRemove()
     local l, r = book(), removed
     if not (l and r) then
         return nil
+    end
+    for _, e in ipairs(r.trimmed) do -- the trimmed sales whole again, before the others go back
+        l.sales[e[1]] = e[2]
     end
     for _, k in ipairs(G.LISTS) do
         for _, e in ipairs(r[k]) do -- by index, lowest first: each lands where it was
@@ -803,6 +835,8 @@ function G.items(now)
     -- moved units take their share of the disenchanted part's vendor sales).
     for _, it in ipairs(list) do
         it.ownSold, it.ownNet = it.sold - (it.deUsed or 0), it.net - (it.netMoved or 0)
+        it.shownNet = it.ownNet + it.waitNet + (it.matNet or 0) -- the Sales net column
+        it.id = it.id or ns.itemIdByName(it.name) -- sold, never bought here: known by name only
         local used, dv = it.deUsed or 0, it.deVendor or 0
         local movedV = used > 0 and math.floor(dv * used / it.deSold + 0.5) or 0
         it.ownVendor = it.vendor - movedV

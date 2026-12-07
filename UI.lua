@@ -12,14 +12,16 @@ U.TILES_TOP, U.TILES_H = -(32 + 1), 62 -- under the title bar
 U.HEAD_TOP = U.TILES_TOP - U.TILES_H - 22 -- the column titles, under the notice line
 -- Deal columns: x offset in the row, width, justify (the icon sits at 4).
 local COLS = {
-    { key = "name", title = "Item", x = 30, w = 214, j = "LEFT" },
-    { key = "type", title = "Type", x = 250, w = 72, j = "LEFT" },
-    { key = "price", title = "Price", x = 324, w = 76, j = "RIGHT" },
-    { key = "market", title = "Market", x = 404, w = 76, j = "RIGHT" },
-    { key = "profit", title = "Profit", x = 484, w = 76, j = "RIGHT" },
-    { key = "speed", title = "Sells", x = 564, w = 38, j = "RIGHT" },
-    { key = "seen", title = "Seen", x = 612, w = 92, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
+    { key = "name", title = "Item", x = 30, w = 190, j = "LEFT" },
+    { key = "type", title = "Type", x = 226, w = 70, j = "LEFT" },
+    { key = "price", title = "Price", x = 298, w = 70, j = "RIGHT" },
+    { key = "market", title = "Market", x = 372, w = 70, j = "RIGHT" },
+    { key = "profit", title = "Profit", x = 446, w = 70, j = "RIGHT" },
+    { key = "speed", title = "Sells", x = 520, w = 38, j = "RIGHT" },
+    { key = "seen", title = "Seen", x = 564, w = 120, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
 }
+U.COLS = COLS
+U.BUY_W, U.BUY_RIGHT = 44, 4 -- the Buy button: its width and its gap to the row's right edge
 local frame, statusText, rows, startBtn, minSlider, minLabel, missedText, headName, tiles, noticeText, keyText
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
@@ -483,6 +485,7 @@ function U.makeRow(i, above)
         local t = K.text(f, c.key == "seen" and 11 or 13, nil, c.j)
         t:SetPoint("LEFT", c.x, 0)
         t:SetWidth(c.w)
+        t:SetWordWrap(false) -- too long: cut short with "...", never spilling under the Buy button
         row.cells[c.key] = t
     end
     row.cells.type:Hide() -- the type shows as a tag
@@ -509,13 +512,13 @@ function U.makeRow(i, above)
             GameTooltip:Hide()
         end
     end)
-    row.buy = K.button(f, "Buy", "secondary", 44, 20, function()
+    row.buy = K.button(f, "Buy", "secondary", U.BUY_W, 20, function()
         if row.deal then
             ns.Buy.press(row.deal.id) -- a click is a hardware event, like the key binding
         end
     end)
     row.buy.skinText:SetFont(K.FONT, 12, "")
-    row.buy:SetPoint("RIGHT", -4, 0)
+    row.buy:SetPoint("RIGHT", -U.BUY_RIGHT, 0)
     row.buy:SetScript("OnEnter", function()
         if row.deal then
             ns.AH.hold(row.deal.id, U.HOVER_HOLD) -- a click is coming: only this deal's re-check is sent

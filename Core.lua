@@ -69,6 +69,22 @@ function ns.itemIcon(id)
     return GetItemIcon and GetItemIcon(id) or nil
 end
 
+-- An item's ID from its name (a sale read from the mail carries only the name): the item data
+-- the client holds, else its cached info; nil when the client doesn't know the name yet.
+function ns.itemIdByName(name)
+    if type(name) ~= "string" then
+        return nil
+    end
+    local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local id = instant and instant(name)
+    if id then
+        return id
+    end
+    local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local link = info and select(2, info(name))
+    return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+end
+
 function ns.money(c)
     c = math.floor(c or 0)
     local neg = c < 0 and "-" or ""
@@ -456,12 +472,14 @@ handlers.GET_ITEM_INFO_RECEIVED = function(id, ok)
     if ok then
         ns.Deals.onItemInfo(id)
         ns.Browse.onItemLoaded(id)
+        ns.LedgerWindow.onItemInfo(id)
     end
 end
 handlers.ITEM_DATA_LOAD_RESULT = function(id, ok)
     loaded(id, ok)
     if ok then
         ns.Browse.onItemLoaded(id)
+        ns.LedgerWindow.onItemInfo(id)
     end
 end
 handlers.ITEM_KEY_ITEM_INFO_RECEIVED = function(id)

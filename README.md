@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.87.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.88.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -913,7 +913,7 @@ Shift-right-click an item's row in the ledger window: every record of that item 
 disenchanted materials of that name, sales, expiries and posts) comes out, and the totals follow.
 A plain right-click does nothing. `/snipe ledger undo` puts the last item taken out back, each
 record where it was (this session only). Materials disenchanted from a removed item stay, with
-their cost.
+their cost; removing a material keeps those disenchanted from items still in the ledger (0.2.88).
 
 ### One place for each amount, and where the units went (0.2.86)
 
@@ -933,6 +933,20 @@ their cost.
 
 The ledger's DE'd and Vendor column titles are coloured tags, like the deal types in the sniper
 window: DE'd in purple, Vendor in amber. Click either to sort; the arrow shows beside the tag.
+
+### Fixes (0.2.88)
+
+- The sniper window's Seen column ends before the Buy button (the columns moved a little left);
+  text too long for a cell is cut short with "...", never spilling under the next.
+- Items sold by mail that the sniper never bought (the mail gives only a name) get their icon and
+  name colour from the item's ID; an item the client doesn't know yet shows a question mark.
+- Names that showed white (the item not loaded yet) are loaded and coloured as soon as the game
+  has them, without reading the ledger again.
+- A row with both its own sales and its materials' sales shows one Sales net, their sum (the
+  tooltip splits it), so Sales net less Spent is still its profit; sorting by Sales net follows.
+- Shift-right-click on a material's row takes out only its own records. Materials disenchanted
+  from items still in the ledger stay, with the units of its sales that were those materials,
+  so the disenchanted items' rows don't change. `/snipe ledger undo` puts back trimmed sales whole.
 
 ## Not yet
 
