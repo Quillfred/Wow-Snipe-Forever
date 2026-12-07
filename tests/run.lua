@@ -6232,12 +6232,16 @@ do
     local post = G.posted({ id = 16100, key = 16100, name = "Shard", qty = 4, unit = 30000, deposit = 40, cost = 8000,
         auctionID = 900, commodity = true })
     local function totals() return select(2, G.items(wall)) end
-    local rec = G.ownedSold(901, "Shard", 2, 30000, 16100)
+    local rec = G.ownedSold("901:2:1", 901, "Shard", 2, 30000, 16100)
     local t = totals()
     check(rec and rec ~= post and rec.qty == 2 and rec.cost == 4000 and rec.waiting and post.qty == 2 and post.cost == 4000
         and post.state == "live", "two of a post of four sold: split off it, the rest still live")
     check(t.waitN == 2 and t.waitNet == 57000 and t.waitProfit == 57000 - 4000, "in the mail: 2, about 5g 70s, profit against their cost")
-    check(G.ownedSold(901, "Shard", 2, 30000, 16100) == nil and #L.posts == 2, "seen again (the list asked again): counted once")
+    local shRow
+    for _, it in ipairs(G.items(wall)) do if it.name == "Shard" then shRow = it end end
+    check(shRow.left == 2 and shRow.stock == 4000 and t.left == 2 and t.stock == 4000,
+        "sold, gold in the mail: no longer counted unsold (2 of 4 left, 4000 at cost)")
+    check(G.ownedSold("901:2:1", 901, "Shard", 2, 30000, 16100) == nil and #L.posts == 2, "seen again (the list asked again): counted once")
     G.sold(L, "Shard", 1, 28500, wall)
     t = totals()
     check(rec.waiting and rec.waitQty == 1 and t.waitN == 1 and t.waitNet == 28500 and t.waitProfit == 28500 - 2000,
@@ -6247,8 +6251,8 @@ do
     -- one mail for units of two sold records: both read
     local keepPosts = L.posts
     L.posts = {}
-    local ra = G.ownedSold(905, "Shard", 1, 30000, 16100)
-    local rb = G.ownedSold(906, "Shard", 1, 30000, 16100)
+    local ra = G.ownedSold("905:1:1", 905, "Shard", 1, 30000, 16100)
+    local rb = G.ownedSold("906:1:1", 906, "Shard", 1, 30000, 16100)
     G.sold(L, "Shard", 2, 57000, wall)
     check(ra and rb and ra ~= rb and not ra.waiting and not rb.waiting, "one mail for two sold records: both read")
     -- the saved-data check: a part still in the mail keeps; a broken one doesn't
@@ -6257,10 +6261,20 @@ do
     local kept = G.clean(L, wall).posts
     check(#kept == 1 and kept[1].waitQty == 1, "saved data: a part in the mail keeps, a broken one is dropped")
     L.posts = keepPosts
-    local whole = G.ownedSold(900, "Shard", 2, 30000, 16100)
+    local whole = G.ownedSold("900:2:1", 900, "Shard", 2, 30000, 16100)
     check(whole == post and post.state == "sold" and post.waiting and post.soldAuctionID == 900 and totals().waitN == 2,
         "the rest sold: the post itself")
-    check(G.ownedSold(950, "Rock", 1, 100, 1) == nil, "an item the ledger doesn't hold: not counted")
+    check(G.ownedSold("950:1:1", 950, "Rock", 1, 100, 1) == nil, "an item the ledger doesn't hold: not counted")
+    -- the game's sold message counted it first: not again
+    local cp = G.posted({ id = 16100, key = 16100, name = "Shard", qty = 1, unit = 30000, deposit = 1, auctionID = 930 })
+    cp.state, cp.waiting = "sold", true
+    local np = #L.posts
+    check(G.ownedSold("930:1:1", 930, "Shard", 1, 30000, 16100) == nil and #L.posts == np, "counted by the sold message: not again")
+    -- a whole post, seen again: once (even when the game lists more units than the post had)
+    local wp = G.posted({ id = 16100, key = 16100, name = "Shard", qty = 2, unit = 30000, deposit = 1, auctionID = 931 })
+    check(G.ownedSold("931:3:1", 931, "Shard", 3, 30000, 16100) == wp and G.ownedSold("931:3:1", 931, "Shard", 3, 30000, 16100) == nil,
+        "a whole post sold: counted once")
+    table.remove(L.posts); table.remove(L.posts)
     check(G.clean(L, wall).posts and #G.clean(L, wall).posts == 2, "the records keep through the saved-data check")
     -- read from the game's list: a commodity's price is per unit, an item's is the auction's
     local realAH = _G.C_AuctionHouse
@@ -6269,7 +6283,7 @@ do
         GetOwnedAuctionInfo = function(i) return list[i] end,
         GetItemKeyInfo = function(k) return { isCommodity = k.itemID == 16100 } end }, { __index = realAH })
     L.buys[2] = { at = wall - 3600, id = 16200, key = 16200, name = "Helm", qty = 1, cost = 50000, reason = "market", left = 1 }
-    list = { { auctionID = 902, status = 1, quantity = 3, buyoutAmount = 31000, itemKey = { itemID = 16100 },
+    list = { { auctionID = 902, status = 1, quantity = 3, buyoutAmount = 93000, itemKey = { itemID = 16100 },
             itemLink = "|cffffffff|Hitem:16100::::::::|h[Shard]|h|r" },
         { auctionID = 903, status = 1, quantity = 1, buyoutAmount = 90000, itemKey = { itemID = 16200 },
             itemLink = "|cffffffff|Hitem:16200::::::::|h[Helm]|h|r" },
@@ -6289,6 +6303,30 @@ do
     local n = #L.posts
     S.onOwned()
     check(#L.posts == n, "and only once")
+    -- one post sold in two parts: both listed under its auction ID, both counted
+    list = { { auctionID = 910, status = 1, quantity = 6, buyoutAmount = 66000, itemKey = { itemID = 16100 },
+            itemLink = "|cffffffff|Hitem:16100::::::::|h[Shard]|h|r" },
+        { auctionID = 910, status = 1, quantity = 4, buyoutAmount = 44000, itemKey = { itemID = 16100 },
+            itemLink = "|cffffffff|Hitem:16100::::::::|h[Shard]|h|r" },
+        { auctionID = 910, status = 1, quantity = 4, buyoutAmount = 44000, itemKey = { itemID = 16100 },
+            itemLink = "|cffffffff|Hitem:16100::::::::|h[Shard]|h|r" } }
+    n = #L.posts
+    S.onOwned()
+    S.onOwned()
+    local parts = {}
+    for _, p in ipairs(L.posts) do if p.soldAuctionID == 910 then parts[#parts + 1] = p.qty .. "@" .. p.unit end end
+    table.sort(parts)
+    check(#L.posts == n + 3 and table.concat(parts, ",") == "4@11000,4@11000,6@11000",
+        "a post sold in parts (one auction ID): each part counted once, 11s a unit: " .. table.concat(parts, ","))
+    -- one counted by 0.2.93 (its whole price taken as the unit price) takes the right one
+    L.posts[#L.posts + 1] = { at = wall, name = "Shard", qty = 4, unit = 44000, deposit = 0, state = "sold", waiting = true,
+        soldAuctionID = 920 }
+    local old = L.posts[#L.posts]
+    list = { { auctionID = 920, status = 1, quantity = 4, buyoutAmount = 44000, itemKey = { itemID = 16100 },
+        itemLink = "|cffffffff|Hitem:16100::::::::|h[Shard]|h|r" } }
+    n = #L.posts
+    S.onOwned()
+    check(#L.posts == n and old.unit == 11000 and old.soldKey == "920:4:1", "a 0.2.93 record: 11s a unit, not 44s")
     _G.C_AuctionHouse = realAH
     ns.realm.ledger = saved
     -- the Buy button: holds searches, no tooltip over the screen

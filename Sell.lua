@@ -315,10 +315,10 @@ function S.queryOwned()
     end
 end
 
--- A sold auction in the list, its gold still on the way: the ledger counts it in the mail. Its
--- price: a commodity's is per unit, an item's is the whole auction's.
-function S.soldInList(a)
-    local AH = C_AuctionHouse
+-- A sold entry in the list, its gold still on the way: the ledger counts it in the mail. Its
+-- price is the whole entry's (the game's "Incoming Amount", before the AH cut). n: which entry of
+-- that auction and size it is in the list.
+function S.soldInList(a, n)
     local id = a.itemKey and a.itemKey.itemID
     local name = ns.Ledger.linkName(a.itemLink)
     if not name and id then
@@ -330,17 +330,8 @@ function S.soldInList(a)
     if not (name and P.finite(price) and qty > 0) then
         return nil
     end
-    local info = a.itemKey and AH.GetItemKeyInfo and AH.GetItemKeyInfo(a.itemKey)
-    local commodity = info and info.isCommodity
-    if commodity == nil then
-        local post = ns.Ledger.livePost(a.auctionID) or ns.Ledger.livePost(nil, name)
-        commodity = post and post.commodity
-        if commodity == nil then
-            commodity = qty > 1
-        end
-    end
-    local unit = commodity and price or math.floor(price / qty + 0.5)
-    return ns.Ledger.ownedSold(a.auctionID, name, qty, unit, id)
+    local unit = math.floor(price / qty + 0.5)
+    return ns.Ledger.ownedSold(("%s:%d:%d"):format(a.auctionID, qty, n or 1), a.auctionID, name, qty, unit, id)
 end
 
 -- OWNED_AUCTIONS_UPDATED: your active auctions that Post next posted.
@@ -349,13 +340,15 @@ function S.onOwned()
     if not (AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then
         return
     end
-    local seen, onAH = {}, {}
+    local seen, onAH, same = {}, {}, {}
     for i = 1, AH.GetNumOwnedAuctions() or 0 do
         local a = AH.GetOwnedAuctionInfo(i)
         local active = a and (a.status == nil or a.status == 0
             or (Enum and Enum.AuctionStatus and a.status == Enum.AuctionStatus.Active))
         if a and not active and a.auctionID and a.status == ((Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold) or 1) then
-            S.soldInList(a)
+            local k = a.auctionID .. ":" .. (a.quantity or 1)
+            same[k] = (same[k] or 0) + 1
+            S.soldInList(a, same[k])
         end
         if active and a.auctionID then
             onAH[a.auctionID] = true

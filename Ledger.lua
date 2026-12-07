@@ -401,15 +401,28 @@ end
 -- A sold auction in your list of auctions (the Auctions tab: OWNED_AUCTIONS_UPDATED), its gold
 -- not delivered yet: the game says how many units sold and for how much, so it counts in the mail
 -- (and Profit) until its mail is read, also for posts of several units and sales while offline.
--- Only for an item the ledger holds; once per sold auction. A part of a post: split off it.
-function G.ownedSold(auctionID, name, qty, unit, id)
+-- Only for an item the ledger holds; once per sold entry. A part of a post: split off it.
+-- soldKey: the entry's auction, units and which of the same it is (a commodity post that sells
+-- in parts lists each part under the post's auction ID).
+function G.ownedSold(soldKey, auctionID, name, qty, unit, id)
     local l = book()
-    if not (l and auctionID and type(name) == "string" and P.finite(qty) and qty > 0 and P.finite(unit) and unit >= 0) then
+    if not (l and soldKey and auctionID and type(name) == "string" and P.finite(qty) and qty > 0 and P.finite(unit)
+        and unit >= 0) then
         return nil
     end
     for _, p in ipairs(l.posts or {}) do
-        if p.soldAuctionID == auctionID or (p.auctionID == auctionID and p.state ~= "live") then
-            return nil -- counted already (here, or the game's sold message)
+        if p.soldKey == soldKey or (not p.soldKey and p.soldAuctionID == auctionID and p.qty == qty) then
+            -- counted already; one from 0.2.93 takes its key and its price per unit (0.2.93 took a
+            -- commodity's price for the whole entry as its unit price)
+            if p.waiting and (p.unit ~= unit or not p.soldKey) then
+                p.soldKey, p.unit = soldKey, unit
+                G.changed()
+            end
+            p.soldKey = soldKey
+            return nil
+        end
+        if p.auctionID == auctionID and p.state ~= "live" and not p.soldAuctionID then
+            return nil -- the game's sold message counted it
         end
     end
     local post = G.livePost(auctionID) or G.livePost(nil, name)
@@ -420,7 +433,7 @@ function G.ownedSold(auctionID, name, qty, unit, id)
     local rec
     if post and qty >= post.qty then
         rec = post
-        rec.state, rec.endAt, rec.waiting, rec.soldAuctionID = "sold", now, true, auctionID
+        rec.state, rec.endAt, rec.waiting, rec.soldAuctionID, rec.soldKey = "sold", now, true, auctionID, soldKey
     else
         local share = post and post.cost and math.floor(post.cost * qty / post.qty + 0.5) or nil
         if post then
@@ -428,7 +441,7 @@ function G.ownedSold(auctionID, name, qty, unit, id)
         end
         rec = { at = now, id = post and post.id or id, key = post and post.key or keyOf(l, name) or id, name = name,
             qty = qty, unit = unit, deposit = 0, cost = share, state = "sold", endAt = now, waiting = true,
-            soldAuctionID = auctionID, commodity = post and post.commodity, de = post and post.de }
+            soldAuctionID = auctionID, soldKey = soldKey, commodity = post and post.commodity, de = post and post.de }
         l.posts = l.posts or {}
         l.posts[#l.posts + 1] = rec
     end
@@ -842,6 +855,13 @@ function G.items(now)
             local it = item(p.name)
             local n = p.waitQty or p.qty -- units whose mail is not read yet
             local est = math.floor(p.unit * n * (1 - P.AH_CUT) + 0.5)
+            -- sold: no longer unsold (the mail takes them off the buys once read)
+            local off = math.min(n, it.left)
+            if off > 0 then
+                local c = math.min(it.stock, p.cost and math.floor(p.cost * off / p.qty + 0.5)
+                    or math.floor(it.stock / it.left * off + 0.5))
+                it.left, it.stock, t.left, t.stock = it.left - off, it.stock - c, t.left - off, t.stock - c
+            end
             it.waitN, it.waitNet = it.waitN + n, it.waitNet + est
             t.waitN, t.waitNet = t.waitN + n, t.waitNet + est
             if p.cost then

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.95.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.96.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1003,6 +1003,16 @@ disenchant values use the same prices.
 The ledger's AH column title is a tag in the Resale colours (blue), beside the Vendor (amber) and
 DE'd (purple) tags. The Item column is a little narrower to make room for the sort arrow; a name
 too long for it is cut short with "...".
+
+### Fixes to gold in the mail (0.2.96)
+
+- A sold entry's price in the Auctions tab is the whole entry's ("Incoming Amount", before the AH
+  cut), also for commodities: 0.2.93 took it as the price per unit, so 4 x Junglevine Wine at 44s
+  counted as 4 at 44s each. Records made that way take the right price the next time the
+  Auctions tab lists them (or their mail replaces them).
+- A commodity post that sells in parts lists every part under the post's auction ID: each part
+  now counts (0.2.93 counted only the first).
+- Units sold with their gold in the mail no longer count as unsold.
 
 ## Not yet
 
