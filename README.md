@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.88.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.89.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -947,6 +947,13 @@ window: DE'd in purple, Vendor in amber. Click either to sort; the arrow shows b
 - Shift-right-click on a material's row takes out only its own records. Materials disenchanted
   from items still in the ledger stay, with the units of its sales that were those materials,
   so the disenchanted items' rows don't change. `/snipe ledger undo` puts back trimmed sales whole.
+
+### Fix (0.2.89)
+
+Removing a material's row (shift-right-click) now also keeps the disenchanted part of sales
+recorded before 0.2.76, which carry no count of their disenchanted units (the ledger counts all
+they matched, as it does for the rows). Before, those sales came out whole, and the disenchanted
+items' rows lost their materials' sales.
 
 ## Not yet
 

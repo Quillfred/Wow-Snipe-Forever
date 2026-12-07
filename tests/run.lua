@@ -6080,6 +6080,27 @@ do
         "the belt's row is unchanged; the shard's row has nothing of its own left")
     check(G.undoRemove() == "Shard" and L.sales[2] == s2 and L.sales[3] == s3 and #L.sales == 3 and #L.buys == 3
         and #L.mats == 4 and L.mats[2].from == "Gone" and L.mats[4].from == "Plain" and #L.posts == 1, "undo: every record back whole, where it was")
+    -- the same with sales from before 0.2.76 (no deN): their disenchanted part still stays
+    ns.realm.ledger = { buys = { { at = wall - 86400, id = 15500, key = 15500, name = "Belt", qty = 1, cost = 30000, reason = "disenchant", left = 0, de = 1, deValue = 1 } },
+        mats = { { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 2, left = 0, cost = 30000, from = "Belt" },
+            { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 1, left = 0, cost = 6000, from = "Gone" } },
+        sales = { { at = wall, name = "Shard", key = 15600, qty = 4, net = 90000, matched = 3, cost = 36000 } },
+        expired = {}, posts = {} }
+    L = ns.realm.ledger
+    local old = L.sales[1]
+    local b0 = find("Belt")
+    local p0, m0 = b0.profit, b0.matNet
+    check(m0 == 45000 and p0 == 45000 - 30000, "an old sale: the belt's two shards on its row")
+    G.remove("Shard")
+    local b1 = find("Belt")
+    check(#L.sales == 1 and L.sales[1].qty == 2 and L.sales[1].deN == 2 and L.sales[1].net == 45000 and L.sales[1].cost == 24000
+        and b1.profit == p0 and b1.matNet == m0, "an old sale keeps the belt's two units; the belt's row is unchanged")
+    check(G.undoRemove() == "Shard" and L.sales[1] == old, "undo: the old sale whole again")
+    -- an old sale of an item the sniper also bought: none of it counted as disenchanted, so it goes
+    L.buys[2] = { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 1, cost = 9000, reason = "market", left = 0 }
+    G.remove("Shard")
+    check(#L.sales == 0, "an old sale of a bought item: taken out whole, as the ledger counted it")
+    G.undoRemove()
     ns.realm.ledger = saved
     _G.GetItemInfoInstant, _G.GetItemInfo, C_Item.GetItemQualityByID, ns.requestLoad = realII, realGI, realQ, realReq
     W.loading = {}

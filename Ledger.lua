@@ -66,6 +66,13 @@ G.rebuild = rebuild
 -- was, so buys still match sales oldest first.
 G.LISTS = { "buys", "mats", "sales", "expired", "posts" }
 local removed -- { name, [list] = { { index, record } } }
+-- The units of a sale that were disenchanted materials: its deN; a sale from before 0.2.76 has
+-- none: all it matched, when the sniper bought none of that item and some was disenchanted.
+local function deUnits(s, bought, deGot)
+    return s.deN or (s.cost and bought == 0 and deGot > 0 and s.matched) or 0
+end
+G.deUnits = deUnits
+
 function G.remove(name)
     local l = book()
     if not (l and name) then
@@ -79,10 +86,18 @@ function G.remove(name)
             gear[b.name] = true
         end
     end
-    local budget = 0 -- units of those materials sold: that many units of its sales stay
+    local budget, bought, deGot = 0, 0, 0 -- budget: units of those materials sold; that many units of its sales stay
     for _, r in ipairs(l.mats or {}) do
-        if r.name == name and gear[r.from] then
-            budget = budget + r.qty - r.left
+        if r.name == name then
+            deGot = deGot + r.qty
+            if gear[r.from] then
+                budget = budget + r.qty - r.left
+            end
+        end
+    end
+    for _, b in ipairs(l.buys) do
+        if b.name == name then
+            bought = bought + b.qty
         end
     end
     local out, n = { name = name, trimmed = {} }, 0
@@ -91,11 +106,12 @@ function G.remove(name)
         for i, r in ipairs(l[k] or {}) do
             if r.name ~= name or (k == "mats" and gear[r.from]) then
                 keep[#keep + 1] = r
-            elseif k == "sales" and r.deN and budget > 0 then
-                local m = math.min(r.deN, budget)
+            elseif k == "sales" and budget > 0 and deUnits(r, bought, deGot) > 0 then
+                local dn = deUnits(r, bought, deGot)
+                local m = math.min(dn, budget)
                 budget = budget - m
                 if m < r.qty then -- only its own part comes out
-                    local c = math.floor((r.deCost or 0) * m / r.deN + 0.5)
+                    local c = math.floor((r.deCost or r.cost or 0) * m / dn + 0.5)
                     keep[#keep + 1] = { at = r.at, name = r.name, key = r.key, qty = m,
                         net = math.floor(r.net * m / r.qty + 0.5), matched = m, cost = c,
                         deN = m, deCost = c, vendor = r.vendor }
@@ -747,9 +763,8 @@ function G.items(now)
         if s.matched < s.qty then
             t.otherN, t.otherNet = t.otherN + s.qty - s.matched, t.otherNet + s.net - share
         end
-        -- the disenchanted materials' part (a sale from before 0.2.76 has no deN: all of it, when
-        -- the sniper bought none of that item)
-        local dn = s.deN or (s.cost and it.bought == 0 and it.deGot > 0 and s.matched) or 0
+        -- the disenchanted materials' part
+        local dn = deUnits(s, it.bought, it.deGot)
         if dn > 0 then
             local dShare = math.floor(s.net * dn / s.qty + 0.5)
             it.deSold, it.deNet = it.deSold + dn, it.deNet + dShare
