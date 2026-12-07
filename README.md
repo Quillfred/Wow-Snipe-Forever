@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.97.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.98.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1040,6 +1040,11 @@ To check it in game (Linen Cloth's price, when sniper has seen one):
 ```
 /run print(ForeverSniperAPI.Price(4306))
 ```
+
+## In the mail tile fits (0.2.98)
+
+The In the mail tile's second line now reads "16 sold, not collected", short enough for the
+tile. Hover the tile for where the gold is (your mailbox).
 
 ## Not yet
 

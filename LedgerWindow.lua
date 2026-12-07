@@ -172,7 +172,7 @@ function W.tiles(t)
         { label = "To vendors", value = t.vendorN > 0 and ns.money(t.vendorNet) or "-",
             sub = t.vendorN > 0 and ("%d sold"):format(t.vendorN) or "none" },
         { label = "In the mail", value = mail and (K.HEX.amber .. "about " .. ns.money(t.waitNet) .. "|r") or "-",
-            sub = mail and ("%d sold \194\183 open the mailbox"):format(t.waitN) or "open mailbox to update",
+            sub = mail and ("%d sold, not collected"):format(t.waitN) or "open mailbox to update", -- short: fits the tile
             tip = "Sold, the gold waiting in your mailbox: its price less the AH cut, until you open the mailbox." },
     }
 end
