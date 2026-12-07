@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.96.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.97.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1013,6 +1013,33 @@ too long for it is cut short with "...".
 - A commodity post that sells in parts lists every part under the post's auction ID: each part
   now counts (0.2.93 counted only the first).
 - Units sold with their gold in the mail no longer count as unsold.
+
+## ForeverSniperAPI for SkillRoute (0.2.97)
+
+Other addons (SkillRoute) can read Forever Sniper's auction prices for this realm and faction:
+
+- `ForeverSniperAPI.Price(itemID)` returns `price, seenAt, units, source`, or nothing when there
+  is no reading. The price is the cheapest buyout per unit, in copper. `seenAt` is when it was
+  seen (`time()`), never in the future. `units` is how many were listed at that price, when
+  known. `source` says where the price came from:
+  - `"full scan"`: the last full scan (kept between sessions).
+  - `"goods round"`: a goods browse round. Used for commodities only, because for an item sold
+    one per auction the browse price can be a bid.
+  - `"deal check"`: the sniper looked the item up to judge a deal.
+  The newest of the three wins. Prices are for the plain item only, never a suffix version
+  ("of the Bear"). Price never errors, loads nothing and asks the server nothing (about half a
+  microsecond a call).
+- `ForeverSniperAPI.Updated()` is a counter that starts at 0 each session. It goes up after
+  each full scan and goods round, and when a deal check changes a price, so SkillRoute knows
+  when to read prices again.
+- Forever Sniper asks SkillRoute for prices with `{ noSniper = true }`, so it never reads its
+  own price back through SkillRoute.
+
+To check it in game (Linen Cloth's price, when sniper has seen one):
+
+```
+/run print(ForeverSniperAPI.Price(4306))
+```
 
 ## Not yet
 

@@ -648,7 +648,11 @@ local function searchAll(id, keyList, cb, front, purpose, stat)
                 table.sort(merged, function(a, b)
                     return a.u < b.u
                 end)
-                cb(kind and { kind = kind, rows = merged, bids = bids, minBid = minBid } or nil, failed)
+                local res = kind and { kind = kind, rows = merged, bids = bids, minBid = minBid } or nil
+                if res and not failed then
+                    ns.API.noteCheck(id, res) -- ForeverSniperAPI
+                end
+                cb(res, failed)
             end
         end }, front)
     end

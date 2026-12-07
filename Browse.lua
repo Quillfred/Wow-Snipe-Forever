@@ -455,6 +455,9 @@ local function stop(why, full)
             ns.startupMark("round 2 done", round.kind .. (full and "" or (", stopped: " .. tostring(why))))
         end
     end
+    if round and full and round.kind == "goods" then
+        ns.API.bump() -- ForeverSniperAPI: a goods round's prices
+    end
     if round and full then
         B.last = { kind = round.kind, secs = gt() - round.started, items = round.items, found = round.found,
             at = time(), pages = round.pages, ids = round.nIds, queueWait = round.queueWait,
@@ -602,6 +605,9 @@ local function onPage(res, why, req)
                 B.suffixUnknown = (B.suffixUnknown or 0) + 1
             end
             local listed = type(r.totalQuantity) == "number" and r.totalQuantity > 0 and r.totalQuantity or nil
+            if round.kind == "goods" then
+                ns.API.noteBrowse(id, price) -- ForeverSniperAPI (commodities only)
+            end
             if judgeRow(id, key, pk, price, round.kind, day, listed) then
                 round.found = round.found + 1
             elseif B.HOLD_KINDS[round.kind] and ns.db.vendor[id] == nil and B.holdCount < B.HOLD_MAX then

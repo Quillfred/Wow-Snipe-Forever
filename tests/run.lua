@@ -1023,6 +1023,7 @@ check(#callsNamed("SendSearchQuery") == sent, "no background searches while stop
 -- Another addon's full scan: cooldown set, its answer read into our history.
 wall = wall + 2000
 local scansBefore = ns.realm.scans
+local apiU0 = ForeverSniperAPI.Updated()
 C_AuctionHouse.ReplicateItems() -- not ours: the hook sees it
 check(ns.db.lastReplicate == wall and ns.Scan.state == "waiting", "foreign scan: cooldown and wait")
 local ours = #callsNamed("ReplicateItems")
@@ -1049,6 +1050,7 @@ check(scanCalls > 0, "and goes on after")
 C_AuctionHouse.GetReplicateItemInfo = realGRI
 repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
 check(ns.realm.scans == scansBefore + 1 and ns.Scan.last.source == "another addon's", "foreign scan read")
+check(ForeverSniperAPI.Updated() == apiU0 + 1, "ForeverSniperAPI.Updated goes up after a full scan")
 check(ns.realm.items[6001] and ns.realm.items[6001][math.floor(wall / 86400)], "foreign scan recorded")
 do -- 0.2.68: the held sales settled at this look
     local function dayOf(key)
@@ -1542,9 +1544,15 @@ do
     ns.db.settings.vendorEvery = 3
     ns.db.settings.lowEvery = 3
     ns.db.settings.greenLevel = 41 -- fixed: the tiny test rounds would tune it down
+    local apiU1 = ForeverSniperAPI.Updated()
     ns.setRunning(true)
     for _ = 1, 200 do tick(1) end -- 20 s: several short rounds
     ns.setRunning(false)
+    local tp, tat, tun, tsrc = ForeverSniperAPI.Price(T1)
+    check(tp == 999999 and tat == wall and tun == nil and tsrc == "goods round" and select(4, ForeverSniperAPI.Price(G1)) ~= "goods round"
+        and ForeverSniperAPI.Updated() > apiU1, "ForeverSniperAPI: a goods round's commodity price, Updated up; gear not")
+    local wp, _, wun, wsrc = ForeverSniperAPI.Price(W1)
+    check(wp == 100000 and wun == 1 and wsrc == "deal check", "ForeverSniperAPI: the round's deal check of the junk flip")
     ns.db.settings.greenLevel = 0
     local qs = roundQueries()
     local kinds = {}
@@ -6341,6 +6349,64 @@ do
     r1.buy.scripts.OnLeave(r1.buy)
     check(owners == 0, "no tooltip on the Buy button")
     _G.GameTooltip = realTip
+end
+
+-- 0.2.97: ForeverSniperAPI (version 1)
+do
+    local API, R = ForeverSniperAPI, ns.API.readings
+    local ID = 17100
+    local sn0 = ns.realm.snap[ID]
+    check(API.version == 1 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
+        and API.Price(1.5) == nil and API.Price(nil) == nil, "no reading, or a bad id: nil")
+    ns.realm.snap[ID] = { at = wall - 600, level = 1, sitU = 5000, sitC = 7 }
+    ns.realm.snap[ID .. ":1234"] = { at = wall, level = 1, sitU = 10, sitC = 1 }
+    local p, at, units, src = API.Price(ID)
+    check(p == 5000 and at == wall - 600 and units == 7 and src == "full scan", "the full scan's cheapest, its time and units")
+    -- a goods round's commodity reading, newer: it wins; a non-commodity's browse price never counts
+    items[ID] = items[ID] or { name = "API Cloth", vendor = 1, classID = 7, quality = 1 }
+    ns.API.noteBrowse(ID, 4800, wall - 60)
+    p, at, units, src = API.Price(ID)
+    check(p == 4800 and at == wall - 60 and units == nil and src == "goods round", "a newer goods round wins (units unknown)")
+    local REC = 17101
+    items[REC] = { name = "API Recipe", vendor = 1, classID = 9, quality = 2 }
+    ns.API.noteBrowse(REC, 100, wall)
+    check(API.Price(REC) == nil, "a recipe's browse price (maybe a bid) is never returned")
+    -- a deal check, newer: the plain version's cheapest and its units; a suffix version's rows skipped
+    local u0 = API.Updated()
+    ns.API.noteCheck(ID, { kind = "commodity", rows = { { u = 4500, c = 3 }, { u = 4500, c = 2 }, { u = 4600, c = 9 } } }, wall)
+    p, at, units, src = API.Price(ID)
+    check(p == 4500 and at == wall and units == 5 and src == "deal check" and API.Updated() == u0 + 1,
+        "a newer deal check wins: its cheapest, the units at it; Updated up")
+    ns.API.noteCheck(ID, { kind = "commodity", rows = { { u = 4500, c = 5 } } }, wall)
+    check(API.Updated() == u0 + 1, "the same price again: Updated stays")
+    ns.API.noteCheck(REC, { kind = "item", rows = { { u = 90, c = 1, itemKey = { itemID = REC, itemSuffix = 77 } },
+        { u = 150, c = 1, itemKey = { itemID = REC, itemSuffix = 0 } } } }, wall)
+    check(API.Price(REC) == 150, "a suffix version's price is never the item's")
+    ns.API.noteBrowse(REC, 100, wall + 1)
+    check(API.Price(REC) == 150, "known as sold whole (a deal check): its browse price still never counts")
+    R[ID] = { price = 4000, at = wall + 999, source = "deal check" }
+    check(select(2, API.Price(ID)) == wall, "seenAt never in the future")
+    R[ID] = { price = 0 / 0, at = wall, source = "deal check" }
+    check(API.Price(ID) == 5000, "a bad reading is skipped, never returned")
+    ns.realm.snap[ID] = true
+    check(API.Price(ID) == nil and API.Price(ID .. ":1234") == nil, "corrupt saved data: nil, no error; a version's key: nil")
+    R[ID], R[REC] = nil, nil
+    ns.realm.snap[ID], ns.realm.snap[ID .. ":1234"] = sn0, nil
+    -- the price loop: SkillRoute is asked for a price from every source but this one
+    local args
+    local realSR = _G.SkillRouteAPI
+    _G.SkillRouteAPI = { version = 1, AHPrice = function(id, opt) args = opt return nil end }
+    local sv = ns.realm.items[ID]
+    local h = {}
+    local d0 = ns.Data.today()
+    h[d0] = { p = { 30000, 30000, 30000, 30000, 30000, 30000, 30000, 30000 }, s = { 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 } }
+    ns.realm.items[ID] = h
+    ns.Data.clearCache()
+    ns.Value.matPrice(ID, d0)
+    check(type(args) == "table" and args.noSniper == true, "matPrice asks SkillRoute with { noSniper = true }")
+    ns.realm.items[ID] = sv
+    ns.Data.clearCache()
+    _G.SkillRouteAPI = realSR
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

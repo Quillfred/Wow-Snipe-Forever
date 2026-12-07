@@ -44,7 +44,7 @@ local function matPrice(id, day)
         local A = v and api()
         local ok, sr = false, nil
         if A then
-            ok, sr = pcall(A.AHPrice, id)
+            ok, sr = pcall(A.AHPrice, id, { noSniper = true }) -- not our own reading back (ForeverSniperAPI)
         end
         if ok and P.finite(sr) and sr > 0 and sr < v then
             v = sr

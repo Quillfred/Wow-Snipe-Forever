@@ -573,6 +573,7 @@ local function evalStep()
         D.prune(realm, day)
         V.clear()
         realm.scans = (realm.scans or 0) + 1
+        ns.API.bump() -- ForeverSniperAPI: a new full scan
         realm.firstDay = realm.firstDay or day
         -- Time covered by close scan pairs, per day: sale speed needs P.SALES_MIN_SECS of it (window).
         local prev = realm.lastScanAt
