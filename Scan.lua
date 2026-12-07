@@ -201,6 +201,37 @@ local function countExpired(counts, key, expired)
     end
 end
 
+-- Units the sniper itself bought of a version between two looks (0.2.104): gone from the house,
+-- but no buyer's sale. The ledger's buys, indexed by price key once per look (and new buys).
+local ownIdx, ownIdxAt, ownIdxOf, ownIdxN
+function S.ownBought(key, t0, t1)
+    local l = ns.realm and ns.realm.ledger
+    local buys = l and l.buys or {}
+    if ownIdxAt ~= t1 or ownIdxOf ~= buys or ownIdxN ~= #buys then -- rebuilt for a new look or new buys
+        ownIdx, ownIdxAt, ownIdxOf, ownIdxN = {}, t1, buys, #buys
+        for _, b in ipairs(buys) do
+            local k = b.key or b.id
+            if k and P.finite(b.at) and P.finite(b.qty) and b.at <= t1 and t1 - b.at <= P.SNAP_MAX then
+                local list = ownIdx[k] or {}
+                ownIdx[k] = list
+                list[#list + 1] = b
+            end
+        end
+    end
+    local n = 0
+    for _, b in ipairs(ownIdx[key] or {}) do
+        if b.at > t0 then
+            n = n + b.qty
+        end
+    end
+    return n
+end
+
+-- Sales between two looks, less the sniper's own buys in that time.
+local function lessOwn(key, sold, t0, t1)
+    return sold and sold > 0 and math.max(0, sold - S.ownBought(key, t0, t1)) or sold
+end
+
 -- One version's sales at this look. The last pair's sales, held one look, are settled first: units
 -- their sellers listed again since were no sale (only between close looks). Then this pair's
 -- watched time is recorded now and its sales returned to hold. Returns the flip seen and the sales
@@ -221,6 +252,7 @@ function S.salesLook(realm, key, snap, rows, at, day, counts, before)
     if not sold then
         return nil, nil
     end
+    sold = lessOwn(key, sold, snap.at, at)
     D.recordSales(realm, key, 0, at - snap.at, day, flips) -- watched time now; sales once settled
     countExpired(counts, key, expired)
     return flips > 0 and { to = flipTo, from = flipFrom, n = flips, at = at } or nil,
@@ -250,6 +282,7 @@ function S.goneLook(realm, key, snap, at, day, counts, whole)
     end
     if whole and at > snap.at and at - snap.at <= P.SNAP_MAX then
         local sold, gp, _, _, _, _, expired, _, low = P.salesBetween(snap, {}) -- none listed now: every seller's total fell
+        sold = lessOwn(key, sold, snap.at, at)
         if sold then
             D.recordSales(realm, key, 0, at - snap.at, day)
             if sold > 0 then

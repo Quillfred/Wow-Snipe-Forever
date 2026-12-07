@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.103.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.104.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1116,6 +1116,15 @@ To check in game, shift-click a suffix item into each command; both should show 
 ```
 
 A version not listed today returns nothing.
+
+## Your own buys aren't sales (0.2.104)
+
+Sale speed comes from listings that disappear between two full scans. Listings the sniper itself
+bought in that time disappeared too, and were counted as other people's sales: your own buying
+raised an item's speed (Sells), which made the next buy of it look safer. Now the units the
+ledger shows you bought of that version between the two scans are taken off.
+
+Days already recorded keep their counts; they leave the 7-day speed as new days come in.
 
 ## Not yet
 

@@ -4987,6 +4987,19 @@ do
     gone9 = snap9(wall - 600)
     S8.goneLook(r9, "i", gone9, wall, today, nil, false)
     check(r9.items.i == nil, "a partial scan: units missing from it aren't sales")
+    -- 0.2.104: the sniper's own buys between two looks are no buyer's sales
+    local L9 = ns.realm.ledger
+    ns.realm.ledger = { buys = { { key = "o", id = 1, qty = 1, at = wall - 300 }, { key = "o", id = 1, qty = 5, at = wall - 5000 },
+        { key = "o", id = 1, qty = 4, at = wall + 10 }, { key = "p", id = 2, qty = 3, at = wall - 100 } },
+        mats = {}, sales = {}, expired = {}, posts = {} }
+    local function snapO(at, n) return { at = at, level = 200, levels = { 100, n, 1 }, sellers = { "x" }, totals = { n } } end
+    local _, pdO = S8.salesLook(r9, "o", snapO(wall - 900, 3), {}, wall, today, nil)
+    check(pdO and pdO.sold == 2, "3 gone, 1 bought by the sniper in that time: 2 sold (earlier and later buys not counted)")
+    _, pdO = S8.salesLook(r9, "o", snapO(wall - 900, 1), {}, wall, today, nil)
+    check(pdO == nil, "all of them bought by the sniper: no sale")
+    S8.goneLook(r9, "p", snapO(wall - 600, 5), wall, today, nil, true)
+    check(r9.items.p[today].sold == 2, "a version gone from the house: its sniper buys aren't sales either")
+    ns.realm.ledger = L9
     -- the time left the client reports
     local realRep = replicate
     replicate = { { 1, 1, 1, "x", tl = 1 }, { 1, 1, 1, "x", tl = 0 }, { 1, 1, 1, "x" } }
