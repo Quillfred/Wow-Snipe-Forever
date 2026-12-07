@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.94.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.95.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -997,6 +997,12 @@ its cheapest listing in the last full scan: what a post of it would have to unde
 whose market value lags above what it is listed for (Illusion Dust valued well over the 13s it
 is listed at) no longer makes gear look like a disenchant deal. Disenchant next and the ledger's
 disenchant values use the same prices.
+
+### AH header tag (0.2.95)
+
+The ledger's AH column title is a tag in the Resale colours (blue), beside the Vendor (amber) and
+DE'd (purple) tags. The Item column is a little narrower to make room for the sort arrow; a name
+too long for it is cut short with "...".
 
 ## Not yet
 

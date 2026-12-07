@@ -14,9 +14,9 @@ W.BAR_TEXT_H = 26 -- the sell bar's texts: two small lines
 W.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on Post next or Cancel next
 W.TILES_TOP, W.TILES_H = -(32 + 1), 58
 local COLS = {
-    { key = "name", title = "Item", x = 30, w = 188, j = "LEFT" },
-    { key = "bought", title = "Bought", x = 222, w = 48, j = "RIGHT" },
-    { key = "ah", title = "AH", x = 274, w = 26, j = "RIGHT" },
+    { key = "name", title = "Item", x = 30, w = 176, j = "LEFT" },
+    { key = "bought", title = "Bought", x = 210, w = 48, j = "RIGHT" },
+    { key = "ah", title = "AH", x = 262, w = 38, j = "RIGHT", tag = "market" }, -- room for the sort arrow
     { key = "vendor", title = "Vendor", x = 304, w = 48, j = "RIGHT", tag = "vendor" },
     { key = "de", title = "DE'd", x = 356, w = 38, j = "RIGHT", tag = "de" },
     { key = "left", title = "Unsold", x = 398, w = 42, j = "RIGHT" },
@@ -356,6 +356,7 @@ local function makeRow(i, above)
         local t = K.text(f, 13, nil, c.j)
         t:SetPoint("LEFT", c.x, 0)
         t:SetWidth(c.w)
+        t:SetWordWrap(false) -- a long name is cut short with "...", never a second line
         row.cells[c.key] = t
     end
     f:RegisterForClicks("LeftButtonUp", "RightButtonUp")

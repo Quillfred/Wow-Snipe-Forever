@@ -3288,16 +3288,16 @@ do
         "item row: profit, sell-through, unsold")
     local gl = W.cells(l[4])
     local hd = W.heads
-    for _, k in ipairs({ "de", "vendor", "ah" }) do
+    for _, k in ipairs({ "de", "vendor", "ah", "left" }) do
         hd[k].label.SetText = function(self, x) rawset(self, "_text", x) end
     end
     W.refresh()
-    check(hd.de.tag and hd.de.tag.shown and hd.vendor.tag and hd.vendor.tag.shown and not rawget(hd.ah, "tag")
-        and hd.de.label._text == "" and hd.vendor.label._text == "" and hd.ah.label._text == "AH",
-        "DE'd and Vendor headers: coloured tags, no plain title beside them")
+    check(hd.de.tag and hd.de.tag.shown and hd.vendor.tag and hd.vendor.tag.shown and hd.ah.tag and hd.ah.tag.shown
+        and not rawget(hd.left, "tag") and hd.de.label._text == "" and hd.vendor.label._text == "" and hd.ah.label._text == ""
+        and hd.left.label._text == "UNSOLD", "AH, Vendor and DE'd headers: coloured tags (AH like Resale), no plain title beside them")
     local sk0, sd0 = W.sortKey, W.sortDesc
     W.sortBy("de")
-    check(hd.de.label._text == " \226\150\188" and hd.ah.label._text == "AH", "sorted by DE'd: the arrow beside its tag")
+    check(hd.de.label._text == " \226\150\188" and hd.ah.label._text == "", "sorted by DE'd: the arrow beside its tag")
     W.sortKey, W.sortDesc = sk0, sd0
     W.sort(); W.filter(); W.refresh()
     check(W.cells(l[3]).profit:find("-", 1, true) and gl.de:find("1", 1, true) and gl.de:find("|cff", 1, true) and gl.left:find("-", 1, true),
