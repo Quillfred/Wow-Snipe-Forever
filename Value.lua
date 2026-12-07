@@ -26,7 +26,8 @@ V.api = api
 
 -- What one material sells for to us, after the 5% cut: our trusted market value; before that
 -- (fewer than minDays of data), a cautious early price from our own recent scans, lowered to
--- SkillRoute's fresh AH price when that is cheaper. No own data: no price (no deal).
+-- SkillRoute's fresh AH price when that is cheaper. No own data: no price (no deal). Either way
+-- no more than its cheapest listing in the last full scan (0.2.94).
 local function matPrice(id, day)
     local s = ns.db.settings
     local m = D.market(ns.realm, id, day)
@@ -48,6 +49,11 @@ local function matPrice(id, day)
         if ok and P.finite(sr) and sr > 0 and sr < v then
             v = sr
         end
+    end
+    -- never above its cheapest listing in the last full scan: what a post of it must undercut
+    local sn = v and ns.realm.snap and ns.realm.snap[id]
+    if sn and P.finite(sn.sitU) and sn.sitU > 0 and sn.sitU < v then
+        v = sn.sitU
     end
     return v and math.floor(v * (1 - P.AH_CUT)) or nil
 end

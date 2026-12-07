@@ -1107,6 +1107,19 @@ _G.SkillRouteAPI = { version = 1,
 ns.Value.clear()
 -- worth: 0.75 x 3.5 x 1.9g + 0.25 x 1.5 x 3.8g = 4.9875g + 1.425g = 6.4125g
 check(ns.Value.de(DEGEAR, today) == 64125, "disenchant value from SkillRoute loot: " .. tostring(ns.Value.de(DEGEAR, today)))
+-- 0.2.94: a material is worth no more than its cheapest listing in the last full scan
+do
+    local sn0 = ns.realm.snap[DUST]
+    ns.realm.snap[DUST] = { at = clock, level = 1, sitU = 1300 }
+    ns.Value.clear()
+    check(ns.Value.matPrice(DUST, today) == math.floor(1300 * 0.95), "dust listed at 13s: worth 12s 35c, not its 2g market")
+    check(ns.Value.de(DEGEAR, today) == math.floor(0.75 * 3.5 * 1235 + 0.25 * 1.5 * 38000), "and the disenchant value follows")
+    ns.realm.snap[DUST] = { at = clock, level = 1, sitU = 30000 }
+    ns.Value.clear()
+    check(ns.Value.matPrice(DUST, today) == 19000, "listed above its market value: its market value")
+    ns.realm.snap[DUST] = sn0
+    ns.Value.clear()
+end
 ns.Deals.clear()
 ns.Deals.check(DEGEAR, true)
 tick(10)

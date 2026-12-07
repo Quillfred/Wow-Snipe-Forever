@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.93.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.94.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -989,6 +989,14 @@ Items that can give several materials are judged as before (the higher value win
   the estimate with the sale, unit by unit.
 - The Buy buttons in the sniper window no longer show a tooltip (the row's own still does), so
   nothing covers the screen while you buy.
+
+### Materials valued at no more than their cheapest listing (0.2.94)
+
+A disenchant value prices each material at its market value (or its early price), but never above
+its cheapest listing in the last full scan: what a post of it would have to undercut. A material
+whose market value lags above what it is listed for (Illusion Dust valued well over the 13s it
+is listed at) no longer makes gear look like a disenchant deal. Disenchant next and the ledger's
+disenchant values use the same prices.
 
 ## Not yet
 
