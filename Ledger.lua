@@ -349,7 +349,18 @@ local function sold(l, name, qty, net, at, vendor)
     if not vendor then
         local w = waitingPost(l, name)
         if w then
-            w.waiting = nil -- its mail, now read: the sale itself replaces the estimate
+            -- its mail, now read: the sale itself replaces the estimate, unit by unit (a commodity
+            -- post can sell in parts, a mail each)
+            local need = qty
+            while w and need > 0 do
+                local n = w.waitQty or w.qty
+                if n > need then
+                    w.waitQty, need = n - need, 0
+                else
+                    w.waiting, w.waitQty, need = nil, nil, need - n
+                    w = waitingPost(l, name)
+                end
+            end
         else
             G.endPost(G.livePost(nil, name), "sold", at)
         end
@@ -385,6 +396,44 @@ function G.onSold(msg)
             return
         end
     end
+end
+
+-- A sold auction in your list of auctions (the Auctions tab: OWNED_AUCTIONS_UPDATED), its gold
+-- not delivered yet: the game says how many units sold and for how much, so it counts in the mail
+-- (and Profit) until its mail is read, also for posts of several units and sales while offline.
+-- Only for an item the ledger holds; once per sold auction. A part of a post: split off it.
+function G.ownedSold(auctionID, name, qty, unit, id)
+    local l = book()
+    if not (l and auctionID and type(name) == "string" and P.finite(qty) and qty > 0 and P.finite(unit) and unit >= 0) then
+        return nil
+    end
+    for _, p in ipairs(l.posts or {}) do
+        if p.soldAuctionID == auctionID or (p.auctionID == auctionID and p.state ~= "live") then
+            return nil -- counted already (here, or the game's sold message)
+        end
+    end
+    local post = G.livePost(auctionID) or G.livePost(nil, name)
+    if not (post or keyOf(l, name)) then
+        return nil -- not the sniper's
+    end
+    local now = time()
+    local rec
+    if post and qty >= post.qty then
+        rec = post
+        rec.state, rec.endAt, rec.waiting, rec.soldAuctionID = "sold", now, true, auctionID
+    else
+        local share = post and post.cost and math.floor(post.cost * qty / post.qty + 0.5) or nil
+        if post then
+            post.qty, post.cost = post.qty - qty, post.cost and post.cost - share
+        end
+        rec = { at = now, id = post and post.id or id, key = post and post.key or keyOf(l, name) or id, name = name,
+            qty = qty, unit = unit, deposit = 0, cost = share, state = "sold", endAt = now, waiting = true,
+            soldAuctionID = auctionID, commodity = post and post.commodity, de = post and post.de }
+        l.posts = l.posts or {}
+        l.posts[#l.posts + 1] = rec
+    end
+    G.changed()
+    return rec
 end
 
 -- Vendor sales: an item the ledger holds, sold at a merchant. Read from events only (no hooks:
@@ -791,11 +840,12 @@ function G.items(now)
         elseif p.state == "sold" and p.waiting then
             -- sold, its mail not read yet: its price less the AH cut, against its cost
             local it = item(p.name)
-            local est = math.floor(p.unit * p.qty * (1 - P.AH_CUT) + 0.5)
-            it.waitN, it.waitNet = it.waitN + p.qty, it.waitNet + est
-            t.waitN, t.waitNet = t.waitN + p.qty, t.waitNet + est
+            local n = p.waitQty or p.qty -- units whose mail is not read yet
+            local est = math.floor(p.unit * n * (1 - P.AH_CUT) + 0.5)
+            it.waitN, it.waitNet = it.waitN + n, it.waitNet + est
+            t.waitN, t.waitNet = t.waitN + n, t.waitNet + est
             if p.cost then
-                local gain = est - p.cost
+                local gain = est - math.floor(p.cost * n / p.qty + 0.5)
                 it.profit, t.profit, t.waitProfit = it.profit + gain, t.profit + gain, t.waitProfit + gain
                 if now - (p.endAt or p.at) <= 7 * 86400 then
                     t.week = t.week + gain
@@ -904,6 +954,7 @@ function G.clean(l, now)
         return P.finite(e.unit) and P.finite(e.deposit) and e.deposit >= 0 and opt(e.cost)
             and G.POST_STATES[e.state] and (e.endAt == nil or P.finite(e.endAt))
             and (e.waiting == nil or (e.waiting == true and e.state == "sold"))
+            and (e.waitQty == nil or (P.finite(e.waitQty) and e.waitQty > 0 and e.waiting == true))
             and (e.commodity == nil or type(e.commodity) == "boolean")
     end)
     local seen = {}

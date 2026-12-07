@@ -315,6 +315,34 @@ function S.queryOwned()
     end
 end
 
+-- A sold auction in the list, its gold still on the way: the ledger counts it in the mail. Its
+-- price: a commodity's is per unit, an item's is the whole auction's.
+function S.soldInList(a)
+    local AH = C_AuctionHouse
+    local id = a.itemKey and a.itemKey.itemID
+    local name = ns.Ledger.linkName(a.itemLink)
+    if not name and id then
+        name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
+            or select(1, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
+    end
+    local qty = a.quantity or 1
+    local price = a.buyoutAmount or a.bidAmount
+    if not (name and P.finite(price) and qty > 0) then
+        return nil
+    end
+    local info = a.itemKey and AH.GetItemKeyInfo and AH.GetItemKeyInfo(a.itemKey)
+    local commodity = info and info.isCommodity
+    if commodity == nil then
+        local post = ns.Ledger.livePost(a.auctionID) or ns.Ledger.livePost(nil, name)
+        commodity = post and post.commodity
+        if commodity == nil then
+            commodity = qty > 1
+        end
+    end
+    local unit = commodity and price or math.floor(price / qty + 0.5)
+    return ns.Ledger.ownedSold(a.auctionID, name, qty, unit, id)
+end
+
 -- OWNED_AUCTIONS_UPDATED: your active auctions that Post next posted.
 function S.onOwned()
     local AH = C_AuctionHouse
@@ -326,6 +354,9 @@ function S.onOwned()
         local a = AH.GetOwnedAuctionInfo(i)
         local active = a and (a.status == nil or a.status == 0
             or (Enum and Enum.AuctionStatus and a.status == Enum.AuctionStatus.Active))
+        if a and not active and a.auctionID and a.status == ((Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold) or 1) then
+            S.soldInList(a)
+        end
         if active and a.auctionID then
             onAH[a.auctionID] = true
         end

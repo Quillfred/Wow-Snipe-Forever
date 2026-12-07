@@ -6209,5 +6209,88 @@ do
     W.changed()
 end
 
+-- 0.2.93: sold auctions in the Auctions tab count in the mail; no tooltip on Buy buttons
+do
+    local G, S = ns.Ledger, ns.Sell
+    local saved = ns.realm.ledger
+    ns.realm.ledger = { buys = { { at = wall - 3600, id = 16100, key = 16100, name = "Shard", qty = 4, cost = 8000, reason = "market", left = 4 } },
+        mats = {}, sales = {}, expired = {}, posts = {} }
+    local L = ns.realm.ledger
+    local post = G.posted({ id = 16100, key = 16100, name = "Shard", qty = 4, unit = 30000, deposit = 40, cost = 8000,
+        auctionID = 900, commodity = true })
+    local function totals() return select(2, G.items(wall)) end
+    local rec = G.ownedSold(901, "Shard", 2, 30000, 16100)
+    local t = totals()
+    check(rec and rec ~= post and rec.qty == 2 and rec.cost == 4000 and rec.waiting and post.qty == 2 and post.cost == 4000
+        and post.state == "live", "two of a post of four sold: split off it, the rest still live")
+    check(t.waitN == 2 and t.waitNet == 57000 and t.waitProfit == 57000 - 4000, "in the mail: 2, about 5g 70s, profit against their cost")
+    check(G.ownedSold(901, "Shard", 2, 30000, 16100) == nil and #L.posts == 2, "seen again (the list asked again): counted once")
+    G.sold(L, "Shard", 1, 28500, wall)
+    t = totals()
+    check(rec.waiting and rec.waitQty == 1 and t.waitN == 1 and t.waitNet == 28500 and t.waitProfit == 28500 - 2000,
+        "one sale's mail read: one left in the mail")
+    G.sold(L, "Shard", 1, 28500, wall)
+    check(not rec.waiting and rec.waitQty == nil and totals().waitN == 0, "the other's mail: none left in the mail")
+    -- one mail for units of two sold records: both read
+    local keepPosts = L.posts
+    L.posts = {}
+    local ra = G.ownedSold(905, "Shard", 1, 30000, 16100)
+    local rb = G.ownedSold(906, "Shard", 1, 30000, 16100)
+    G.sold(L, "Shard", 2, 57000, wall)
+    check(ra and rb and ra ~= rb and not ra.waiting and not rb.waiting, "one mail for two sold records: both read")
+    -- the saved-data check: a part still in the mail keeps; a broken one doesn't
+    L.posts = { { at = wall, name = "Shard", qty = 2, unit = 1, deposit = 0, state = "sold", waiting = true, waitQty = 1 },
+        { at = wall, name = "Shard", qty = 2, unit = 1, deposit = 0, state = "sold", waitQty = 1 } }
+    local kept = G.clean(L, wall).posts
+    check(#kept == 1 and kept[1].waitQty == 1, "saved data: a part in the mail keeps, a broken one is dropped")
+    L.posts = keepPosts
+    local whole = G.ownedSold(900, "Shard", 2, 30000, 16100)
+    check(whole == post and post.state == "sold" and post.waiting and post.soldAuctionID == 900 and totals().waitN == 2,
+        "the rest sold: the post itself")
+    check(G.ownedSold(950, "Rock", 1, 100, 1) == nil, "an item the ledger doesn't hold: not counted")
+    check(G.clean(L, wall).posts and #G.clean(L, wall).posts == 2, "the records keep through the saved-data check")
+    -- read from the game's list: a commodity's price is per unit, an item's is the auction's
+    local realAH = _G.C_AuctionHouse
+    local list = {}
+    _G.C_AuctionHouse = setmetatable({ GetNumOwnedAuctions = function() return #list end,
+        GetOwnedAuctionInfo = function(i) return list[i] end,
+        GetItemKeyInfo = function(k) return { isCommodity = k.itemID == 16100 } end }, { __index = realAH })
+    L.buys[2] = { at = wall - 3600, id = 16200, key = 16200, name = "Helm", qty = 1, cost = 50000, reason = "market", left = 1 }
+    list = { { auctionID = 902, status = 1, quantity = 3, buyoutAmount = 31000, itemKey = { itemID = 16100 },
+            itemLink = "|cffffffff|Hitem:16100::::::::|h[Shard]|h|r" },
+        { auctionID = 903, status = 1, quantity = 1, buyoutAmount = 90000, itemKey = { itemID = 16200 },
+            itemLink = "|cffffffff|Hitem:16200::::::::|h[Helm]|h|r" },
+        { auctionID = 907, status = 1, quantity = 2, buyoutAmount = 100000, itemKey = { itemID = 16200 },
+            itemLink = "|cffffffff|Hitem:16200::::::::|h[Helm]|h|r" },
+        { auctionID = 904, status = 0, quantity = 1, buyoutAmount = 1, itemKey = { itemID = 16200 },
+            itemLink = "|cffffffff|Hitem:16200::::::::|h[Helm]|h|r" } }
+    S.onOwned()
+    local sh, hm
+    for _, p in ipairs(L.posts) do
+        if p.soldAuctionID == 902 then sh = p elseif p.soldAuctionID == 903 then hm = p end
+    end
+    local h2
+    for _, p in ipairs(L.posts) do if p.soldAuctionID == 907 then h2 = p end end
+    check(sh and sh.qty == 3 and sh.unit == 31000 and hm and hm.qty == 1 and hm.unit == 90000 and h2 and h2.unit == 50000,
+        "the Auctions tab's sold ones: a commodity at its unit price, an item at its price")
+    local n = #L.posts
+    S.onOwned()
+    check(#L.posts == n, "and only once")
+    _G.C_AuctionHouse = realAH
+    ns.realm.ledger = saved
+    -- the Buy button: holds searches, no tooltip over the screen
+    local owners = 0
+    local realTip = _G.GameTooltip
+    _G.GameTooltip = setmetatable({ SetOwner = function() owners = owners + 1 end }, { __index = function() return function() end end })
+    local r1 = ns.UI.rows()[1]
+    local d0 = r1.deal
+    r1.deal = { id = 16100, kind = "item", name = "Shard", unit = 1, profit = 1, reason = "market", checkedAt = clock }
+    r1.buy.scripts.OnEnter(r1.buy)
+    r1.deal = d0
+    r1.buy.scripts.OnLeave(r1.buy)
+    check(owners == 0, "no tooltip on the Buy button")
+    _G.GameTooltip = realTip
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

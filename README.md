@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.92.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.93.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -978,6 +978,17 @@ buy limit, with at least the minimum disenchant profit), the deal is a disenchan
 resale would be worth more. A listing priced above that still counts as a resale. Disenchant next
 agrees: a bought item whose one material is worth more than it cost is disenchanted, not posted.
 Items that can give several materials are judged as before (the higher value wins).
+
+### Sold, gold in the mail: from the Auctions tab (0.2.93)
+
+- When the AH's Auctions tab lists one of your auctions as sold (its gold on the way), the ledger
+  counts it in the mail at once: the units the game says sold, at the auction's price less the AH
+  cut, and in Profit against their cost. This covers posts of several units (a commodity can sell
+  in parts: each part splits off its post), posts you made by hand, and sales while you were
+  offline. Only items the ledger holds; each sold auction once. Opening the mailbox then replaces
+  the estimate with the sale, unit by unit.
+- The Buy buttons in the sniper window no longer show a tooltip (the row's own still does), so
+  nothing covers the screen while you buy.
 
 ## Not yet
 

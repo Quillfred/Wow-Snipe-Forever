@@ -523,7 +523,7 @@ function U.makeRow(i, above)
         if row.deal then
             ns.AH.hold(row.deal.id, U.HOVER_HOLD) -- a click is coming: only this deal's re-check is sent
         end
-        hover(row)
+        -- no tooltip here: it would cover the screen while you buy (the row's own has it)
     end)
     row.buy:SetScript("OnLeave", function()
         ns.AH.release()
