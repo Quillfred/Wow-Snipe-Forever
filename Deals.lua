@@ -360,6 +360,10 @@ function L.rowVendor(r, base)
     if type(r.link) ~= "string" then
         return base
     end
+    local paid = ns.db.vendorPaid[tonumber(r.link:match("item:(%d+)"))] -- what a merchant really paid
+    if paid then
+        return paid
+    end
     local get = C_Item and C_Item.GetItemInfo or GetItemInfo
     local name, _, _, _, _, _, _, _, _, _, sell = get(r.link)
     return name and sell or 0
@@ -611,7 +615,7 @@ local function itemInfo(id)
     if quality == 0 then
         ns.db.poor[id] = true
     end
-    return { name = name, icon = icon, vendor = vendor or 0 }
+    return { name = name, icon = icon, vendor = ns.db.vendorPaid[id] or vendor or 0 }
 end
 
 -- Weapons (class 2) and armour (class 4).

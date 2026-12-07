@@ -115,6 +115,10 @@ end
 -- The item data's sell price, from the saved cache, else the game's item data (which may still be
 -- loading). The same read notes Poor quality (ns.isPoor).
 function ns.sellPrice(id)
+    local paid = ns.db.vendorPaid[id] -- what a merchant really paid (0.2.105): the server's word
+    if paid then
+        return paid
+    end
     local v = ns.db.vendor[id]
     if v then
         return v
@@ -191,6 +195,18 @@ function ns.CancelNext()
     ns.Sell.cancelPress()
 end
 
+-- What merchants really paid (0.2.105), saved: { [item id] = copper each }; bad entries dropped.
+function ns.cleanPaid(db)
+    if type(db.vendorPaid) ~= "table" then
+        db.vendorPaid = {}
+    end
+    for id, v in pairs(db.vendorPaid) do
+        if type(id) ~= "number" or not ns.Pricing.finite(v) or v < 0 or v % 1 ~= 0 then
+            db.vendorPaid[id] = nil
+        end
+    end
+end
+
 -- Events -----------------------------------------------------------------------------------
 local f = CreateFrame("Frame")
 local handlers = {}
@@ -210,6 +226,7 @@ handlers.ADDON_LOADED = function(name)
             db.vendor[id] = nil
         end
     end
+    ns.cleanPaid(db)
     if type(db.noSell) ~= "table" then
         db.noSell = {}
     end
@@ -265,6 +282,7 @@ handlers.PLAYER_LOGIN = function()
     ns.Buy.init()
     ns.DE.init()
     ns.Ledger.vendorInit()
+    ns.Ledger.learnPaid() -- vendor sales recorded before 0.2.105: what merchants really paid
     if not ns.marketReady() then
         ns.print("building market data: market deals start after " .. ns.db.settings.minDays
             .. " days of scans; vendor deals work from the first scan, disenchant deals once materials have "
@@ -379,6 +397,37 @@ function ns.gameSells(id)
     end
     tipSells[id] = sells
     return sells
+end
+
+-- A merchant paid `unit` each for an item (0.2.105): Forever's server can pay another price than
+-- the client's item data shows (Lich's Index Finger: 50s, the data says 2g 50s). Kept per item
+-- (not gear: its links carry their own price) and used from then on wherever the vendor price is.
+function ns.notePaid(id, unit)
+    if type(id) ~= "number" or not ns.Pricing.finite(unit) or unit < 0 or unit % 1 ~= 0
+        or ns.Value.isGear(id) then
+        return
+    end
+    local old = ns.db.vendorPaid[id]
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local name, link, _, _, _, _, _, _, _, _, data = get(id)
+    data = data or ns.db.vendor[id]
+    if not data then
+        return -- the item data isn't loaded: nothing to compare with yet
+    end
+    if unit == data then
+        ns.db.vendorPaid[id] = nil -- as the data says
+        return
+    end
+    if old == unit then
+        return
+    end
+    ns.db.vendorPaid[id] = unit
+    ns.print(("%s: a merchant paid %s each, not the %s its item data shows; vendor deals use %s from now on")
+        :format(link or name or tostring(id), ns.money(unit), ns.money(data), ns.money(unit)))
+    ns.Value.clear()
+    if ns.Deals.get(id) then
+        ns.Deals.done(id) -- a deal of it now is judged again at the real price
+    end
 end
 
 -- Items with a sell price that no merchant buys (Blinding Powder): the bags say so

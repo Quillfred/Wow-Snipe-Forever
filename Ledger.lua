@@ -478,8 +478,9 @@ local function readShelf()
     for i = 1, GetNumBuybackItems and GetNumBuybackItems() or 0 do
         local name, _, price, qty = GetBuybackItemInfo(i)
         if type(name) == "string" and P.finite(price) and price > 0 then
-            out[#out + 1] = { name = linkName(GetBuybackItemLink and GetBuybackItemLink(i)) or name, price = price,
-                qty = P.finite(qty) and qty > 0 and qty or 1 }
+            local link = GetBuybackItemLink and GetBuybackItemLink(i)
+            out[#out + 1] = { name = linkName(link) or name, price = price,
+                qty = P.finite(qty) and qty > 0 and qty or 1, id = type(link) == "string" and tonumber(link:match("item:(%d+)")) }
         end
     end
     return out
@@ -562,6 +563,9 @@ function G.vendorSync()
         local e = pend.added[i]
         if takeMoney(e.price) then
             table.remove(pend.added, i)
+            if e.id and e.price % e.qty == 0 then -- what the merchant really paid each (any item)
+                ns.notePaid(e.id, e.price / e.qty)
+            end
             if inStock(l, e.name) then
                 local s, parts = sold(l, e.name, e.qty, e.price, time(), true)
                 vendorSales[#vendorSales + 1] = { sale = s, parts = parts }
@@ -604,6 +608,26 @@ function G.onMerchant(open)
     else
         G.vendorSync()
         atMerchant, shelf = false, nil
+    end
+end
+
+-- What merchants really paid, from the ledger's vendor sales (the newest of each item last).
+function G.learnPaid()
+    local l = book()
+    if not l then
+        return
+    end
+    local ids = {}
+    for _, list in ipairs({ l.buys, l.mats or {} }) do
+        for _, b in ipairs(list) do
+            ids[b.name] = ids[b.name] or b.id
+        end
+    end
+    for _, x in ipairs(l.sales) do
+        local id = x.vendor and ids[x.name]
+        if id then -- (the ledger's load check makes qty and net valid; notePaid takes whole coppers only)
+            ns.notePaid(id, x.net / x.qty)
+        end
     end
 end
 

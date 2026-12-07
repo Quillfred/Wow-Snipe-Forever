@@ -6713,5 +6713,87 @@ do
     ns.Value.clear()
 end
 
+-- 0.2.105: what a merchant really paid wins over the item data (Lich's Index Finger: 50s, data 2g 50s)
+do
+    local FI, GR = 17130, 17131
+    items[FI] = { name = "Finger", vendor = 25000, classID = 7, quality = 2 }
+    items[GR] = { name = "Paid Gloves", vendor = 1000, classID = 4, quality = 2 }
+    local L0, m0 = ns.realm.ledger, money
+    local flink = "|cff1eff00|Hitem:" .. FI .. "::::::::|h[Finger]|h|r"
+    ns.realm.ledger = { buys = { { at = wall, id = FI, key = FI, name = "Finger", qty = 28, cost = 513300, reason = "vendor", left = 28 } },
+        mats = {}, sales = {}, expired = {}, posts = {} }
+    ns.db.vendorPaid[FI], ns.db.vendor[FI] = nil, nil
+    check(ns.vendorPrice(FI) == 25000, "before: the item data's 2g 50s")
+    local shelf = {}
+    _G.GetNumBuybackItems = function() return #shelf end
+    _G.GetBuybackItemInfo = function(i) local e = shelf[i] if e then return e.name, nil, e.price, e.qty end end
+    _G.GetBuybackItemLink = function(i) return shelf[i] and shelf[i].link end
+    local said
+    local realPrint = ns.print
+    ns.print = function(t) said = t end
+    fire("MERCHANT_SHOW")
+    shelf[1] = { name = "Finger", link = flink, price = 100000, qty = 20 }
+    fire("MERCHANT_UPDATE")
+    money = money + 100000
+    fire("PLAYER_MONEY")
+    check(ns.db.vendorPaid[FI] == 5000 and said and said:find("paid 50s 00c each, not the 2g 50s", 1, true),
+        "a stack of 20 sold for 10g: 50s each learned, and said: " .. tostring(said))
+    check(ns.vendorPrice(FI) == 5000 and ns.sellPrice(FI) == 5000 and ns.Value.of(FI, ns.Data.today()).vendor == 5000,
+        "the vendor price is 50s from now on")
+    check(ns.Deals.rowVendor({ link = flink }, 25000) == 5000, "and a listing's own link says 50s too")
+    said = nil
+    ns.notePaid(FI, 5000)
+    check(said == nil, "the same price again (every login): said once only")
+    -- a deal check: no vendor deal at 1g 83s any more
+    local function dealOf()
+        searchResults[FI] = { item = { { 18300, 1, 9130 } } }
+        ns.Deals.clear()
+        ns.Deals.check(FI, true)
+        tick(10)
+        return ns.Deals.get(FI)
+    end
+    check(dealOf() == nil, "a listing at 1g 83s: no vendor deal at the real 50s")
+    ns.db.vendorPaid[FI] = nil
+    ns.Value.clear()
+    local dl = dealOf()
+    check(dl and dl.reason == "vendor", "(at the data's 2g 50s it was one)")
+    ns.Deals.clear()
+    searchResults[FI] = nil
+    ns.db.vendorPaid[FI] = 5000
+    -- the data's price paid: nothing kept
+    said = nil
+    ns.notePaid(FI, 25000)
+    check(ns.db.vendorPaid[FI] == nil and said == nil and ns.vendorPrice(FI) == 25000, "paid as the data says: nothing kept")
+    -- the item data not loaded: the saved data price compares
+    items[FI].unloaded = true
+    ns.db.vendor[FI] = 25000
+    said = nil
+    ns.notePaid(FI, 5000)
+    check(ns.db.vendorPaid[FI] == 5000 and said, "item data not loaded: compared with the saved data price")
+    items[FI].unloaded = nil
+    ns.db.vendorPaid[FI] = nil
+    -- gear: its links carry their own price
+    ns.notePaid(GR, 1)
+    check(ns.db.vendorPaid[GR] == nil, "gear is never learned")
+    check(ns.notePaid(nil, 5) == nil and ns.notePaid(FI, 0.5) == nil and ns.db.vendorPaid[FI] == nil, "bad values: nothing")
+    -- vendor sales already in the ledger (before 0.2.105): learned at login
+    ns.realm.ledger.sales = { { at = wall, name = "Finger", qty = 28, net = 140000, matched = 28, vendor = true },
+        { at = wall, name = "Finger", qty = 3, net = 1000, matched = 3, vendor = true }, -- 333.3c each: not a price
+        { at = wall, name = "Finger", qty = 2, net = 30000, matched = 2 } } -- an AH sale: not a vendor price
+    ns.Ledger.learnPaid()
+    check(ns.db.vendorPaid[FI] == 5000, "learned from the ledger's vendor sales: 14g for 28")
+    -- saved: checked on load
+    ns.db.vendorPaid.x, ns.db.vendorPaid[GR] = 5, -1
+    ns.cleanPaid(ns.db)
+    check(ns.db.vendorPaid.x == nil and ns.db.vendorPaid[GR] == nil and ns.db.vendorPaid[FI] == 5000, "saved values checked on load")
+    fire("MERCHANT_CLOSED")
+    ns.print = realPrint
+    _G.GetNumBuybackItems, _G.GetBuybackItemInfo, _G.GetBuybackItemLink = nil, nil, nil
+    ns.db.vendorPaid[FI] = nil
+    ns.Value.clear()
+    ns.realm.ledger, money = L0, m0
+    fire("PLAYER_MONEY")
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.104.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.105.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1125,6 +1125,18 @@ raised an item's speed (Sells), which made the next buy of it look safer. Now th
 ledger shows you bought of that version between the two scans are taken off.
 
 Days already recorded keep their counts; they leave the 7-day speed as new days come in.
+
+## What a merchant really pays (0.2.105)
+
+Forever's server can pay another price than the item data in your client shows. Lich's Index
+Finger: the tooltip says 2g 50s, a merchant pays 50s. Vendor deals trusted the item data, so 28
+were bought at 1g 83s each and sold for 50s.
+
+Now every sale to a merchant is checked: when the gold you got differs from the item data's
+price, the real price is kept (saved) and used for vendor deals from then on, and the chat says
+so once. At login the vendor sales already in your ledger are read the same way, so Lich's Index
+Finger is known at 50s right away. Gear isn't learned this way: each version's link carries its
+own price.
 
 ## Not yet
 
