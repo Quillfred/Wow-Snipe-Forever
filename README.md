@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.100.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.101.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1059,6 +1059,27 @@ The deal sounds window (the bell beside the sniper window's X) has 12 more sound
 Boss emote, Battleground ready, Queue joined, PvP flag, Alarm short, Alarm double, Friend online,
 GM message, Repair, Coin pickup, Quest scroll and Bag open. Each is a sound the Classic Era
 client's own interface plays. The list stays on screen however long it is.
+
+## Sounds from your other addons (0.2.101)
+
+The deal sounds list (the bell) now has up to three groups, each with a header and its own
+column:
+
+- **Game**: the 22 game sounds, as before.
+- **EllesmereUI**: its alert sounds (Air Horn, Kaching, Wilhelm, ...), when EllesmereUI is loaded.
+- **Shared (LibSharedMedia)**: sounds other addons share, such as "BugSack: Fatality". A sound
+  already in EllesmereUI's group isn't listed twice.
+
+The list is built each time it opens, so addons that load later show up. Forever Sniper ships
+none of these sounds; it plays what your addons provide. Notes:
+
+- A new deal stops the sound before it, so long sounds don't stack.
+- A picked addon sound is kept across reloads. If its addon is disabled, the picker shows
+  "(not loaded)" and deals play Raid warning instead, so a deal is never silent (unless you
+  pick None).
+
+In game: open the bell window and check the groups; play a few; pick an EllesmereUI sound and
+/reload (the choice stays); disable EllesmereUI and /reload ("(not loaded)", Raid warning plays).
 
 ## Not yet
 

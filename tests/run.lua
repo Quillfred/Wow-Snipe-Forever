@@ -5461,11 +5461,17 @@ do
     local win, list, pickers = N.frames()
     check(N.isShown() and win and pickers.disenchant and pickers.vendor and pickers.market, "the bell opens it: three types")
     local function listed()
-        local t = {}
-        for _, b in ipairs(list.items) do t[#t + 1] = b.key end
-        return #t
+        local keys, heads = 0, {}
+        for i = 1, list.n or 0 do
+            local b = list.items[i]
+            if rawget(b, "key") then keys = keys + 1 else heads[#heads + 1] = b.label end
+        end
+        return keys, table.concat(heads, ",")
     end
-    check(listed() == #N.LIST and #N.LIST >= 10, "a choice of sounds, None included")
+    pickers.market.scripts.OnClick(pickers.market)
+    local nk, heads = listed()
+    check(nk == #N.LIST and #N.LIST >= 10 and heads == "|cff9aa3adGame|r", "a choice of sounds, None included; no addons: Game only")
+    list:Hide()
     -- a picker opens the list; the current one shows yellow; a pick saves, plays and closes it
     local function textOf(b) return rawget(b, "_text") end
     for _, b in pairs(pickers) do b.SetText = function(self, t) rawset(self, "_text", t) end end
@@ -5480,7 +5486,7 @@ do
         if b.key == "raid" then raidItem = b end
         if b.key == "alarm" then alarmItem = b end
     end
-    check(rawget(raidItem.text, "_text") == "|cffffd100Raid warning|r" and rawget(alarmItem.text, "_text") == "|cffffffffAlarm clock|r",
+    check(raidItem.label == "|cffffd100Raid warning|r" and alarmItem.label == "|cffffffffAlarm clock|r",
         "the current sound marked")
     local n0 = #played
     alarmItem.scripts.OnClick(alarmItem)
@@ -6445,6 +6451,121 @@ do
     ns.realm.items[ID] = sv
     ns.Data.clearCache()
     _G.SkillRouteAPI = realSR
+end
+
+-- 0.2.101: sounds other addons provide (EllesmereUI, LibSharedMedia)
+do
+    local N = ns.Sounds
+    local played, files, stopped = {}, {}, {}
+    local realPS, realPSF, realStop = _G.PlaySound, _G.PlaySoundFile, _G.StopSound
+    local fileOK = true
+    _G.PlaySound = function(id, ch) played[#played + 1] = id return true, "h" .. id end
+    _G.PlaySoundFile = function(path, ch) files[#files + 1] = { path, ch } if fileOK then return true, "hf" end return false end
+    _G.StopSound = function(h) stopped[#stopped + 1] = h end
+    local function titles()
+        local t = {}
+        for _, g in ipairs(N.groups()) do t[#t + 1] = g[1] .. "=" .. #g[2] end
+        return table.concat(t, ",")
+    end
+    local function has(key)
+        for _, g in ipairs(N.groups()) do for _, k in ipairs(g[2]) do if k == key then return true end end end
+        return false
+    end
+    local G = #N.LIST
+    check(titles() == "Game=" .. G, "neither addon: the game's sounds only")
+    -- EllesmereUI only (its function builds fresh tables; "none" has no path)
+    local calls = 0
+    _G.EllesmereUI = { BuildAlertSoundTables = function()
+        calls = calls + 1
+        return { airhorn = "Interface\\AddOns\\EllesmereUI\\media\\airhorn.ogg", kaching = "Interface\\AddOns\\EllesmereUI\\media\\kaching.ogg" },
+            { none = "None", airhorn = "Air Horn", kaching = "Kaching" }, { "none", "airhorn", "kaching" }
+    end }
+    check(titles() == "Game=" .. G .. ",EllesmereUI=2" and has("eui:airhorn") and not has("eui:none"), "EllesmereUI only: its sounds but none")
+    local E1 = _G.EllesmereUI
+    _G.EllesmereUI = { BuildAlertSoundTables = function() return {}, { none = "None" }, { "none" } end }
+    check(titles() == "Game=" .. G, "EllesmereUI with only none: no empty group")
+    _G.EllesmereUI = E1
+    -- both: LibSharedMedia's, less None and EllesmereUI's own paths
+    local lsm = { sound = { None = "Interface\\Quiet.ogg", ["BugSack: Fatality"] = "Interface\\AddOns\\BugSack\\Media\\error.ogg",
+        ["EUI Kaching"] = "Interface\\AddOns\\EllesmereUI\\media\\kaching.ogg" } }
+    local lib = {
+        List = function(self, kind) local t = {} for k in pairs(lsm[kind]) do t[#t + 1] = k end table.sort(t) return t end,
+        Fetch = function(self, kind, name, noDefault) return lsm[kind][name] end,
+    }
+    _G.LibStub = setmetatable({}, { __call = function(_, name, silent) return name == "LibSharedMedia-3.0" and lib or nil end })
+    check(titles() == "Game=" .. G .. ",EllesmereUI=2,Shared (LibSharedMedia)=1" and has("lsm:BugSack: Fatality")
+        and not has("lsm:EUI Kaching") and not has("lsm:None"), "both: no path twice, no None")
+    -- LibSharedMedia only
+    local E = _G.EllesmereUI
+    _G.EllesmereUI = nil
+    check(titles() == "Game=" .. G .. ",Shared (LibSharedMedia)=2" and has("lsm:EUI Kaching"), "LibSharedMedia only: all its sounds")
+    local full = lsm.sound
+    lsm.sound = { None = "Interface\\Quiet.ogg" }
+    check(titles() == "Game=" .. G, "LibSharedMedia with only None: no empty group")
+    lsm.sound = full
+    _G.EllesmereUI = { BuildAlertSoundTables = function() error("broken") end }
+    check(titles() == "Game=" .. G .. ",Shared (LibSharedMedia)=2", "a failing EllesmereUI: skipped, no error")
+    _G.EllesmereUI = E
+    -- playing: a file with "Master", the one before stopped; the name from its addon
+    check(N.play("eui:kaching") == "Interface\\AddOns\\EllesmereUI\\media\\kaching.ogg" and files[#files][2] == "Master",
+        "an EllesmereUI sound plays its file on Master")
+    N.play("lsm:BugSack: Fatality")
+    check(stopped[#stopped] == "hf" and files[#files][1]:find("error.ogg", 1, true), "the sound before is stopped first")
+    N.play("raid")
+    check(played[#played] == 8959 and stopped[#stopped] == "hf", "a game sound stops it too")
+    N.play("raid")
+    check(stopped[#stopped] == "h8959", "and the game sound's handle is kept for the next")
+    check(N.name("eui:airhorn") == "Air Horn" and N.name("lsm:BugSack: Fatality") == "BugSack: Fatality", "names from the addons")
+    -- saved: an addon's sound kept at login (before it loads); unknown plain keys dropped
+    local raw = { sounds = { market = "eui:airhorn", vendor = "lsm:BugSack: Fatality", disenchant = "bogus" } }
+    N.clean(raw)
+    check(raw.sounds.market == "eui:airhorn" and raw.sounds.vendor == "lsm:BugSack: Fatality" and raw.sounds.disenchant == nil,
+        "clean keeps eui: and lsm: choices, drops an unknown game key")
+    raw = { sounds = { market = "eui:" .. string.rep("x", 100), vendor = 5 } }
+    N.clean(raw)
+    check(raw.sounds.market == nil and raw.sounds.vendor == nil, "too long, or not a string: dropped")
+    -- picking one in the list saves it; the list shows the groups' headers
+    local S0 = ns.db.sounds
+    ns.db.sounds = {}
+    N.show(true)
+    local win, list, pickers = N.frames()
+    list:Hide()
+    pickers.market.scripts.OnClick(pickers.market)
+    local heads, eAir = {}, nil
+    for i = 1, list.n do
+        local b = list.items[i]
+        if not rawget(b, "key") then heads[#heads + 1] = b.label end
+        if rawget(b, "key") == "eui:airhorn" then eAir = b end
+    end
+    check(#heads == 3 and heads[2] == "|cff9aa3adEllesmereUI|r" and eAir, "three groups in the list, each with its header")
+    check(list.cols == 3, "each group in its own column")
+    eAir.scripts.OnClick(eAir)
+    check(ns.db.sounds.market == "eui:airhorn" and files[#files][1]:find("airhorn", 1, true), "an addon sound picked: saved and played")
+    list:Hide()
+    for i = 1, 30 do lsm.sound["Many " .. i] = "Interface\\Many" .. i .. ".ogg" end
+    pickers.market.scripts.OnClick(pickers.market)
+    check(list.cols == 4, "a long group wraps into another column: " .. tostring(list.cols))
+    for i = 1, 30 do lsm.sound["Many " .. i] = nil end
+    list:Hide()
+    -- the addon gone: "(not loaded)", and a deal plays the game default
+    _G.EllesmereUI = nil
+    check(N.name("eui:airhorn") == "airhorn (not loaded)", "its addon gone: (not loaded)")
+    pickers.market.scripts.OnClick(pickers.market)
+    local last = list.items[list.n]
+    check(rawget(last, "key") == "eui:airhorn" and last.label == "|cffffd100airhorn (not loaded)|r", "and the list still shows the choice")
+    list:Hide()
+    local n0 = #played
+    check(N.forDeal("market") == 8959 and #played == n0 + 1, "a deal with that sound: the raid warning, never silent")
+    -- a file that won't play: the game default too
+    _G.EllesmereUI = E
+    fileOK = false
+    check(N.forDeal("market") == 8959 and played[#played] == 8959, "a file that can't play: the raid warning")
+    fileOK = true
+    check(N.play("none") == nil and N.play("bogus") == nil, "None and an unknown game key: silent")
+    ns.db.sounds = S0
+    N.show(false)
+    _G.EllesmereUI, _G.LibStub = nil, nil
+    _G.PlaySound, _G.PlaySoundFile, _G.StopSound = realPS, realPSF, realStop
 end
 
 print(("%d passed, %d failed"):format(passed, failures))
