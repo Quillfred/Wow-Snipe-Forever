@@ -271,7 +271,7 @@ function G.posted(p)
     end
     local rec = { at = p.at or time(), id = p.id, key = p.key or p.id, name = p.name, qty = p.qty, unit = p.unit,
         deposit = P.finite(p.deposit) and p.deposit or 0, cost = P.finite(p.cost) and p.cost or nil,
-        auctionID = p.auctionID, state = "live" }
+        auctionID = p.auctionID, state = "live", de = p.de and true or nil }
     if type(p.commodity) == "boolean" then
         rec.commodity = p.commodity -- false kept: a post that sells whole
     end

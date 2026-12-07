@@ -5,7 +5,9 @@
 -- next takes, nor vendor buys, nor soulbound ones). Its price: 1 silver under the cheapest other
 -- seller of that version (matched when the cheapest is your own), else the market value with
 -- nobody else listing. Never under its floor: what it cost (or its vendor price, if more) plus the
--- deposit, after the AH cut. Under the floor it is held, and the next item comes up.
+-- deposit, after the AH cut. Under the floor it is held, and the next item comes up. Materials from
+-- disenchanting: their gear's cost is spent whatever the roll gave, so their floor is the deposit
+-- and the vendor price only (the roll's gain or loss shows on the gear's ledger row).
 --
 -- Cancel next: your auctions posted by Post next, checked for undercuts every few minutes. A cancel
 -- is offered when the repost (1 silver under the new cheapest) still clears cancelMinProfit after
@@ -183,7 +185,7 @@ function S.candidates()
                     units[name] = units[name] - qty
                     local b = buys[1]
                     out[#out + 1] = { bag = bag, slot = slot, id = id, link = link, name = name, buy = b, key = b.key,
-                        qty = qty, loc = loc, at = b.at, costPer = b.cost / b.qty }
+                        qty = qty, loc = loc, at = b.at, costPer = b.cost / b.qty, de = b.from ~= nil or nil }
                 end
             end
         end
@@ -230,7 +232,7 @@ function S.price(n, res)
     local deposit = S.deposit(n.loc, n.id, n.qty, n.commodity)
     local depositPer = deposit / n.qty
     local vendor = ns.vendorPrice(n.id) or 0 -- what a merchant pays (0: none buys it)
-    c.floor = S.floor(n.costPer, vendor, depositPer)
+    c.floor = S.floor(n.de and 0 or n.costPer, vendor, depositPer)
     c.deposit = deposit
     local r = cheapest(res.rows, n.id, n.key)
     local price, why
@@ -377,7 +379,7 @@ function S.judgeOwned(o, res)
     end
     local price = silverDown(r.u - 1)
     local qty = p.qty
-    local cost = (p.cost or 0)
+    local cost = p.de and 0 or (p.cost or 0) -- disenchanted materials: their cost is spent either way
     -- the repost: its net, less the deposit this auction loses and the new one
     local gain = math.floor(price * qty * (1 - P.AH_CUT)) - cost - 2 * p.deposit
     o.price, o.gain = price, gain
@@ -529,7 +531,8 @@ function S.postPress()
     local fn = n.commodity and "PostCommodity" or "PostItem"
     if send(fn, unpack(args, 1, 5)) then
         pending = { kind = "post", at = gt(), name = n.name, id = n.id, key = n.key, qty = n.qty, unit = n.price,
-            deposit = n.deposit, cost = math.floor(n.costPer * n.qty + 0.5), commodity = n.commodity, args = args }
+            deposit = n.deposit, cost = math.floor(n.costPer * n.qty + 0.5), commodity = n.commodity, de = n.de,
+            args = args }
         checked[checkKey(n)] = nil
         say(("posting %s%s at %s each (deposit %s)"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name,
             ns.money(n.price), ns.money(n.deposit or 0)))
@@ -567,7 +570,7 @@ function S.onCreated(auctionID)
     end
     pending = nil
     ns.Ledger.posted({ id = p.id, key = p.key, name = p.name, qty = p.qty, unit = p.unit, deposit = p.deposit,
-        cost = p.cost, auctionID = auctionID, commodity = p.commodity })
+        cost = p.cost, auctionID = auctionID, commodity = p.commodity, de = p.de })
     S.stats.posted = S.stats.posted + 1
     dirty = true
     say(("posted %s at %s (deposit %s)"):format(p.name, ns.money(p.unit), ns.money(p.deposit or 0)))

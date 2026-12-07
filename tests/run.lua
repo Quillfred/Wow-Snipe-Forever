@@ -4014,6 +4014,33 @@ do
     check(S.next and S.next.id == PG and S.next.price == 499900 and S.next.lowest == 500000,
         "post price: 1 silver under the cheapest (50g -> 49g 99s)")
     check(S.next.floor == math.ceil((200000 + 1500) / 0.95 / 100) * 100, "its floor: cost and deposit after the cut, in silver")
+    -- 0.2.91: materials from disenchanting: their gear's cost is spent, so the floor is the deposit
+    -- (and the vendor price) only
+    local dn = { bag = 0, slot = 9, name = "DE Dust", id = PO, key = PO, qty = 5, loc = { bagID = 0, slotIndex = 9 },
+        costPer = 48000, de = true }
+    local dc = S.price(dn, { kind = "commodity", rows = { { u = 20000 } } })
+    check(dc.price == 19900 and dc.floor == S.floor(0, ns.vendorPrice(PO) or 0, 5) and not dc.why,
+        "a disenchanted material: posted 1 silver under the cheapest, its gear's cost not in the floor")
+    dn.de, dn.slot = nil, 10
+    dc = S.price(dn, { kind = "commodity", rows = { { u = 20000 } } })
+    check(dc.price == nil and dc.why and dc.why:find("under your floor", 1, true), "a bought one at that cost: held")
+    local L0 = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, sales = {}, expired = {}, posts = {},
+        mats = { { at = wall, id = PO, key = PO, name = ns.Ledger.linkName(link(PO)), qty = 20, left = 20, cost = 1000, from = "Gear" } } }
+    local cand = S.candidates()
+    check(#cand == 1 and cand[1].de == true and cand[1].costPer == 50, "a material from disenchanting is marked as such")
+    ns.realm.ledger.mats[1].from = nil
+    check(S.candidates()[1].de == nil, "one without a source isn't")
+    local rec = ns.Ledger.posted({ id = PO, name = "x", qty = 1, unit = 1, de = true })
+    check(rec and rec.de == true, "the post remembers it")
+    ns.realm.ledger = L0
+    local o = { post = { id = PO, key = PO, qty = 5, unit = 30000, deposit = 25, cost = 240000, de = true },
+        info = { timeLeftSeconds = 86400 } }
+    S.judgeOwned(o, { rows = { { u = 20000 } } })
+    check(o.price == 19900 and o.gain == math.floor(19900 * 5 * 0.95) - 50, "Cancel next: its cost isn't counted against a repost")
+    o.post.de = nil
+    S.judgeOwned(o, { rows = { { u = 20000 } } })
+    check(o.gain == math.floor(19900 * 5 * 0.95) - 240000 - 50, "a bought one's is")
     W.show(true)
     check(S.postText():find("Posting Gloves at 49g 99s (lowest 50g 00s)", 1, true), "the sell bar shows the post")
     check(count("PostItem") == 0 and count("QueryOwnedAuctions") == 1, "nothing posted without a press; your auctions asked for")
@@ -4049,7 +4076,9 @@ do
         check(#lines == 2 and lines[2] == ns.coinify(hl[1]), "the button's tooltip shows it, with coins")
     end
     check(S.next.commodity and S.next.price == 8900 and S.next.qty == 20, "the ore: a commodity, 89s each")
-    -- a stale price: the press checks it again first
+    -- a stale price: the press checks it again first (the ore taken as disenchanted: its post says so)
+    local realCand = S.candidates
+    S.candidates = function() local o = realCand(); for _, x in ipairs(o) do x.de = true end return o end
     clock = clock + S.FRESH + 1
     local c0 = count("PostCommodity")
     key(ns.PostNext)
@@ -4066,6 +4095,8 @@ do
     check(#cf == 1 and cf[1].inPress and cf[1].args[3] == 20 and cf[1].args[4] == 8900, "the next press confirms the same post")
     fire("AUCTION_HOUSE_AUCTION_CREATED", 8002)
     check(G.livePost(8002) and G.livePost(8002).qty == 20, "the confirmed post is recorded")
+    check(G.livePost(8002).de == true, "a disenchanted material's post is marked, for Cancel next")
+    S.candidates = realCand
     bag[3] = nil
     fire("BAG_UPDATE_DELAYED")
     tick(5)

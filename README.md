@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.90.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.91.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -961,6 +961,14 @@ Post next's tooltip (hover the button or its text) lists each item held under it
 when its price is checked again, e.g. "5 x Illusion Dust: the cheapest is 1g 20s, under your
 floor 1g 45s; checked again in 4m". The floor is what the item cost (or its vendor price, if
 more) plus the deposit, after the AH cut: the lowest price that loses nothing.
+
+### Disenchanted materials sell at the market (0.2.91)
+
+Materials from Disenchant next are no longer held under a floor made of their gear's cost: that
+cost is spent whatever the roll gave. Their floor is the deposit and the vendor price only (after
+the AH cut), so Post next offers them 1 silver under the cheapest, like anything else. Cancel next
+likewise doesn't count their cost against a repost. Their cost still counts in the ledger: the
+roll's gain or loss shows on the disenchanted item's row.
 
 ## Not yet
 
