@@ -6400,7 +6400,7 @@ do
     local API, R = ForeverSniperAPI, ns.API.readings
     local ID = 17100
     local sn0 = ns.realm.snap[ID]
-    check(API.version == 1 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
+    check(API.version == 2 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
         and API.Price(1.5) == nil and API.Price(nil) == nil, "no reading, or a bad id: nil")
     ns.realm.snap[ID] = { at = wall - 600, level = 1, sitU = 5000, sitC = 7 }
     ns.realm.snap[ID .. ":1234"] = { at = wall, level = 1, sitU = 10, sitC = 1 }
@@ -6612,6 +6612,92 @@ do
     check(#S.away == 1 and S.away[1].name == "Venom Sac", "more on the AH than left: none counted away")
     S.held, S.heldList, S.away = 0, {}, {}
     ns.realm.ledger, _G.C_Container = L0, realC
+end
+
+-- 0.2.103: ForeverSniperAPI v2: one random-suffix version's own price (PriceLink), IsVersioned
+do
+    local API, R = ForeverSniperAPI, ns.API.readings
+    local GV, CL = 17110, 17111
+    items[GV] = { name = "Test Bracers", vendor = 100, classID = 4, quality = 2 }
+    items[CL] = { name = "API Cloth 2", vendor = 1, classID = 7, quality = 1 }
+    local function L(name, sfx) return "|cff1eff00|Hitem:" .. GV .. ":0:0:0:0:0:" .. (sfx or 0) .. ":0:40|h[" .. name .. "]|h|r" end
+    local bear, eagle, wolf = L("Test Bracers of the Bear"), L("Test Bracers of the Eagle"), L("Test Bracers of the Wolf")
+    check(API.version == 2 and API.PriceLink(bear) == nil and API.IsVersioned(GV) == false and API.PriceLink(5) == nil
+        and API.PriceLink("junk") == nil, "no readings yet: nil; not known as versioned")
+    -- the full scan's reading of one version
+    ns.realm.snap[GV .. ":of the Bear"] = { at = wall - 600, level = 1, sitU = 5000, sitC = 2 }
+    ns.realm.items[GV .. ":of the Bear"] = {} -- a full scan keeps the version's history with it
+    ns.Value.clear()
+    local p, at, units, src, key, nv = API.PriceLink(bear)
+    check(p == 5000 and at == wall - 600 and units == 2 and src == "full scan" and key == GV .. ":of the Bear" and nv == 1,
+        "a version's own full scan price, its key, 1 version")
+    -- a deal check: each version's cheapest from its own rows; a row without a link only as the plain item
+    local u0 = API.Updated()
+    ns.realm.items[GV .. ":of the Monkey"] = {} -- history, no reading now: not counted
+    ns.Value.clear()
+    ns.API.noteCheck(GV, { kind = "item", rows = { { u = 9500, c = 1, link = eagle }, { u = 7000, c = 1, link = L("Test Bracers") },
+        { u = 4800, c = 1, link = bear }, { u = 9000, c = 1, link = eagle },
+        { u = 3000, c = 1, itemKey = { itemID = GV, itemSuffix = 55 } } } }, wall)
+    p, _, units, src, key, nv = API.PriceLink(bear)
+    check(p == 4800 and src == "deal check" and key == GV .. ":of the Bear" and nv == 2, "the newer deal check: Bear's own row")
+    p, _, _, _, key = API.PriceLink(eagle)
+    check(p == 9000 and key == GV .. ":of the Eagle", "Eagle: its own price, not Bear's")
+    check(API.PriceLink(wolf) == nil, "a version with no reading: nil, never another version's price")
+    check(API.Price(GV) == 7000 and API.PriceLink(L("Test Bracers")) == 7000, "the plain version: its own row, under the id")
+    R[GV] = nil
+    check(API.Updated() > u0, "Updated goes up when versions' prices change")
+    local u1 = API.Updated()
+    ns.API.noteCheck(GV, { kind = "item", rows = { { u = 4800, c = 1, link = bear } } }, wall)
+    check(API.Updated() == u1, "the same price again: Updated stays")
+    check(API.IsVersioned(GV) == true and API.IsVersioned(CL) == false and API.IsVersioned("x") == false, "IsVersioned")
+    -- a suffix number the AH has named resolves to the name's key
+    ns.db.suffixNames[GV .. ":1017"] = GV .. ":of the Eagle"
+    p, _, _, _, key = API.PriceLink(L("Test Bracers of the Eagle", 1017))
+    check(p == 9000 and key == GV .. ":of the Eagle", "a link with a suffix number: the same version")
+    ns.db.suffixNames[GV .. ":1017"] = nil
+    -- a browse row of gear (maybe a bid) never becomes a version's price
+    ns.API.noteBrowse(GV, 100, wall + 5)
+    check(API.PriceLink(bear) == 4800 and API.Price(GV) == nil, "a gear browse price is never used")
+    -- a plain item: the same as Price
+    ns.realm.snap[CL] = { at = wall - 60, level = 1, sitU = 333, sitC = 4 }
+    local a1 = { API.Price(CL) }
+    local b1 = { API.PriceLink("|cffffffff|Hitem:" .. CL .. "::::::::40|h[API Cloth 2]|h|r") }
+    check(a1[1] == 333 and b1[1] == a1[1] and b1[2] == a1[2] and b1[3] == a1[3] and b1[4] == a1[4] and b1[5] == CL and b1[6] == nil,
+        "a plain item's PriceLink is its Price")
+    check(API.PriceLink(L("Test Bracers")) == nil, "the plain version of versioned gear, no reading: nil")
+    local G2 = 17112
+    items[G2] = { name = "Staff of Jordan", vendor = 100, classID = 2, quality = 2 }
+    ns.API.noteCheck(G2, { kind = "item", rows = { { u = 777, c = 1, link = "|cff1eff00|Hitem:" .. G2 .. "::::::::40|h[Staff of Jordan]|h|r" } } }, wall)
+    local realC2 = C_Item.IsItemDataCachedByID
+    C_Item.IsItemDataCachedByID = function() return false end
+    ns.Value.baseNames[G2] = nil
+    check(API.PriceLink("|cff1eff00|Hitem:" .. G2 .. "::::::::40|h[Staff of Jordan]|h|r") == 777,
+        "name not loaded, an item with no versions: its own name's \"of\" isn't a version")
+    C_Item.IsItemDataCachedByID = realC2
+    R[G2] = nil
+    local G3 = 17113
+    items[G3] = { name = "Check Gloves", vendor = 100, classID = 4, quality = 2 }
+    ns.API.noteCheck(G3, { kind = "item", rows = { { u = 500, c = 1, link = "|cff1eff00|Hitem:" .. G3 .. "::::::::40|h[Check Gloves of the Owl]|h|r" } } }, wall)
+    check(API.IsVersioned(G3) == true and not ns.Value.hasVersions(G3), "versioned from a deal check alone")
+    R[G3 .. ":of the Owl"], ns.API.versionsOf[G3] = nil, nil
+    -- the name not loaded: nothing loaded to read the key; the "of ..." part for a versioned item
+    local realCached, realGII, gets = C_Item.IsItemDataCachedByID, _G.GetItemInfo, 0
+    C_Item.IsItemDataCachedByID = function() return false end
+    _G.GetItemInfo = function(...) gets = gets + 1 return realGII(...) end
+    ns.Value.baseNames[GV] = nil
+    ns.Value.clear()
+    p, _, _, _, key = API.PriceLink(bear)
+    check(p == 4800 and key == GV .. ":of the Bear" and gets == 0, "name not loaded: the same key, nothing loaded")
+    C_Item.IsItemDataCachedByID, _G.GetItemInfo = realCached, realGII
+    -- never an error
+    ns.realm.snap[GV .. ":of the Bear"] = true
+    R[GV .. ":of the Bear"] = nil
+    check(API.PriceLink(bear) == nil, "corrupt saved data: nil, no error")
+    ns.realm.snap[GV .. ":of the Bear"], ns.realm.snap[CL] = nil, nil
+    ns.realm.items[GV .. ":of the Bear"], ns.realm.items[GV .. ":of the Monkey"] = nil, nil
+    R[GV .. ":of the Eagle"], R[GV] = nil, nil
+    ns.API.versionsOf[GV] = nil
+    ns.Value.clear()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

@@ -252,7 +252,7 @@ local function baseName(id)
     end
     return n
 end
-V.baseName = baseName
+V.baseName, V.baseNames = baseName, baseNames
 
 -- Where an item's price history is kept: gear with a random suffix per item and suffix (an
 -- "of the Eagle" sells for more than an "of the Monkey"), everything else per item id.

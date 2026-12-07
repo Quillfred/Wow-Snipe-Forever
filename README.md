@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.102.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.103.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1089,6 +1089,33 @@ under their floor · 2 not in your bags)", and hovering Post next lists each one
 
 Fixed too: units that sold but whose mail you haven't opened yet were still counted as
 postable, so Post next could post more of an item from your bags than the sniper bought.
+
+## ForeverSniperAPI 2: prices per random-suffix version (0.2.103)
+
+SkillRoute can now ask for one version's own price ("of the Bear" and "of the Eagle" sell for
+different amounts):
+
+- `ForeverSniperAPI.PriceLink(link)` returns `price, seenAt, units, source, key, versions`, or
+  nothing. For gear with a random suffix it answers that version only: from the last full scan,
+  or from a deal check's rows whose own link is that version. It never gives the plain item's
+  price or another version's, and gear browse prices (maybe bids) are never used. A version with
+  no reading returns nothing. `versions` says how many versions of the item have a reading. For
+  anything else, it answers as `Price`.
+- `ForeverSniperAPI.IsVersioned(itemID)` is true for gear that comes in random-suffix versions,
+  so a price pooled over all versions means little for it.
+- `version` is now 2. `Price` and `Updated` work as before; `Updated` also goes up when a
+  version's price changes.
+
+PriceLink takes about 6 microseconds, loads nothing and asks the server nothing.
+
+To check in game, shift-click a suffix item into each command; both should show the same price:
+
+```
+/snipe price <link>
+/dump ForeverSniperAPI.PriceLink(<link>)
+```
+
+A version not listed today returns nothing.
 
 ## Not yet
 
