@@ -750,6 +750,12 @@ function U.fillRow(row, d, note, top, gone)
     row.buy:Show()
 end
 
+-- m:ss
+local function clock(secs)
+    secs = math.max(0, math.floor(secs))
+    return ("%d:%02d"):format(secs / 60, secs % 60)
+end
+
 -- The status tiles: { label, value, sub } for the next full scan, the deal round and the last full
 -- scan; the next scan's countdown as a share done (nil: no bar); and the notices under them.
 function U.tiles()
@@ -759,22 +765,47 @@ function U.tiles()
     local first = { label = "Next full scan", value = "", sub = "" }
     if not S.available then
         first.value, first.sub = K.HEX.red .. "not available|r", "no full scan API on this client"
-    elseif S.state == "waiting" then
-        local w = S.waitInfo()
-        first.value = "waiting"
-        first.sub = ("for the server (%s call, %ds, %d rows)"):format(w.source, w.secs, w.rows)
-    elseif S.state == "reading" or S.state == "evaluating" then
-        first.value = S.state
+    elseif S.state ~= "idle" then
+        -- 0.2.121: the scan's progress, counting
+        local p = S.progress()
+        if p.state == "waiting" then
+            first.value = "waiting " .. clock(p.secs)
+            if p.rows > 0 then
+                first.sub = ("%s rows coming in \194\183 read once they stop"):format(U.thousands(p.rows))
+            elseif p.lostAt then
+                first.sub = ("for the server \194\183 %s call \194\183 lost at %s"):format(p.source, clock(p.lostAt))
+                done = math.min(1, p.secs / p.lostAt)
+            else
+                first.sub = ("for the server \194\183 %s call"):format(p.source)
+            end
+        elseif p.state == "reading" then
+            first.value = ("reading %d%%"):format(p.total > 0 and math.floor(100 * p.done / p.total) or 0)
+            done = p.total > 0 and p.done / p.total or 0
+            if p.passIn then
+                first.sub = ("gear links loading \194\183 pass %d in %d s"):format(p.pass, math.ceil(p.passIn))
+            elseif p.pass then
+                first.sub = ("gear links \194\183 pass %d"):format(p.pass)
+            else
+                first.sub = ("%s of %s rows \194\183 %s"):format(U.thousands(p.done), U.thousands(p.total), clock(p.secs))
+            end
+            if p.paused then
+                first.sub = "|cffffd100waits: your AH use|r"
+                first.tip = "Reading loads item data, which the game's AH window also uses: it waits while you use the window."
+            end
+        else
+            first.value = ("evaluating %d%%"):format(p.total > 0 and math.floor(100 * p.done / p.total) or 0)
+            first.sub = ("%s of %s items"):format(U.thousands(p.done), U.thousands(p.total))
+            done = p.total > 0 and p.done / p.total or 0
+        end
     else
         local left = S.cooldownLeft()
         if left > 0 then
-            first.value = ("%d:%02d"):format(left / 60, left % 60)
+            first.value = clock(left)
             done = 1 - left / S.COOLDOWN
         else
             first.value = "ready"
-            local open = S.openDelayLeft()
-            first.sub = open > 0 and ("starts %d s after the AH opened"):format(math.ceil(open))
-                or GetTime() < ns.AH.pauseUntil and "waiting for a quiet AH" or ""
+            local why = S.readyWait()
+            first.sub = why and ("|cffffd100waits: %s|r"):format(why) or ""
             done = 1
         end
         if S.watch then

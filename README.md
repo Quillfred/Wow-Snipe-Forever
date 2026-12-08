@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.120.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.121.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1309,6 +1309,19 @@ doesn't need the AH.
   run meanwhile. The Next full scan tile counts it down ("starts 5 s after the AH opened").
 - With the AH already open when the cooldown ends, the scan starts as before, with no delay.
 - Another addon's scan call is that addon's own and is not held back.
+
+## 0.2.121: the Next full scan card counts and says what it waits for
+
+- **Waiting for the server:** "waiting 0:45", "for the server · our call · lost at 1:30", with the
+  bar filling toward the time a silent answer is taken as lost. Once rows arrive:
+  "251,234 rows coming in · read once they stop".
+- **Reading:** "reading 45%", "112,000 of 250,018 rows · 0:03", the bar filling. While gear rows
+  wait for their links: "gear links loading · pass 1 in 3 s". While you use the game's AH
+  window: "waits: your AH use" (reading loads item data the game's window also uses).
+- **Evaluating:** "evaluating 60%", "1,800 of 3,015 items".
+- **Ready but not called yet:** what holds the call, with seconds left where known: Start, the
+  AH to open, the AH opening (5 s), your AH use (8 s), your pointer on the AH window, the
+  start-up rounds, this deal round, a purchase, N searches to finish, or the last scan's tidy-up.
 
 ## Not yet
 

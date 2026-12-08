@@ -673,11 +673,17 @@ check(ns.Scan.state == "waiting", "waits for the answer to settle")
 clock = clock + 6
 local t0 = os.clock()
 local n = 0
+local passSub -- 0.2.121: the card while gear rows wait for their links
 repeat
     tick(1, 0.016)
     n = n + 1
+    if not passSub and ns.Scan.state == "reading" then
+        local sub = ns.UI.tiles()[1].sub
+        passSub = sub:find("^gear links loading") and sub or nil
+    end
 until ns.Scan.state == "idle" or n > 5000
 local cpu = os.clock() - t0
+check(passSub == "gear links loading \194\183 pass 1 in 3 s", "the card: the wait for gear links: " .. tostring(passSub))
 
 check(ns.Scan.state == "idle" and ns.Scan.last and ns.Scan.last.rows == 250015, "full scan read")
 print(("full scan of %d rows: %.2fs CPU in this test (Lua 5.1), %d frames; read %.0fms, evaluate %.0fms")
@@ -1091,6 +1097,7 @@ local realGRI = C_AuctionHouse.GetReplicateItemInfo
 C_AuctionHouse.GetReplicateItemInfo = function(...) scanCalls = scanCalls + 1; return realGRI(...) end
 tick(20, 0.016)
 check(ns.Scan.state == "reading" and scanCalls == 0, "the player's AH use: the scan's reading waits")
+check(ns.UI.tiles()[1].sub == "|cffffd100waits: your AH use|r" and ns.UI.tiles()[1].tip, "the card says so")
 ns.AH.pauseUntil = 0
 tick(1, 0.016)
 check(scanCalls > 0, "and goes on after")
@@ -1906,6 +1913,7 @@ replicate[#replicate + 1] = { 6003, 1, 100, "late" } -- the answer comes after a
 clock = clock + 3
 tick(2)
 check(ns.Scan.state == "waiting" and ns.Scan.watch == nil, "late answer noticed")
+check(not ns.UI.tiles()[1].sub:find("lost at", 1, true), "a late answer: no lost time shown")
 clock = clock + 6
 n = 0
 repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
@@ -2085,7 +2093,7 @@ do
     fire("AUCTION_HOUSE_SHOW")
     ns.setRunning(true)
     tick(1)
-    check(ns.UI.tiles()[1].sub == "starts 5 s after the AH opened" and ns.UI.scanLine():find("full scan ready, starts in 5 s", 1, true),
+    check(ns.UI.tiles()[1].sub == "|cffffd100waits: the AH opening (5 s)|r" and ns.UI.scanLine():find("full scan ready, starts in 5 s", 1, true),
         "the window says when it starts: " .. tostring(ns.UI.tiles()[1].sub))
     local sent
     for _ = 1, 48 do
@@ -2097,10 +2105,33 @@ do
     repeat tick(1); k = k + 1 until #callsNamed("ReplicateItems") > c0 or k > 600
     check(#callsNamed("ReplicateItems") == c0 + 1 and clock - ns.AH.openedAt >= ns.Scan.OPEN_DELAY
         and clock - ns.AH.openedAt < ns.Scan.OPEN_DELAY + 1, "called once 5 s have passed")
+    -- 0.2.121: the card counts the wait, then shows the reading and evaluating done
+    local t1 = ns.UI.tiles()[1]
+    check(t1.value == "waiting 0:00" and t1.sub == "for the server \194\183 our call \194\183 lost at 1:30",
+        "the card: waiting, its time, and when it is taken as lost: " .. t1.value .. " / " .. t1.sub)
+    clock = clock + 45
+    tick(1)
+    local t2, d2 = ns.UI.tiles()
+    check(t2[1].value == "waiting 0:45" and math.abs(d2 - 0.5) < 0.01, "counting, the bar half way to lost")
     replicate[#replicate + 1] = { 6012, 1, 100, "open" }
+    tick(6)
+    t2 = ns.UI.tiles()[1]
+    check(t2.sub:find(" rows coming in \194\183 read once they stop", 1, true), "rows coming in: " .. t2.sub)
     clock = clock + 6
+    local seen = {}
     k = 0
-    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    repeat
+        tick(1, 0.016); k = k + 1
+        local t, d = ns.UI.tiles()
+        local v = t[1].value
+        if v:find("^reading %d+%%$") or v:find("^evaluating %d+%%$") then
+            seen[v:match("^%a+")] = seen[v:match("^%a+")] or { v = v, sub = t[1].sub, d = d }
+        end
+    until ns.Scan.state == "idle" or k > 5000
+    check(seen.reading and seen.reading.sub:find("^[%d,]+ of [%d,]+ rows \194\183 %d:%d%d$") and seen.reading.d >= 0,
+        "reading: its share done: " .. tostring(seen.reading and (seen.reading.v .. " / " .. seen.reading.sub)))
+    check(seen.evaluating and seen.evaluating.sub:find("^[%d,]+ of [%d,]+ items$") and seen.evaluating.d,
+        "evaluating: its share done: " .. tostring(seen.evaluating and (seen.evaluating.v .. " / " .. seen.evaluating.sub)))
     -- the AH already open when the cooldown ends: no delay
     ns.db.lastReplicate = wall - ns.Scan.COOLDOWN
     c0 = #callsNamed("ReplicateItems")
@@ -6401,6 +6432,45 @@ do
     _G.GetBindingKey = function() return nil end
     check(ns.UI.buyKey() == "not bound", "no key bound: said")
     _G.GetBindingKey, _G.GetBindingText = nil, nil
+    do -- 0.2.121: a ready scan's card says what its call waits for
+        local Sc, A, B = ns.Scan, ns.AH, ns.Browse
+        local run, open, pu, oa = ns.running, A.open, A.pauseUntil, A.openedAt
+        local realSP, realRun, realBusy = B.startupPending, B.running, ns.Buy.busy
+        ns.running = false
+        check(Sc.readyWait() == "Start", "not started")
+        ns.running, A.open = true, false
+        check(Sc.readyWait() == "the AH to open", "AH closed")
+        A.open, A.openedAt = true, clock - 1.5
+        check(Sc.readyWait() == "the AH opening (4 s)", "just opened: the seconds left")
+        A.openedAt, A.pauseUntil = clock - 100, clock + 7.2
+        check(Sc.readyWait() == "your AH use (8 s)", "the player's own search: the seconds left")
+        A.pauseUntil = 0
+        local realUsing, realPruning = A.playerUsingAH, ns.Data.pruning
+        A.playerUsingAH = function() return true end
+        check(Sc.readyWait() == "your pointer on the AH window", "the pointer on the game's AH window")
+        A.playerUsingAH, ns.Data.pruning = realUsing, function() return true end
+        check(Sc.readyWait() == "the last scan's tidy-up", "the last scan's prune first")
+        ns.Data.pruning = realPruning
+        B.startupPending = function() return true end
+        check(Sc.readyWait() == "the start-up rounds", "start-up rounds first")
+        B.startupPending, B.running = realSP, function() return true end
+        check(Sc.readyWait() == "this deal round", "between rounds")
+        B.running, ns.Buy.busy = realRun, function() return true end
+        check(Sc.readyWait() == "a purchase", "a purchase")
+        ns.Buy.busy = realBusy
+        A.request({ key = A.plainKey(1), cb = function() end })
+        check(Sc.readyWait() == "1 searches to finish", "searches out first")
+        A.close()
+        A.open = true
+        check(Sc.readyWait() == nil, "nothing in the way")
+        local realLeft = Sc.cooldownLeft
+        Sc.cooldownLeft = function() return 0 end
+        A.open = false
+        local t = ns.UI.tiles()[1]
+        check(t.value == "ready" and t.sub == "|cffffd100waits: the AH to open|r", "the card: " .. t.sub)
+        Sc.cooldownLeft = realLeft
+        ns.running, A.open, A.pauseUntil, A.openedAt = run, open, pu, oa
+    end
     do -- 0.2.116: a slow round's tile says what its next search waits for
         local A, B = ns.AH, ns.Browse
         local realRun, realProg, realOpen, realPause = B.running, B.progress, A.open, A.pauseUntil

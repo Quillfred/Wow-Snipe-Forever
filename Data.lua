@@ -533,6 +533,10 @@ function D.pruneStart(realm, day)
 end
 
 -- Prune for up to ms milliseconds; true while some is left.
+function D.pruning()
+    return pruneJob ~= nil
+end
+
 function D.pruneStep(ms)
     local j = pruneJob
     if not j then

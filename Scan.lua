@@ -134,6 +134,57 @@ function S.onForeignReplicate(by)
     end
 end
 
+-- 0.2.121: where the scan is, for the Next full scan card. waiting: seconds since the call, rows
+-- so far, and when a silent answer is taken as lost (nil once rows come or for a late answer);
+-- reading: rows read of all, or the pass over gear rows still loading and seconds to it;
+-- evaluating: items done of all. nil while idle.
+function S.progress()
+    if not job then
+        return nil
+    end
+    local t = gt()
+    if S.state == "waiting" then
+        local rows = math.max(0, job.lastN or 0)
+        return { state = "waiting", secs = t - job.calledAt, rows = rows, source = job.source or "our",
+            lostAt = rows == 0 and not job.late and S.silentWait() or nil }
+    elseif S.state == "reading" then
+        return { state = "reading", done = job.i or 0, total = job.n or 0, secs = t - (job.answeredAt or t),
+            pass = job.pass > 0 and job.pass or nil, passIn = job.retryAt and math.max(0, job.retryAt - t) or nil,
+            paused = ns.AH.playerActive() }
+    elseif S.state == "evaluating" then
+        return { state = "evaluating", done = job.k or 0, total = job.ids and #job.ids or 0 }
+    end
+end
+
+-- What keeps our call from going once the cooldown is over, in a few words (seconds left where
+-- known), or nil when nothing does. Mirrors the start check in S.step.
+function S.readyWait()
+    local A, B = ns.AH, ns.Browse
+    if not S.available then
+        return nil
+    elseif not ns.running then
+        return "Start"
+    elseif not A.open then
+        return "the AH to open"
+    elseif D.pruning() then
+        return "the last scan's tidy-up"
+    elseif S.openDelayLeft() > 0 then
+        return ("the AH opening (%d s)"):format(math.ceil(S.openDelayLeft()))
+    elseif gt() < A.pauseUntil then
+        return ("your AH use (%d s)"):format(math.ceil(A.pauseUntil - gt()))
+    elseif A.playerUsingAH() then
+        return "your pointer on the AH window"
+    elseif B.startupPending() then
+        return "the start-up rounds"
+    elseif B.running() then
+        return "this deal round"
+    elseif ns.Buy.busy() then
+        return "a purchase"
+    elseif A.pending() > 0 then
+        return ("%d searches to finish"):format(A.pending())
+    end
+end
+
 -- For the window while waiting: whose call, seconds since it, rows of the new answer so far.
 function S.waitInfo()
     if not job then
