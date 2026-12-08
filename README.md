@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.117.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.118.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -710,8 +710,8 @@ a name lookup) replaces the game's browse results, the list the player is lookin
 still drawn on screen then points at results that are gone, and the game's click errors.
 
 - After your own search in the game's window, browses of ours wait while your results are on show
-  and you used the window (pointer on it, or a search, post or cancel) in the last 30 s
-  (`BROWSE_KEEP`; 60 s before 0.2.117). Leave it alone for 30 s, or close the AH, and the rounds go on.
+  and you used the window (pointer on it, or a search, post or cancel) in the last 10 s
+  (`BROWSE_KEEP`; 30 s in 0.2.117, 60 s before). Leave it alone for 10 s, or close the AH, and the rounds go on.
 - Deal checks (item searches) do not touch that list: they keep going, so deals are still checked
   and bought while you browse.
 - 0.2.71's pauses stay (they cost nothing outside your own use of the window).
@@ -1290,6 +1290,11 @@ doesn't need the AH.
   browse replaces your own results there.
 - The round tile counts that wait down: "waits: your browse results on show (18 s)". The pointer
   on the AH window, or any search, post or cancel not made by this addon, starts it again.
+
+## 0.2.118: your browse results kept 10 s
+
+- Rounds now wait 10 seconds (was 30) after you last used the game's AH window before their
+  browse replaces your own results there; the round tile still counts it down.
 
 ## Not yet
 

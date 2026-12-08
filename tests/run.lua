@@ -6002,19 +6002,19 @@ do
     check(#callsNamed("SendSearchQuery") == k0 + 1 and not A.busy(),
         "a deal check's key search still goes")
     check(A.pending() == 2 and sent("SendBrowseQuery", "zz72 name") == l0, "our browse and name lookup wait")
-    -- the pointer on the window keeps their results: still held 70 s on
+    -- the pointer on the window keeps their results: still held 55 s on
     over = true
     clock = clock + 50
     tick(1)
     over = false
-    clock = clock + 20
+    clock = clock + 5
     tick(5)
-    check(A.pending() == 2 and A.playerBrowsing(), "used within the last 30 s: still held")
-    -- 30 s without the player: ours go, and the window lists ours from then on
+    check(A.pending() == 2 and A.playerBrowsing(), "used within the last 10 s: still held")
+    -- 10 s without the player: ours go, and the window lists ours from then on
     clock = clock + A.BROWSE_KEEP
     tick(10)
     check(A.pending() == 0 and not A.playerBrowse and sent("SendBrowseQuery", "zz72 name") == l0 + 1,
-        "30 s unused: our browses go; the window now lists ours")
+        "10 s unused: our browses go; the window now lists ours")
     -- the AH closing clears it
     C_AuctionHouse.SendBrowseQuery({ searchString = "again" })
     check(A.playerBrowse, "marked again")
@@ -6384,12 +6384,12 @@ do
         ns.Deals.get = function() return {} end
         check(A.roundWait() == "a Buy under the pointer", "a Buy under the pointer holds it")
         ns.Deals.get, A.dealHeld = realGet, {}
-        A.playerBrowse, A.touchedAt = true, clock - 12.5
-        check(A.roundWait() == "your browse results on show (18 s)", "the player's own browse results: the seconds left")
-        clock = clock + 17.2
+        A.playerBrowse, A.touchedAt = true, clock - 2.5
+        check(A.roundWait() == "your browse results on show (8 s)", "the player's own browse results: the seconds left")
+        clock = clock + 7.2
         check(A.roundWait() == "your browse results on show (1 s)", "counting down")
         clock = clock + 1
-        check(A.roundWait() == "1 searches ahead", "30 s on: no longer held for them")
+        check(A.roundWait() == "1 searches ahead", "10 s on: no longer held for them")
         A.playerBrowse, A.touchedAt = false, nil
         check(A.roundWait() == "1 searches ahead", "a deal check ahead of it")
         A.close()
