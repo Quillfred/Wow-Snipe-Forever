@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.119.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.120.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1301,6 +1301,14 @@ doesn't need the AH.
 - The deal list's Price, Market and Profit columns moved left (the item name is 16 px narrower)
   so Sells has room for a disenchant room such as `3838/3854` and clear gaps on both sides:
   Profit's coins no longer run into it, and the Sells and Seen titles read as two.
+
+## 0.2.120: the full scan waits 5 s after the AH opens
+
+- When a full scan is due and you open the auction house, our scan call waits 5 seconds after
+  the window opens (`OPEN_DELAY`); nothing is sent to the server for it before then. Deal rounds
+  run meanwhile. The Next full scan tile counts it down ("starts 5 s after the AH opened").
+- With the AH already open when the cooldown ends, the scan starts as before, with no delay.
+- Another addon's scan call is that addon's own and is not held back.
 
 ## Not yet
 

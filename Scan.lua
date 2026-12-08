@@ -24,6 +24,7 @@ S.SPOILED_WAIT = 120
 S.SILENT_MIN = 90
 S.SILENT_X = 4
 S.LOG_MAX = 20 -- full scan calls kept for /snipe status
+S.OPEN_DELAY = 5 -- 0.2.120: seconds after the AH window opens before our full scan call may go
 S.UNSEEN_POLL = 2 -- seconds between looks at the list for an answer to a call nobody saw
 
 S.state = "idle" -- idle | waiting | reading | evaluating
@@ -60,6 +61,12 @@ end
 -- Searches wait while the answer is awaited or read.
 function S.blocking()
     return S.state == "waiting"
+end
+
+-- Seconds until our call may go after the AH window opened (0 once OPEN_DELAY has passed).
+function S.openDelayLeft()
+    local at = ns.AH.openedAt
+    return at and math.max(0, at + S.OPEN_DELAY - gt()) or 0
 end
 
 function S.cooldownLeft()
@@ -760,7 +767,7 @@ function S.step()
         end
     elseif S.state == "evaluating" then
         evalStep()
-    elseif ns.running and ns.AH.open and S.available and S.cooldownLeft() == 0
+    elseif ns.running and ns.AH.open and S.available and S.cooldownLeft() == 0 and S.openDelayLeft() == 0
         and ns.AH.pending() == 0 and not ns.Buy.busy() and not ns.AH.playerActive()
         and not ns.Browse.running() and not ns.Browse.startupPending() then
         -- only into a quiet AH (nobody else's search in the last 10 s), between browse rounds,

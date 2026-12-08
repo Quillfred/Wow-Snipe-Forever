@@ -366,7 +366,7 @@ handlers.PLAYER_LOGIN = function()
 end
 
 handlers.AUCTION_HOUSE_SHOW = function()
-    ns.AH.open = true
+    ns.AH.opened()
     ns.UI.show(true)
     ns.Sell.onShow()
 end

@@ -609,6 +609,7 @@ check(ns.realm.items[JUNK] == nil and ns.realm.items[COMMODITY] ~= nil, "corrupt
 fire("AUCTION_HOUSE_SHOW")
 tick(5)
 check(#callsNamed("ReplicateItems") == 0, "no full scan before Start")
+clock = clock + ns.Scan.OPEN_DELAY -- the AH open a while (the delay after opening: tested on its own)
 ns.setRunning(true)
 tick(1)
 check(ns.UI.scanLine():find("\nstart%-up 1/2"), "window shows the start-up round\n" .. ns.UI.scanLine())
@@ -2072,6 +2073,47 @@ do -- 0.2.116: an answer with no rows at all, nobody else searching: taken as lo
     repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
 end
 ns.setRunning(false)
+
+-- 0.2.120: our full scan call waits 5 s after the AH window opens; once open, no delay
+do
+    ns.setRunning(true)
+    for _ = 1, 30 do tick(1) end
+    fire("AUCTION_HOUSE_CLOSED")
+    ns.db.lastReplicate = wall - 1000 -- ready while away from the AH
+    ns.AH.pauseUntil = 0
+    local c0 = #callsNamed("ReplicateItems")
+    fire("AUCTION_HOUSE_SHOW")
+    ns.setRunning(true)
+    tick(1)
+    check(ns.UI.tiles()[1].sub == "starts 5 s after the AH opened" and ns.UI.scanLine():find("full scan ready, starts in 5 s", 1, true),
+        "the window says when it starts: " .. tostring(ns.UI.tiles()[1].sub))
+    local sent
+    for _ = 1, 48 do
+        tick(1)
+        sent = sent or #callsNamed("ReplicateItems") > c0
+    end
+    check(not sent and ns.Scan.state == "idle", "no call in the 5 s after the AH opened")
+    local k = 0
+    repeat tick(1); k = k + 1 until #callsNamed("ReplicateItems") > c0 or k > 600
+    check(#callsNamed("ReplicateItems") == c0 + 1 and clock - ns.AH.openedAt >= ns.Scan.OPEN_DELAY
+        and clock - ns.AH.openedAt < ns.Scan.OPEN_DELAY + 1, "called once 5 s have passed")
+    replicate[#replicate + 1] = { 6012, 1, 100, "open" }
+    clock = clock + 6
+    k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    -- the AH already open when the cooldown ends: no delay
+    ns.db.lastReplicate = wall - ns.Scan.COOLDOWN
+    c0 = #callsNamed("ReplicateItems")
+    for _ = 1, 30 do tick(1) end
+    k = 0
+    repeat tick(1); k = k + 1 until #callsNamed("ReplicateItems") > c0 or k > 600
+    check(#callsNamed("ReplicateItems") == c0 + 1 and k < 30, "AH open a while: called without the delay (" .. k .. " ticks)")
+    replicate[#replicate + 1] = { 6013, 1, 100, "open" }
+    clock = clock + 6
+    k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    ns.setRunning(false)
+end
 
 -- Browse rounds and the full scan: no round while the answer is awaited; rounds go on while it is
 -- read; a list that changes under the reader drops that scan and stops rounds during later reads.

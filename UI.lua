@@ -772,7 +772,9 @@ function U.tiles()
             done = 1 - left / S.COOLDOWN
         else
             first.value = "ready"
-            first.sub = GetTime() < ns.AH.pauseUntil and "waiting for a quiet AH" or ""
+            local open = S.openDelayLeft()
+            first.sub = open > 0 and ("starts %d s after the AH opened"):format(math.ceil(open))
+                or GetTime() < ns.AH.pauseUntil and "waiting for a quiet AH" or ""
             done = 1
         end
         if S.watch then
@@ -871,7 +873,8 @@ function U.scanLine()
     else
         local left = S.cooldownLeft()
         first = left > 0 and ("next full scan in %d:%02d"):format(left / 60, left % 60)
-            or (GetTime() < ns.AH.pauseUntil and "full scan ready, waiting for a quiet AH" or "full scan ready")
+            or (S.openDelayLeft() > 0 and ("full scan ready, starts in %d s (just after the AH opened)"):format(math.ceil(S.openDelayLeft()))
+                or GetTime() < ns.AH.pauseUntil and "full scan ready, waiting for a quiet AH" or "full scan ready")
         if S.watch then
             first = first .. " (watching for a late answer)"
         end

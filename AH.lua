@@ -258,6 +258,11 @@ local function finish(result, why)
     req.cb(result, why, req)
 end
 
+-- The AH window opened: when, for the full scan's start delay (Scan.OPEN_DELAY).
+function A.opened()
+    A.open, A.openedAt = true, now()
+end
+
 function A.close()
     A.open = false
     A.dealHeld, A.onFree = {}, nil
