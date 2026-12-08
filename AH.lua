@@ -8,7 +8,7 @@ ns.AH = A
 A.TIMEOUT = 15 -- seconds to wait for a search's answer
 A.STUCK = 10 -- the throttle can report "not ready" for good after a dropped message
 A.PLAYER_PAUSE = 10 -- seconds of quiet after the player's own search or post
-A.BROWSE_KEEP = 60 -- seconds the player's own browse results are left on show after they last used the window
+A.BROWSE_KEEP = 30 -- (0.2.117: was 60) seconds the player's own browse results are left on show after they last used the window
 A.open = false
 A.pauseUntil = 0
 A.ours = false
@@ -311,8 +311,8 @@ function A.roundWait()
         return "a purchase"
     elseif (A.held and now() < A.held.untilT) or (next(A.dealHeld) and dealHolding()) then
         return "a Buy under the pointer"
-    elseif A.playerBrowsing() then
-        return "your browse results on show"
+    elseif A.playerBrowsing() then -- the seconds left count down (0.2.117)
+        return ("your browse results on show (%d s)"):format(math.ceil(A.BROWSE_KEEP - (now() - A.touchedAt)))
     elseif current then
         return at > 1 and ("%d searches ahead"):format(at) or "a search out"
     elseif at > 1 then
