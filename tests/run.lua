@@ -6475,7 +6475,9 @@ do
     ok, k = fits(W.COLS, rowW)
     check(ok, "ledger columns: none runs into the next (" .. tostring(k) .. ")")
     check(U.COLS[#U.COLS].w >= 110, "Seen is wide enough for '20 sold \194\183 0m, ~0 due'")
-    check(U.COLS[6].key == "speed" and U.COLS[6].w >= 54, "Sells is wide enough for a disenchant room such as '1204/1500' (it was cut to '304/3...')")
+    check(U.COLS[6].key == "speed" and U.COLS[6].w >= 58, "Sells is wide enough for a disenchant room such as '3838/3854' (it was cut to '304/3...')")
+    check(U.COLS[6].x - (U.COLS[5].x + U.COLS[5].w) >= 6 and U.COLS[7].x - (U.COLS[6].x + U.COLS[6].w) >= 10,
+        "clear gaps: Profit's coins never touch Sells, and Sells and Seen read as two titles")
 
     -- an item sold by mail, never bought here: its ID from its name, so its icon and colour show
     local realII, realGI, realQ, realReq = _G.GetItemInfoInstant, _G.GetItemInfo, C_Item.GetItemQualityByID, ns.requestLoad

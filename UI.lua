@@ -12,12 +12,13 @@ U.TILES_TOP, U.TILES_H = -(32 + 1), 62 -- under the title bar
 U.HEAD_TOP = U.TILES_TOP - U.TILES_H - 22 -- the column titles, under the notice line
 -- Deal columns: x offset in the row, width, justify (the icon sits at 4).
 local COLS = {
-    { key = "name", title = "Item", x = 30, w = 190, j = "LEFT" },
-    { key = "type", title = "Type", x = 226, w = 70, j = "LEFT" },
-    { key = "price", title = "Price", x = 298, w = 70, j = "RIGHT" },
-    { key = "market", title = "Market", x = 372, w = 70, j = "RIGHT" },
-    { key = "profit", title = "Profit", x = 446, w = 70, j = "RIGHT" },
-    { key = "speed", title = "Sells", x = 518, w = 54, j = "RIGHT" }, -- 0.2.116: wide enough for "304/350" (disenchant room)
+    -- 0.2.119: the money columns moved left so Profit, Sells and Seen have clear gaps between them
+    { key = "name", title = "Item", x = 30, w = 174, j = "LEFT" },
+    { key = "type", title = "Type", x = 210, w = 68, j = "LEFT" },
+    { key = "price", title = "Price", x = 282, w = 70, j = "RIGHT" },
+    { key = "market", title = "Market", x = 356, w = 70, j = "RIGHT" },
+    { key = "profit", title = "Profit", x = 430, w = 70, j = "RIGHT" },
+    { key = "speed", title = "Sells", x = 506, w = 58, j = "RIGHT" }, -- room for "3838/3854" (disenchant room)
     { key = "seen", title = "Seen", x = 574, w = 110, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
 }
 U.COLS = COLS

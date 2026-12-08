@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.118.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.119.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1295,6 +1295,12 @@ doesn't need the AH.
 
 - Rounds now wait 10 seconds (was 30) after you last used the game's AH window before their
   browse replaces your own results there; the round tile still counts it down.
+
+## 0.2.119: clearer Sells column
+
+- The deal list's Price, Market and Profit columns moved left (the item name is 16 px narrower)
+  so Sells has room for a disenchant room such as `3838/3854` and clear gaps on both sides:
+  Profit's coins no longer run into it, and the Sells and Seen titles read as two.
 
 ## Not yet
 
