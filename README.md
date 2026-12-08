@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.112.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.113.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1227,6 +1227,14 @@ where it is, showing what you bought, tagged Bought in green with its Buy off. I
 into the deal's next copy or another deal under a second click. It goes when the cursor leaves
 the rows; then the next copy (if any) or the rest of the list shows. A buy made with the key, with
 the cursor elsewhere, changes the list at once as before.
+
+## Rows held by where the cursor is (0.2.113)
+
+The rows under the cursor (0.2.109) and a bought deal staying in its row (0.2.112) were held and
+let go by the game's enter and leave messages. Their order between a row and its Buy isn't fixed,
+and a Buy turned off under the cursor can send none, so a row could let go while the cursor was
+still on Buy and the bought deal vanished. The hold now asks the frames where the cursor is: it
+lasts while the cursor is over a held row or its Buy, and ends once it is over none of them.
 
 ## Not yet
 

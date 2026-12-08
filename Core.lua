@@ -675,6 +675,7 @@ f:SetScript("OnUpdate", function(_, elapsed)
     end
     local ok, err = pcall(function()
         ns.Buy.busy() -- purchase timers (probe, timeout) run even while a search is out
+        ns.UI.step()
         ns.Scan.step()
         ns.Deals.step()
         ns.Browse.step()

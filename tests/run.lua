@@ -291,7 +291,17 @@ local frameStub
 function frameStub()
     local f = { events = {}, scripts = {} }
     function f:RegisterEvent(e) self.events[e] = true end
-    function f:SetScript(k, fn) self.scripts[k] = fn end
+    function f:SetScript(k, fn)
+        -- the cursor's place, as the motion scripts say (a real frame answers from its position)
+        if k == "OnEnter" and fn then
+            self.scripts[k] = function(s, ...) s.over = true; return fn(s, ...) end
+        elseif k == "OnLeave" and fn then
+            self.scripts[k] = function(s, ...) s.over = false; return fn(s, ...) end
+        else
+            self.scripts[k] = fn
+        end
+    end
+    function f:IsMouseOver() return self.over == true end
     function f:HookScript(k, fn) local h = rawget(self, "hooks") or {}; self.hooks = h; h[k] = fn end
     f.shown = true -- WoW frames start shown
     function f:Show() self.shown = true end
@@ -3240,6 +3250,8 @@ do
     tick(10)
     check(Dl.age(Dl.get(HI)) < 2 and #callsNamed("SendSearchQuery") + #callsNamed("SendBrowseQuery") > s0,
         "hovering a stale row re-checks it")
+    rows[1].frame.scripts.OnLeave(rows[1].frame)
+    tick(1, 0)
     Dl.get(HI).auctions[1].link = "|cff0070dd|Hitem:13301::::::::30|h[Gilded Cuirass]|h|r"
     -- the row click: the AH's search box
     local searched
@@ -6938,6 +6950,20 @@ do
     check(rows[2].deal == two and rows[2].gone == nil and rows[2].buy.enabled, "off the button: the next copy shows")
     U.markBought(two.id)
     check(rows[2].gone == nil, "a buy with nothing held: no mark")
+    -- 0.2.113: the hold follows where the cursor is, not the order of enter and leave events
+    rows[2].buy.scripts.OnEnter(rows[2].buy) -- the game may say "entered Buy" before "left the row"
+    rows[2].frame.scripts.OnEnter(rows[2].frame)
+    rows[2].frame.scripts.OnLeave(rows[2].frame)
+    U.markBought(two.id)
+    tick(1, 0)
+    check(U.heldRows() == 2 and rows[2].gone == "bought", "Buy entered before the row was left: still held, still bought")
+    rows[2].buy.scripts.OnLeave(rows[2].buy) -- a leave said while the cursor is still on the button
+    rows[2].buy.over = true
+    tick(1, 0)
+    check(U.heldRows() == 2 and rows[2].gone == "bought", "a leave with the cursor still on Buy: still held")
+    rows[2].buy.over = false -- off it, with no event at all (a disabled button may send none)
+    tick(1, 0)
+    check(U.heldRows() == 0 and rows[2].gone == nil, "the cursor gone with no event: the hold ends by itself")
     rows[2].buy.scripts.OnEnter(rows[2].buy)
     -- off the rows: the list moves again
     rows[2].buy.scripts.OnLeave(rows[2].buy)

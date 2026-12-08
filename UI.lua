@@ -552,6 +552,9 @@ function U.makeRow(i, above)
         ns.Buy.press(d.id) -- a click is a hardware event, like the key binding
     end)
     row.buy.skinText:SetFont(K.FONT, 12, "")
+    if row.buy.SetMotionScriptsWhileDisabled then
+        row.buy:SetMotionScriptsWhileDisabled(true) -- a Buy turned off under the cursor still says when it is left
+    end
     row.buy:SetPoint("RIGHT", -U.BUY_RIGHT, 0)
     row.buy:SetScript("OnEnter", function()
         U.holdRows(i)
@@ -598,13 +601,34 @@ function U.holdRows(i)
     held = h
 end
 
--- The cursor left a row: the list moves again, unless it went onto the same row's Buy (or
--- another row) in the same frame.
+-- Is the cursor over one of the held rows (or its Buy)? Asked of the frames, not inferred from
+-- enter and leave events (0.2.113): their order between a row and its Buy isn't fixed, and a
+-- disabled button may send none.
+function U.onHeldRows()
+    for k = 1, held and held.n or 0 do
+        local r = rows[k]
+        if r.frame:IsMouseOver() or r.buy:IsMouseOver() then
+            return true
+        end
+    end
+    return false
+end
+
+-- Every frame (Core): the hold ends once the cursor is over none of the held rows.
+function U.step()
+    if held and frame and frame:IsShown() and not U.onHeldRows() then
+        held = nil
+        U.refresh()
+    end
+end
+
+-- The cursor left a row: the list moves again, unless it is still on a held row (the same row's
+-- Buy, or another row) by the next frame.
 function U.releaseRows()
     leaveGen = leaveGen + 1
     local gen = leaveGen
     local function release()
-        if gen == leaveGen and held then
+        if gen == leaveGen and held and not U.onHeldRows() then
             held = nil
             U.refresh()
         end
