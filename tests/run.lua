@@ -6463,7 +6463,7 @@ do
     local API, R = ForeverSniperAPI, ns.API.readings
     local ID = 17100
     local sn0 = ns.realm.snap[ID]
-    check(API.version == 2 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
+    check(API.version == 3 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
         and API.Price(1.5) == nil and API.Price(nil) == nil, "no reading, or a bad id: nil")
     ns.realm.snap[ID] = { at = wall - 600, level = 1, sitU = 5000, sitC = 7 }
     ns.realm.snap[ID .. ":1234"] = { at = wall, level = 1, sitU = 10, sitC = 1 }
@@ -6685,7 +6685,7 @@ do
     items[CL] = { name = "API Cloth 2", vendor = 1, classID = 7, quality = 1 }
     local function L(name, sfx) return "|cff1eff00|Hitem:" .. GV .. ":0:0:0:0:0:" .. (sfx or 0) .. ":0:40|h[" .. name .. "]|h|r" end
     local bear, eagle, wolf = L("Test Bracers of the Bear"), L("Test Bracers of the Eagle"), L("Test Bracers of the Wolf")
-    check(API.version == 2 and API.PriceLink(bear) == nil and API.IsVersioned(GV) == false and API.PriceLink(5) == nil
+    check(API.version == 3 and API.PriceLink(bear) == nil and API.IsVersioned(GV) == false and API.PriceLink(5) == nil
         and API.PriceLink("junk") == nil, "no readings yet: nil; not known as versioned")
     -- the full scan's reading of one version
     ns.realm.snap[GV .. ":of the Bear"] = { at = wall - 600, level = 1, sitU = 5000, sitC = 2 }
@@ -7224,6 +7224,79 @@ do
     for i = 1, 5000 do items[20000 + i] = nil end
     items[K1], items[K2] = nil, nil
     D.clearCache()
+end
+
+-- 0.2.111: ForeverSniperAPI.Market (version 3): the 14-day market value, as /snipe price shows it
+do
+    local API, V, D, P = ForeverSniperAPI, ns.Value, ns.Data, ns.Pricing
+    local today = D.today() -- (the tests' clock is past the midnight the file started on)
+    local MK, MG = 17101, 17102
+    items[MK] = { name = "Market Moss", vendor = 100, classID = 7, quality = 1, stack = 20 }
+    items[MG] = { name = "Market Belt", vendor = 100, gearLevel = 25, classID = 4, quality = 2 }
+    local function hist(n, price)
+        local h = {}
+        for d = today - n + 1, today do
+            h[d] = { p = { price, price + 200 }, s = { 0.1, 0.1 }, sold = 30, secs = 7200, gp = { price }, gn = { 3 } }
+        end
+        return h
+    end
+    ns.realm.items[MK] = hist(14, 50000)
+    ns.realm.snap[MK] = { at = wall - 60, level = 1, sitU = 50000, sitC = 1, sitSince = wall - 60 }
+    D.clearCache(); V.clear()
+    local value, days, rate, trusted, seen, resale = API.Market(MK)
+    local m = D.market(ns.realm, MK, today)
+    local out = {}
+    local realPrint = ns.print
+    ns.print = function(t) out[#out + 1] = t end
+    SlashCmdList.FOREVERSNIPER("price " .. MK)
+    ns.print = realPrint
+    check(value == m.value and table.concat(out, "\n"):find("14-day value " .. ns.money(value), 1, true),
+        "Market: the value /snipe price shows: " .. tostring(value))
+    check(days == m.days and days >= 13 and rate == V.of(MK, today).rate7 and trusted == (V.of(MK, today).market ~= nil) and trusted == true
+        and resale == V.of(MK, today).market, "days, sale speed, trusted as a resale would be, and the resale value")
+    check(seen == wall - 60, "last seen: the last full scan that listed it")
+    ns.realm.snap[MK] = nil
+    check(select(5, API.Market(MK)) == today * 86400, "no listing in the last scan: the start of its newest day")
+    -- the 7-day speed (as shown), not the slower 2-day one buying uses
+    for d = today - 1, today do ns.realm.items[MK][d].sold, ns.realm.items[MK][d].secs = 3, 14400 end
+    D.clearCache(); V.clear()
+    local r7 = select(3, API.Market(MK))
+    check(r7 == V.of(MK, today).rate7 and r7 > V.of(MK, today).rate, "sale speed: the 7-day one")
+    -- valued, but too slow for a resale: not trusted
+    for d in pairs(ns.realm.items[MK]) do if type(d) == "number" then ns.realm.items[MK][d].sold = 0 end end
+    D.clearCache(); V.clear()
+    local vs, _, _, ts, _, rs = API.Market(MK)
+    check(vs and V.of(MK, today).relist and ts == false and rs == nil, "valued but not sold enough: not trusted, no resale value")
+    -- an error inside: nil, never the error
+    local realRealm = ns.realm
+    ns.realm = nil
+    local e1, e2 = API.Market(MK)
+    ns.realm = realRealm
+    check(e1 == nil and e2 == nil, "an error inside: nil")
+    -- 2 days of history: a value, not trusted
+    ns.realm.items[MK] = hist(2, 50000)
+    D.clearCache(); V.clear()
+    local v2, d2, _, t2 = API.Market(MK)
+    check(v2 and d2 == 2 and t2 == false, "2 days of history: a value, not trusted")
+    -- a version: its own history only
+    local function lk(sfx) return "|cff1eff00|Hitem:17102::::::::25|h[Market Belt " .. sfx .. "]|h|r" end
+    ns.realm.items[MG] = hist(14, 90000)
+    ns.realm.items[MG .. ":of the Owl"] = hist(14, 70000)
+    D.clearCache(); V.clear()
+    local owl, plain = D.market(ns.realm, MG .. ":of the Owl", today).value, D.market(ns.realm, MG, today).value
+    check(owl ~= plain and API.Market(lk("of the Owl")) == owl and select(5, API.Market(lk("of the Owl"))) ~= nil,
+        "a version's link: its own value")
+    check(API.Market(lk("of the Bear")) == nil, "a version with no data of its own: nil, not the item's")
+    check(API.Market(MG) == plain, "the plain id: the item's own")
+    -- garbage: nil, never an error
+    check(API.Market(nil) == nil and API.Market("x") == nil and API.Market({}) == nil and API.Market(-1) == nil
+        and API.Market(0 / 0) == nil and API.Market(17999) == nil and API.Market("item:abc") == nil, "garbage: nil")
+    -- cost: a tooltip's call
+    local t0 = os.clock()
+    for _ = 1, 1000 do API.Market(MK) end
+    print(("ForeverSniperAPI.Market: %.1f us a call (Lua 5.1)"):format((os.clock() - t0) * 1000))
+    ns.realm.items[MK], ns.realm.items[MG], ns.realm.items[MG .. ":of the Owl"] = nil, nil, nil
+    D.clearCache(); V.clear()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

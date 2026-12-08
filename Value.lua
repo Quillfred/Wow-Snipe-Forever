@@ -419,7 +419,9 @@ end
 -- { market = trusted fast-selling market value or nil, m = raw market data, rate, vendor, de }
 -- pk: the price key of one version (V.priceKey); the item id when omitted. Disenchant value is
 -- per item id: an item's versions share one item level (census: no item listed under several).
-function V.of(id, day, pk)
+-- The resale part of V.of (0.2.111: also ForeverSniperAPI.Market): the market data, sale speeds,
+-- and whether a resale is trusted (market) or why not; no disenchant or vendor reads.
+function V.resale(id, day, pk)
     local s = ns.db.settings
     local m = D.market(ns.realm, pk or id, day)
     -- sale speed, scaled by how much of this version we posted sold rather than expired (Ledger):
@@ -466,6 +468,16 @@ function V.of(id, day, pk)
             market = relist
         end
     end
+    return { m = m, market = market, why = why, relist = relist, held = held, rate = rate, rate7 = rate7,
+        rateFast = rateFast, sellThrough = st, postExpired = postExpired, soldN = soldN, soldLower = soldLower,
+        flipped = flipped }
+end
+
+function V.of(id, day, pk)
+    local r = V.resale(id, day, pk)
+    local m, market, why, relist, held = r.m, r.market, r.why, r.relist, r.held
+    local rate, rate7, rateFast, st, postExpired = r.rate, r.rate7, r.rateFast, r.sellThrough, r.postExpired
+    local soldN, soldLower, flipped = r.soldN, r.soldLower, r.flipped
     -- the cheapest price level of the last full scan, and since when it has sat unbought
     local snap = ns.realm.snap and ns.realm.snap[pk or id]
     local de = V.de(id, day)

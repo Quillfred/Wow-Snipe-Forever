@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.110.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.111.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1194,6 +1194,31 @@ they are under 10% of the units listed, are skipped, and it undercuts the next s
 moved and they count as before. Cancel next ignores the same dumps, so it offers no cancel to chase
 them. The sell bar and the posting message say what was skipped ("skipped 2 at 4g 00s: dump").
 `/snipe set dumpPct 0` turns it off; `dumpShare` sets the share.
+
+## ForeverSniperAPI 3: the market value (0.2.111)
+
+For SkillRoute's advice: a market value that one high listing, a bid or a dump can't move.
+Everything in version 2 is unchanged; `ForeverSniperAPI.version` is 3.
+
+- `ForeverSniperAPI.Market(itemIDOrLink)` returns `value, days, soldPerDay, trusted, lastSeen,
+  resale`, or nothing without history.
+  - `itemIDOrLink`: an item id, or a link for one random-suffix version. A version with no history
+    of its own returns nothing, never the item's or another version's.
+  - `value`: the 14-day market value in copper per unit, the one `/snipe price` shows: the
+    recency-weighted median of daily medians.
+  - `days`: the days of history it rests on. `soldPerDay`: the 7-day sale speed (nil: not watched
+    long enough).
+  - `trusted`: true when Forever Sniper would buy to resell on it (enough days and sales of its
+    own, not mostly resellers', not sitting unsold); false for an early or cautious value.
+  - `lastSeen`: the last full scan that listed it, else the start of its newest day of data.
+  - `resale`: when trusted, the value a resale is judged at (lower than `value` when units were
+    seen selling for less).
+- Read-only, loads nothing, asks the server nothing, never errors: about 2 microseconds a call.
+- `Updated()` goes up after each full scan, when the day's values change.
+
+```
+/dump ForeverSniperAPI.Market(<shift-click an item>)
+```
 
 ## Not yet
 

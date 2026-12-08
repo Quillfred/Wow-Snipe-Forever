@@ -159,13 +159,40 @@ local function priceLink(link) -- (not a string: an error, caught by PriceLink)
     return nil
 end
 
+-- ForeverSniperAPI.Market (version 3): the 14-day market value of an item or one version (a link),
+-- as /snipe price shows it; a version only from its own history. Loads nothing.
+local function market(x)
+    local key, id
+    if type(x) == "number" then
+        key, id = x, x
+    elseif type(x) == "string" then
+        id = tonumber(x:match("item:(%d+)"))
+        key = id and linkKey(id, x)
+    end
+    if not key then
+        return nil
+    end
+    local P = ns.Pricing
+    local r = ns.Value.resale(id, ns.Data.today(), key ~= id and key or nil)
+    local m = r.m
+    if not m then
+        return nil -- no history (a version without its own: nil, never the item's)
+    end
+    -- newest reading: the last full scan that listed it, else the start of its newest day of data
+    local snap = ns.realm.snap[key]
+    local seen = snap and snap.at or m.lastDay * 86400
+    local rate = r.rate7
+    return math.floor(m.value), m.days, P.finite(rate) and rate or nil, r.market ~= nil, math.min(seen, time()),
+        r.market and math.floor(r.market) or nil
+end
+
 local function isVersioned(id)
     return type(id) == "number" and ns.Value.isGear(id)
         and (ns.Value.hasVersions(id) or next(A.versionsOf[id] or {}) ~= nil) or false
 end
 
 _G.ForeverSniperAPI = {
-    version = 2, -- 2 (0.2.103): PriceLink and IsVersioned added; Price and Updated unchanged
+    version = 3, -- 2 (0.2.103): PriceLink and IsVersioned; 3 (0.2.111): Market. Earlier calls unchanged
     -- price, seenAt, units, source; or nil when there is no reading
     Price = function(itemID)
         local ok, p, at, units, source = pcall(price, itemID)
@@ -188,7 +215,19 @@ _G.ForeverSniperAPI = {
         local ok, v = pcall(isVersioned, itemID)
         return ok and v or false
     end,
-    -- goes up after each full scan and goods round, and when a deal check changes a price
+    -- the 14-day market value (an item id, or a link for one version's own): value, days,
+    -- soldPerDay (nil: unknown), trusted (ForeverSniper would resell on it), lastSeen, and when
+    -- trusted the value a resale is judged at (lower when units were seen selling for less);
+    -- nil without history
+    Market = function(itemIDOrLink)
+        local ok, value, days, rate, trusted, seen, resale = pcall(market, itemIDOrLink)
+        if ok and value then
+            return value, days, rate, trusted, seen, resale
+        end
+        return nil
+    end,
+    -- goes up after each full scan (the day's market values change) and goods round, and when a
+    -- deal check changes a price
     Updated = function()
         return updated
     end,
