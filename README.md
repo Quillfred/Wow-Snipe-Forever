@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.109.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.110.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1175,6 +1175,25 @@ and its deal leaves the list at once. The list is saved for the account.
 - `/snipe unignore <name>`: by the name `/snipe ignored` shows (or a shift-clicked link); an
   item id or plain item name takes off all of its endings.
 - `/snipe unignore all`: everything back, checked again from the next round.
+
+## A smaller saved file; Post next skips dumps (0.2.110)
+
+Today's and yesterday's price records were saved as about five tables per item and day (370,000
+tables in a large file). They are now saved as one line of text per item, like the older days
+already were, and read the first time a scan or a lookup needs that item; an item nothing touches
+is saved back as the same text, unread. Measured per 10,000 items: the saved text is about a third
+of the size, loads 5 times faster at login (21 ms against 107 ms) and holds a fifth of the memory
+until it is read. Scan prices are now kept in whole copper and seller shares to 4 decimals, so the
+text is exact. The first full scan of a session reads the items it sees (spread over frames, as
+before), and the clean-up after a scan now runs over frames too, so a new day's first scan doesn't
+stall. `/snipe mem` shows the open days unpacked, the items still packed and the saved size.
+
+Post next no longer matches a dump: other sellers' units under 70% of the 14-day value, while
+they are under 10% of the units listed, are skipped, and it undercuts the next seller instead
+(flippers buy those within minutes). When the cheap units are a large share, the price really
+moved and they count as before. Cancel next ignores the same dumps, so it offers no cancel to chase
+them. The sell bar and the posting message say what was skipped ("skipped 2 at 4g 00s: dump").
+`/snipe set dumpPct 0` turns it off; `dumpShare` sets the share.
 
 ## Not yet
 

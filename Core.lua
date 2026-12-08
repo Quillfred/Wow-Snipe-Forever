@@ -722,6 +722,9 @@ local function priceReport(id, arg, out)
     local name = (C_Item and C_Item.GetItemInfo or GetItemInfo)(id) or ("item " .. id)
     local day = ns.Data.today()
     local days = ns.realm.items[key]
+    if days then
+        P.openDays(days, day)
+    end
     local m = ns.Data.market(ns.realm, key, day)
     out(("%s%s:"):format(name, key ~= id and (" (" .. tostring(key):match(":(.*)") .. ")") or ""))
     if not m then
@@ -732,7 +735,7 @@ local function priceReport(id, arg, out)
         -- each day in the window, newest first: { day, median, scans, sold, seconds watched }
         local list = {}
         for d, e in pairs(days) do
-            if d ~= "c" and day - d < P.HISTORY_DAYS then
+            if type(d) == "number" and day - d < P.HISTORY_DAYS then
                 list[#list + 1] = { d, P.median(e.p), #e.p, e.sold, e.secs }
             end
         end
@@ -854,22 +857,29 @@ function ns.memReport(out)
         UpdateAddOnMemoryUsage()
         out(("  Forever Sniper: %.1f MB"):format(GetAddOnMemoryUsage("ForeverSniper") / 1024))
     end
-    local items, open, closed, packed = 0, 0, 0, 0
+    -- the price history: what is unpacked (tables) and what is still saved text; the saved size
+    -- is the text's, plus about 7 bytes a number for what logout packs again
+    local items, open, closed, packed, openPacked, bytes = 0, 0, 0, 0, 0, 0
     for _, days in pairs(ns.realm.items) do
         items = items + 1
-        local c = days.c
+        local c, o = days.c, days.o
         if type(c) == "string" then
-            packed = packed + 1
+            packed, bytes = packed + 1, bytes + #c
         elseif c then
             local i = 1
             while i <= #c do
                 closed = closed + 1
                 i = i + ns.Pricing.CLOSED_HEAD + 2 * c[i + 7]
             end
+            bytes = bytes + 7 * #c
         end
-        for d in pairs(days) do
-            if d ~= "c" then
+        if o then
+            openPacked, bytes = openPacked + 1, bytes + #o
+        end
+        for d, e in pairs(days) do
+            if type(d) == "number" then
                 open = open + 1
+                bytes = bytes + 7 * (6 + 2 * #e.p + (e.gp and 2 * #e.gp or 0))
             end
         end
     end
@@ -880,8 +890,8 @@ function ns.memReport(out)
     for _ in pairs(ns.db.suffixNames) do
         names = names + 1
     end
-    out(("  this realm: %d items and versions; %d whole days (today, yesterday, and older ones no full scan has closed yet), %d closed days, %d items' closed days not read yet")
-        :format(items, open, closed, packed))
+    out(("  this realm: %d items and versions; %d open days unpacked (today, yesterday, and older ones no full scan has closed yet; about 5 tables each), %d items' open days still packed, %d closed days, %d items' closed days not read yet; saved history about %.1f MB")
+        :format(items, open, openPacked, closed, packed, bytes / 1048576))
     out(("  %d last-scan snapshots, %d suffix names"):format(snaps, names))
     local pr = ns.AH.pageReads
     out(("  browse pages read: %d from the game's added rows, %d by copying the whole list"):format(pr.added, pr.whole))

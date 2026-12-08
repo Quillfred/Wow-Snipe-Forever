@@ -606,7 +606,7 @@ local function evalStep()
                 S.sellers[id] = nil
             end
         end
-        D.prune(realm, day)
+        D.pruneStart(realm, day) -- over the next frames (S.step)
         V.clear()
         realm.scans = (realm.scans or 0) + 1
         ns.API.bump() -- ForeverSniperAPI: a new full scan
@@ -680,6 +680,9 @@ local function evalStep()
 end
 
 function S.step()
+    if D.pruneStep(S.BUDGET_MS) then
+        return -- the last scan's prune first (a new scan waits a few frames)
+    end
     if S.state == "waiting" then
         waitStep()
     elseif S.state == "reading" then

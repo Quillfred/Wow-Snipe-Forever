@@ -20,6 +20,8 @@ D.SETTINGS = {
     sittingHours = { 12, 1, 72 }, -- a cheapest listing seen unsold this long is no resale deal
     resaleNeedsSales = { 1, 0, 1 }, -- 1: a resale needs P.SOLD_MIN units of its own version seen sold (14 days)
     cancelMinProfit = { 2000, 0, P.MAX_PRICE }, -- Cancel next: a repost must still make this after both deposits (20s)
+    dumpPct = { 70, 0, 100 }, -- Post/Cancel next: listings under this % of the 14-day value may be a dump (0: off)
+    dumpShare = { 10, 0, 100 }, -- ...skipped while they hold under this % of the units listed (more: the price moved)
     minDays = { 3, 1, 14 }, -- days of data before market deals are offered
     staleDays = { 2, 0, 13 }, -- newest data must be at most this many days old
     maxSellerShare = { 0.8, 0.1, 1 }, -- skip when one seller holds more of the market
@@ -331,19 +333,33 @@ function D.market(realm, id, day)
     return m or nil
 end
 
--- Add one scan's price for an item.
-function D.record(realm, id, price, share, day)
+-- An item's record for one day, to change: its open days unpacked first (Pricing.openDays) and
+-- the day's saved text dropped (it is packed again at logout). new: the day was just made.
+local function dayOf(realm, id, day)
     local days = realm.items[id]
     if not days then
         days = {}
         realm.items[id] = days
     end
+    P.openDays(days, day)
     local e = days[day]
     if not e then
         e = { p = {}, s = {} }
         days[day] = e
+        return e, days, true
+    end
+    P.openChunk[e] = nil
+    return e, days, false
+end
+
+-- Add one scan's price for an item: whole copper, the share to 4 decimals (finer means nothing,
+-- and the saved text stays exact and short).
+function D.record(realm, id, price, share, day)
+    local e, days, new = dayOf(realm, id, day)
+    if new then
         D.compact(days, day) -- a new day: older ones close, those out of the window go
     end
+    price, share = math.floor(price + 0.5), math.floor(share * 1e4 + 0.5) / 1e4
     if #e.p < D.SCANS_PER_DAY then
         e.p[#e.p + 1], e.s[#e.s + 1] = price, share
     else
@@ -388,16 +404,7 @@ end
 
 -- Units sold between two scans `secs` apart (and units flipped, apart), on the day of the second.
 function D.recordSales(realm, id, sold, secs, day, flips)
-    local days = realm.items[id]
-    if not days then
-        days = {}
-        realm.items[id] = days
-    end
-    local e = days[day]
-    if not e then
-        e = { p = {}, s = {} }
-        days[day] = e
-    end
+    local e = dayOf(realm, id, day)
     e.sold, e.secs = (e.sold or 0) + sold, (e.secs or 0) + secs
     if flips and flips > 0 then
         e.flips = (e.flips or 0) + flips
@@ -408,16 +415,8 @@ end
 -- What the units gone between two scans sold for (their median price) and how many, on the day
 -- of the second; at most SCANS_PER_DAY pairs a day.
 function D.recordGone(realm, id, price, n, day)
-    local days = realm.items[id]
-    if not days then
-        days = {}
-        realm.items[id] = days
-    end
-    local e = days[day]
-    if not e then
-        e = { p = {}, s = {} }
-        days[day] = e
-    end
+    local e = dayOf(realm, id, day)
+    price = math.floor(price + 0.5)
     e.gp, e.gn = e.gp or {}, e.gn or {}
     if #e.gp < D.SCANS_PER_DAY then
         e.gp[#e.gp + 1], e.gn[#e.gn + 1] = price, n
@@ -436,16 +435,23 @@ end
 -- oldest first; days and records out of the 14-day window go. A packed list is read only when it
 -- changes (a day to close, or its oldest record out of the window).
 function D.compact(days, today)
+    -- packed open days are read only when the oldest is due to close
+    local first = P.openFirst(days)
+    if not first or today - first < P.CLOSE_AGE then
+        first = nil
+    elseif days.o then
+        P.openDays(days, today)
+    end
     local old
-    for d in pairs(days) do
-        if d ~= "c" and today - d >= P.CLOSE_AGE then
+    for d in pairs(first and days or {}) do
+        if type(d) == "number" and today - d >= P.CLOSE_AGE then
             old = old or {}
             old[#old + 1] = d
         end
     end
     local c = days.c
-    local first = P.closedFirst(c)
-    local trim = first and today - first >= P.HISTORY_DAYS
+    local cFirst = P.closedFirst(c)
+    local trim = cFirst and today - cFirst >= P.HISTORY_DAYS
     if not old and not trim then
         return
     end
@@ -496,26 +502,78 @@ function D.compact(days, today)
 end
 
 -- Items whose newest data is older than the window (dropped after a scan finishes); old days close.
-function D.prune(realm, day)
-    for id, days in pairs(realm.items) do
-        D.compact(days, day)
-        if not next(days) then
-            realm.items[id] = nil
-        end
+-- A job over frames (0.2.110): on a new day it reads the packed open days of every item the scan
+-- didn't see, too much for one frame. The items' keys are taken at the start, so items added
+-- meanwhile wait for the next prune.
+local pruneJob
+function D.pruneStart(realm, day)
+    local keys = {}
+    for id in pairs(realm.items) do
+        keys[#keys + 1] = id
     end
-    cache = {}
+    pruneJob = { realm = realm, day = day, keys = keys, i = 0 }
 end
 
--- Closed lists back to one string per item, for the saved file (PLAYER_LOGOUT). A list unchanged
--- since it was read keeps the string it came from.
+-- Prune for up to ms milliseconds; true while some is left.
+function D.pruneStep(ms)
+    local j = pruneJob
+    if not j then
+        return false
+    end
+    local t0 = debugprofilestop()
+    local items, keys = j.realm.items, j.keys
+    while j.i < #keys do
+        j.i = j.i + 1
+        local id = keys[j.i]
+        local days = items[id]
+        if days then
+            D.compact(days, j.day)
+            if not next(days) then
+                items[id] = nil
+            end
+        end
+        if j.i % 64 == 0 and debugprofilestop() - t0 > ms then
+            return true
+        end
+    end
+    pruneJob = nil
+    cache = {}
+    return false
+end
+
+function D.prune(realm, day)
+    D.pruneStart(realm, day)
+    D.pruneStep(math.huge)
+end
+
+-- Closed lists and open days back to one string each per item, for the saved file
+-- (PLAYER_LOGOUT). A list or day unchanged since it was read keeps the text it came from; an item
+-- never read is not touched.
 function D.pack(db)
     for _, r in pairs(db.realms or {}) do
         for _, days in pairs(r.items or {}) do
             if type(days.c) == "table" then
                 days.c = #days.c > 0 and P.packClosed(days.c) or nil
             end
+            local ds
+            for d in pairs(days) do
+                if type(d) == "number" then
+                    ds = ds or {}
+                    ds[#ds + 1] = d
+                end
+            end
+            if ds then
+                table.sort(ds) -- oldest first: the same days give the same text
+                local parts = {}
+                for i, d in ipairs(ds) do
+                    parts[i] = P.packOpenDay(d, days[d])
+                    days[d] = nil
+                end
+                days.o = table.concat(parts, ";")
+            end
         end
     end
+    cache = {}
 end
 
 return D

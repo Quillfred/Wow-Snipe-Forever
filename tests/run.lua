@@ -4129,6 +4129,24 @@ do
     check(S.next and S.next.id == PG and S.next.price == 499900 and S.next.lowest == 500000,
         "post price: 1 silver under the cheapest (50g -> 49g 99s)")
     check(S.next.floor == math.ceil((200000 + 1500) / 0.95 / 100) * 100, "its floor: cost and deposit after the cut, in silver")
+    -- 0.2.110: a dump under it: skipped, and the sell bar says so
+    do
+        local h = {}
+        for d = today - 5, today - 1 do h[d] = { p = { 500000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+        ns.realm.items[PG] = h
+        ns.Data.clearCache()
+        local rows = { { u = 100000, c = 1, link = link(PG) } }
+        for i = 1, 10 do rows[#rows + 1] = { u = 500000, c = 1, link = link(PG) } end
+        S.price(S.next, { kind = "item", rows = rows })
+        S.refresh()
+        check(S.next.price == 499900 and S.postText():find("skipped 1 at 10g 00s: dump", 1, true),
+            "Post next: a dump skipped, the sell bar says so: " .. S.postText())
+        ns.realm.items[PG] = nil
+        ns.Data.clearCache()
+        S.price(S.next, { kind = "item", rows = searchResults[PG].item and {
+            { u = 500000, c = 1, link = link(PG) }, { u = 600000, c = 1, link = link(PG) } } })
+        S.refresh()
+    end
     -- 0.2.91: materials from disenchanting: their gear's cost is spent, so the floor is the deposit
     -- (and the vendor price) only
     local dn = { bag = 0, slot = 9, name = "DE Dust", id = PO, key = PO, qty = 5, loc = { bagID = 0, slotIndex = 9 },
@@ -7035,6 +7053,177 @@ do
     searchResults[IG], searchResults[PL] = nil, nil
     Dl.clear()
     U.refresh()
+end
+
+-- 0.2.110: Post next and Cancel next don't chase a dump
+do
+    local S = ns.Sell
+    local DS = 13802
+    items[DS] = { name = "Dump Dust", vendor = 100, classID = 7, quality = 1, stack = 20 }
+    local h = {}
+    for d = today - 5, today - 1 do h[d] = { p = { 100000 }, s = { 0.1 }, sold = 20, secs = 7200 } end
+    ns.realm.items[DS] = h
+    ns.Data.clearCache(); ns.Value.clear()
+    local function n() return { bag = 0, slot = 1, id = DS, key = DS, name = "Dump Dust", qty = 1, costPer = 1000 } end
+    -- 2 units at 40% of the 10g value, 30 at it: the 2 are a dump
+    local c = S.price(n(), { kind = "commodity", rows = { { u = 40000, c = 2 }, { u = 100000, c = 30 } } })
+    check(c.price == 99900 and c.lowest == 100000 and c.dump and c.dump.n == 2 and c.dump.lo == 40000,
+        "a dump skipped: 1s under the 30 at value: " .. tostring(c.price))
+    check(S.dumpText(c.dump):find("skipped 2 at 4g 00s: dump", 1, true), "the sell bar says what was skipped")
+    -- 30 units at 60%: a real move, undercut
+    c = S.price(n(), { kind = "commodity", rows = { { u = 60000, c = 30 }, { u = 100000, c = 30 } } })
+    check(c.price == 59900 and c.dump == nil, "a large share under value: the price moved, undercut: " .. tostring(c.price))
+    -- your own under the line: still matched (as with no dump)
+    c = S.price(n(), { kind = "commodity", rows = { { u = 40000, c = 1, own = true }, { u = 100000, c = 30 } } })
+    check(c.price == 40000 and c.own and c.dump == nil, "your own listing under the line is no dump: matched")
+    c = S.price(n(), { kind = "commodity", rows = { { u = 30000, c = 1 }, { u = 45000, c = 1, own = true }, { u = 100000, c = 30 } } })
+    check(c.price == 45000 and c.own and c.dump.n == 1, "a dump, then your own under the line: yours matched")
+    -- your own after the dump: matched
+    c = S.price(n(), { kind = "commodity", rows = { { u = 40000, c = 1 }, { u = 95000, c = 5, own = true }, { u = 100000, c = 30 } } })
+    check(c.price == 95000 and c.own and c.dump.n == 1, "a dump under your own listing: yours is still the cheapest")
+    -- off: matched as before
+    local real = ns.db.settings.dumpPct
+    ns.db.settings.dumpPct = 0
+    c = S.price(n(), { kind = "commodity", rows = { { u = 40000, c = 2 }, { u = 100000, c = 30 } } })
+    check(c.price == 39900 and c.dump == nil, "dumpPct 0: the cheapest undercut")
+    ns.db.settings.dumpPct = real
+    -- Cancel next: no cancel to chase a dump
+    local o = { post = { id = DS, key = DS, qty = 1, unit = 99900, deposit = 25, cost = 1000 }, info = { timeLeftSeconds = 7000 } }
+    S.judgeOwned(o, { rows = { { u = 40000, c = 2 }, { u = 99900, c = 1, own = true }, { u = 100000, c = 30 } } })
+    check(o.price == nil and o.lowest == 100000 and o.dump.n == 2, "Cancel next: a dump under your auction is no undercut")
+    S.judgeOwned(o, { rows = { { u = 60000, c = 30 }, { u = 99900, c = 1, own = true }, { u = 100000, c = 30 } } })
+    check(o.price == 59900 and o.dump == nil, "a real move under it: offered")
+    ns.realm.items[DS] = nil
+    ns.Data.clearCache(); ns.Value.clear()
+end
+
+-- 0.2.110: open days saved as one string per item, unpacked on first use
+do
+    local D, P = ns.Data, ns.Pricing
+    local function same(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+        for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    local function copy(t)
+        if type(t) ~= "table" then return t end
+        local o = {}
+        for k, v in pairs(t) do o[k] = copy(v) end
+        return o
+    end
+    local K1, K2 = 17001, "17002:of the Owl"
+    local items = ns.realm.items
+    items[K1] = { [today - 1] = { p = { 1000, 1200, 999 }, s = { 0.1234, 0.5, 1 }, sold = 4, secs = 7200, flips = 2,
+        gp = { 1100, 950 }, gn = { 3, 1 } }, [today] = { p = { 1050 }, s = { 0.25 } } }
+    items[K2] = { [today] = { p = {}, s = {}, sold = 0, secs = 3600 } }
+    D.compact(items[K1], today)
+    local want1, want2 = copy(items[K1]), copy(items[K2])
+    D.clearCache()
+    local m0 = D.market(ns.realm, K1, today)
+    D.pack(ns.db)
+    check(type(items[K1].o) == "string" and items[K1][today] == nil and items[K1][today - 1] == nil
+        and type(items[K2].o) == "string", "logout: open days packed, one string per item")
+    local s1, s2 = items[K1].o, items[K2].o
+    -- an item untouched for a session: saved back as the same string, never read
+    D.load(ns.db, today)
+    D.pack(ns.db)
+    check(items[K1].o == s1 and items[K2].o == s2, "untouched: the same strings after a load and a save")
+    check(D.compact(items[K1], today) == nil and items[K1].o == s1, "a compact with no day to close leaves it packed")
+    -- read: exactly what was saved; the value the same from either form
+    D.clearCache()
+    local m1 = D.market(ns.realm, K1, today)
+    check(items[K1].o == nil and same(items[K1], want1), "unpacked on first use: the same records")
+    check(m0 and m1 and m1.value == m0.value and m1.days == m0.days and m1.scans == m0.scans and m1.rate == m0.rate,
+        "the value from a packed day equals the unpacked one")
+    P.openDays(items[K2], today)
+    check(same(items[K2], want2), "a day with sales watched and no prices: round-trips")
+    -- read but unchanged: saved as read; a change packs only that day again
+    D.pack(ns.db)
+    check(items[K1].o == s1, "read, unchanged: saved as it was read")
+    local yChunk = s1:match("^[^;]+")
+    D.record(ns.realm, K1, 1234.4, 0.33333333, today)
+    check(items[K1][today].p[2] == 1234 and items[K1][today].s[2] == 0.3333, "a scan's price in whole copper, share to 4 decimals")
+    D.pack(ns.db)
+    check(items[K1].o ~= s1 and items[K1].o:match("^[^;]+") == yChunk, "one day changed: the other's text kept")
+    P.openDays(items[K1], today)
+    check(items[K1][today].p[2] == 1234 and items[K1][today].s[2] == 0.3333, "the new scan read back exactly")
+    -- a new day: the packed item opens, yesterday closes as before
+    D.pack(ns.db)
+    D.record(ns.realm, K1, 2000, 0.5, today + 1)
+    check(items[K1].o == nil and items[K1][today - 1] == nil and items[K1][today] and items[K1].c,
+        "a day later: opened, the day before yesterday closed")
+    -- a bad value in a day: dropped, and the day is saved again from what was kept, not as read
+    items[K2] = { o = today .. ",2,-1,-1,0,0,1000,-5,0.5,0.5" }
+    P.openDays(items[K2], today)
+    D.pack(ns.db)
+    check(items[K2].o == today .. ",1,-1,-1,0,0,1000,0.5", "a bad price dropped from the saved text: " .. tostring(items[K2].o))
+    -- a packed item's old day closes on a prune (the oldest chunk need not come first)
+    items[K2] = { o = today .. ",1,-1,-1,0,0,1000,0.5;" .. (today - 2) .. ",1,-1,-1,0,0,900,0.5" }
+    check(P.openFirst(items[K2]) == today - 2, "the oldest packed day, wherever its chunk is")
+    D.prune(ns.realm, today)
+    check(items[K2].c and items[K2][today] and items[K2][today - 2] == nil, "a packed day due to close: closed on the prune")
+    -- the prune runs over frames: within its budget, then the rest
+    local own = { items = {} }
+    for i = 1, 200 do own.items[i] = { [today - 3] = { p = { 5 }, s = { 0.5 } } } end
+    D.pruneStart(own, today)
+    local function left()
+        local n = 0
+        for i = 1, 200 do if own.items[i][today - 3] then n = n + 1 end end
+        return n
+    end
+    check(D.pruneStep(0) == true and left() == 200 - 64, "a step stops at its budget (64 items between clock reads): " .. left())
+    ns.Scan.step()
+    check(left() == 0 and D.pruneStep(0) == false, "the scan's next step finishes it")
+    -- malformed text: that day dropped, the rest kept
+    items[K2] = { o = "x,1;" .. s2 .. ";" .. today .. ",2,-1,-1,0,0,5" }
+    P.openDays(items[K2], today)
+    check(same(items[K2], want2), "malformed days dropped, good ones kept")
+    items[K2] = { o = s2 }
+    local dbAll = { version = 1, realms = { ["Test-x"] = { items = { [K2] = { o = s2 }, [17003] = { o = 5 } } } } }
+    local ld = D.load(dbAll, today)
+    check(ld.realms["Test-x"].items[K2].o == s2 and ld.realms["Test-x"].items[17003] == nil, "saved: a string kept, a bad one dropped")
+    -- the cost: 5000 items, two open days of 6 scans and 2 sales pairs each (the measured file: ~13 numbers a day)
+    local big = {}
+    for i = 1, 5000 do
+        local dd = {}
+        for d = today - 1, today do
+            dd[d] = { p = {}, s = {}, sold = 3, secs = 7200, gp = { 900 + i, 950 }, gn = { 1, 2 } }
+            for k = 1, 6 do dd[d].p[k], dd[d].s[k] = 1000 + i * k, k / 8 end
+        end
+        big[i] = dd
+    end
+    local t0 = os.clock()
+    for i = 1, 5000 do items[20000 + i] = big[i] end
+    D.pack(ns.db)
+    local tPack = os.clock() - t0
+    t0 = os.clock()
+    for i = 1, 5000 do P.openDays(items[20000 + i], today) end
+    local tOpen = os.clock() - t0
+    t0 = os.clock()
+    D.pack(ns.db)
+    local tRepack = os.clock() - t0
+    -- a new day's prune (items no scan saw today): their old days close, packed or not
+    local function prune(packedForm)
+        for i = 1, 5000 do
+            local dd = {}
+            for d = today - 2, today - 1 do
+                dd[d] = { p = {}, s = {}, sold = 3, secs = 7200, gp = { 900 + i, 950 }, gn = { 1, 2 } }
+                for k = 1, 6 do dd[d].p[k], dd[d].s[k] = 1000 + i * k, k / 8 end
+            end
+            items[20000 + i] = dd
+        end
+        if packedForm then D.pack(ns.db) end
+        local t = os.clock()
+        D.prune(ns.realm, today)
+        return (os.clock() - t) * 2000
+    end
+    local pr0, pr1 = prune(false), prune(true)
+    print(("open days: per 10,000 items %.0f ms to pack, %.0f ms to unpack, %.0f ms to save again unchanged; a new day's prune %.0f ms (%.0f ms from tables) (Lua 5.1)")
+        :format(tPack * 2000, tOpen * 2000, tRepack * 2000, pr1, pr0))
+    for i = 1, 5000 do items[20000 + i] = nil end
+    items[K1], items[K2] = nil, nil
+    D.clearCache()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

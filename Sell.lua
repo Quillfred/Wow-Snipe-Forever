@@ -3,7 +3,8 @@
 --
 -- Post next: the sniper's unsold resale buys in your bags (oldest buy first; not those Disenchant
 -- next takes, nor vendor buys, nor soulbound ones). Its price: 1 silver under the cheapest other
--- seller of that version (matched when the cheapest is your own), else the market value with
+-- credible seller of that version (a dump is skipped: S.credible; matched when the cheapest is
+-- your own), else the market value with
 -- nobody else listing. Never under its floor: what it cost (or its vendor price, if more) plus the
 -- deposit, after the AH cut. Under the floor it is held, and the next item comes up. Materials from
 -- disenchanting: their gear's cost is spent whatever the roll gave, so their floor is the deposit
@@ -241,14 +242,39 @@ local function searchKey(n)
     return ns.AH.plainKey(n.id)
 end
 
--- The cheapest listing of this version in a search's rows (gear: by its link's suffix).
-local function cheapest(rows, id, key)
+-- The cheapest credible listing of this version in a search's rows (gear: by its link's suffix),
+-- your own included unless noOwn (0.2.110). A dump: other sellers' units under dumpPct of the
+-- 14-day value while they are under dumpShare of the units listed; flippers buy those within
+-- minutes, so they are skipped (a large share: the price really moved, and they count).
+-- Returns the row and, when dumps were skipped, { n = units, lo = the cheapest one }.
+function S.credible(rows, id, key, noOwn)
+    local mine = {}
     for _, r in ipairs(rows) do
-        if key == id or V.priceKey(id, P.suffixOf(r.link), r.link) == key then
-            return r
+        if (key == id or V.priceKey(id, P.suffixOf(r.link), r.link) == key) and not (noOwn and r.own) then
+            mine[#mine + 1] = r
         end
     end
-    return nil
+    local s = ns.db.settings
+    local m = #mine > 1 and ns.Data.market(ns.realm, key, ns.Data.today())
+    if not m then
+        return mine[1]
+    end
+    local line = m.value * s.dumpPct / 100
+    local cheap, all = 0, 0
+    for _, r in ipairs(mine) do
+        all = all + (r.c or 1)
+        if r.u < line and not r.own then
+            cheap = cheap + (r.c or 1)
+        end
+    end
+    if cheap == 0 or cheap * 100 >= all * s.dumpShare then
+        return mine[1]
+    end
+    for _, r in ipairs(mine) do
+        if r.u >= line or r.own then
+            return r, { n = cheap, lo = mine[1].u }
+        end
+    end
 end
 
 -- Price one candidate from a search's answer (S.check's callback; tests call it too).
@@ -263,7 +289,8 @@ function S.price(n, res)
     local vendor = ns.vendorPrice(n.id) or 0 -- what a merchant pays (0: none buys it)
     c.floor = S.floor(n.de and 0 or n.costPer, vendor, depositPer)
     c.deposit = deposit
-    local r = cheapest(res.rows, n.id, n.key)
+    local r, dump = S.credible(res.rows, n.id, n.key)
+    c.dump = dump
     local price, why
     if r and r.own then
         price, c.lowest, c.own = r.u, r.u, true -- your own is the cheapest: matched, not undercut
@@ -324,6 +351,7 @@ function S.pick()
             S.heldList[#S.heldList + 1] = { name = n.name, qty = n.qty, why = c.why, untilT = c.at + S.HOLD }
         elseif c and c.price then
             n.price, n.floor, n.lowest, n.own, n.deposit, n.checkedAt = c.price, c.floor, c.lowest, c.own, c.deposit, c.at
+            n.dump = c.dump
             n.commodity = c.commodity
             S.next = n
             break
@@ -417,15 +445,8 @@ end
 function S.judgeOwned(o, res)
     local p, a = o.post, o.info
     o.checkedAt = gt()
-    local key = p.key or p.id
-    local r
-    for _, x in ipairs(res.rows) do
-        if not x.own and (key == p.id or V.priceKey(p.id, P.suffixOf(x.link), x.link) == key) then
-            r = x
-            break
-        end
-    end
-    o.lowest, o.gain, o.price = r and r.u, nil, nil
+    local r, dump = S.credible(res.rows, p.id, p.key or p.id, true)
+    o.lowest, o.gain, o.price, o.dump = r and r.u, nil, nil, dump
     local left = a.timeLeftSeconds
     if not r or r.u >= p.unit or (left and left < S.MIN_LEFT) then
         return o
@@ -587,8 +608,8 @@ function S.postPress()
             deposit = n.deposit, cost = math.floor(n.costPer * n.qty + 0.5), commodity = n.commodity, de = n.de,
             args = args }
         checked[checkKey(n)] = nil
-        say(("posting %s%s at %s each (deposit %s)"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name,
-            ns.money(n.price), ns.money(n.deposit or 0)))
+        say(("posting %s%s at %s each (deposit %s)%s"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name,
+            ns.money(n.price), ns.money(n.deposit or 0), S.dumpText(n.dump)))
     end
 end
 
@@ -704,6 +725,11 @@ function S.heldLines()
     return out
 end
 
+-- " (skipped 2 at 1g: dump)" when dumps were skipped.
+function S.dumpText(dump)
+    return dump and (" |cff888888(skipped %d at %s: dump)|r"):format(dump.n, ns.money(dump.lo)) or ""
+end
+
 -- Text for the ledger window's sell bar.
 function S.postText()
     local n = S.next
@@ -714,9 +740,9 @@ function S.postText()
     if not n.price then
         return ("%s: |cff888888checking the price|r"):format(n.name)
     end
-    return ("%s%s at %s%s"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name, ns.money(n.price),
+    return ("%s%s at %s%s%s"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name, ns.money(n.price),
         n.lowest and (n.own and " (your own is cheapest)" or (" (lowest %s)"):format(ns.money(n.lowest)))
-            or " (none listed: market)")
+            or " (none listed: market)", S.dumpText(n.dump))
 end
 
 function S.cancelText()
@@ -728,8 +754,8 @@ function S.cancelText()
         end
         return ("|cff888888nothing to cancel (%d post%s watched)|r"):format(n, n == 1 and "" or "s")
     end
-    return ("%s: undercut to %s, repost %s gains %s"):format(c.name, ns.money(c.lowest), ns.money(c.price),
-        ns.money(c.gain))
+    return ("%s: undercut to %s, repost %s gains %s%s"):format(c.name, ns.money(c.lowest), ns.money(c.price),
+        ns.money(c.gain), S.dumpText(c.dump))
 end
 
 function S.owned()

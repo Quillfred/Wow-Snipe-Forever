@@ -320,6 +320,105 @@ function P.closed(days)
     return c
 end
 
+-- Open days (0.2.110): today's and yesterday's whole records, saved as one string per item
+-- (days.o), a ";"-separated chunk per day, oldest first:
+--   day, n, sold (-1: none), secs (-1: none), flips, k, then n scan prices, n seller shares,
+--   k sold prices, k unit counts.
+-- Unpacked into the item's day tables the first time a scan or a lookup touches the item
+-- (P.openDays); an item not touched in a session is saved back as the same string. A day read and
+-- not changed since keeps its chunk (openChunk), so saving packs only the days that changed.
+-- Prices are whole copper and shares 4 decimals (Data.record), so the text is exact.
+P.openChunk = setmetatable({}, { __mode = "k" }) -- [day table] = its saved chunk, while unchanged
+
+local concat = table.concat
+function P.packOpenDay(d, e)
+    local str = P.openChunk[e]
+    if str then
+        return str
+    end
+    local n, k = #e.p, e.gp and #e.gp or 0
+    local t = { d, n, e.sold or -1, e.secs or -1, e.flips or 0, k }
+    if n > 0 then
+        t[7], t[8] = concat(e.p, ","), concat(e.s, ",")
+    end
+    if k > 0 then
+        local i = #t
+        t[i + 1], t[i + 2] = concat(e.gp, ","), concat(e.gn, ",")
+    end
+    return concat(t, ",")
+end
+
+-- One chunk back to { day, record } (nil: malformed; the record is checked by P.cleanDays).
+local function unpackOpenDay(str)
+    local v, n = {}, 0
+    for x in str:gmatch("[^,]+") do
+        n = n + 1
+        v[n] = tonumber(x)
+        if not v[n] then
+            return nil
+        end
+    end
+    local d, np, k = v[1], v[2], v[6]
+    if not (d and np and k and np >= 0 and k >= 0 and n == 6 + 2 * np + 2 * k) then
+        return nil
+    end
+    local e = { p = {}, s = {}, sold = v[3] ~= -1 and v[3] or nil, secs = v[4] ~= -1 and v[4] or nil,
+        flips = v[5] ~= 0 and v[5] or nil }
+    for i = 1, np do
+        e.p[i], e.s[i] = v[6 + i], v[6 + np + i]
+    end
+    if k > 0 then
+        e.gp, e.gn = {}, {}
+        for i = 1, k do
+            e.gp[i], e.gn[i] = v[6 + 2 * np + i], v[6 + 2 * np + k + i]
+        end
+    end
+    return d, e
+end
+
+-- An item's open days into its day tables (checked as saved data is); malformed ones dropped.
+function P.openDays(days, today)
+    local o = days.o
+    if type(o) ~= "string" then
+        return
+    end
+    days.o = nil
+    local raw, chunk = {}, {}
+    for str in o:gmatch("[^;]+") do
+        local d, e = unpackOpenDay(str)
+        if d then
+            raw[d], chunk[d] = e, str
+        end
+    end
+    local clean, bad = P.cleanDays(raw, today)
+    for d, e in pairs(clean or {}) do
+        days[d] = e
+        if bad == 0 then
+            P.openChunk[e] = chunk[d] -- read as written: saved again as is unless it changes
+        end
+    end
+end
+
+-- The first (oldest) open day, packed or not (nil: none): each chunk's day is read, not the chunk.
+function P.openFirst(days)
+    local o, first = days.o, nil
+    if type(o) == "string" then
+        for x in o:gmatch("%f[^;%z]([^,;]+)") do
+            local d = tonumber(x)
+            if d and (not first or d < first) then
+                first = d
+            end
+        end
+        return first
+    end
+    for d in pairs(days) do
+        if type(d) == "number" and (not first or d < first) then
+            first = d
+        end
+    end
+    return first
+end
+
 -- One day's record as text (to add to a packed list without reading it).
 function P.packDay(d, e)
     local c = {}
@@ -418,8 +517,9 @@ function P.marketValue(days, today)
         end
         i = i + 8 + 2 * k
     end
+    P.openDays(days, today)
     for d, e in pairs(days) do
-        if d ~= "c" then
+        if type(d) == "number" then
             local n = #e.p
             local w = addDay(d, n > 0 and P.median(e.p) or 0, n > 0 and (P.median(e.s) or 0) or 0, n, e.sold,
                 e.secs, e.flips or 0)
@@ -855,11 +955,17 @@ function P.cleanDays(days, today)
     end
     local out, dropped, any = {}, 0, false
     -- closed days: a packed string is checked when first read (P.closed); a list now
-    local c = days.c
-    days.c = nil
+    local c, o = days.c, days.o
+    days.c, days.o = nil, nil
     if type(c) == "string" or (type(c) == "table" and P.validClosed(c)) then
         out.c, any = c, true
     elseif c ~= nil then
+        dropped = dropped + 1
+    end
+    -- open days, packed: checked when first read (P.openDays)
+    if type(o) == "string" and o ~= "" then
+        out.o, any = o, true
+    elseif o ~= nil then
         dropped = dropped + 1
     end
     for d, e in pairs(days) do
