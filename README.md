@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.114.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.115.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -644,7 +644,7 @@ alone. The rules now ask for evidence of sales.
     Sales are counted one scan later than before (about 15 minutes).
   - A cancel without a relist still looks like a sale; nothing in the scan tells them apart.
   - `/snipe status` shows, for gear versions in the last full scan: units counted as sold,
-    units not counted (Short time left, listed again), and how many versions' counts changed.
+    units not counted (too little time left, listed again), and how many versions' counts changed.
 - **Seen column.** Each resale row shows its evidence: units of its version seen sold, how long
   its listing has been seen unbought, and the sales expected in that time ("9 sold · 3h, ~2
   due"), amber once one was due. The tooltip says the same in words. Both windows are 720 wide
@@ -1243,6 +1243,21 @@ get a thick red border, a faint red tint and a red banner above them: "FULL SCAN
 AT THE AUCTION HOUSE". Leaving the AH then loses the scan, and the server allows the next one only
 15 minutes after. The red goes as soon as the list is read; working out the deals afterwards
 doesn't need the AH.
+
+## 0.2.115: sales only from units that still had time left
+
+- **Expiring auctions no longer count as sales.** A unit gone between two full scans counts as sold
+  only if it had more time left at the first scan than passed before the second.
+  - Short time left (under 30 minutes): never counted as sold, as before.
+  - Medium time left (30 minutes to 2 hours): now also not counted when the scans are more than
+    30 minutes apart. Earlier these were counted as sold, which inflated sales for items posted
+    for 2 hours (cloth, cheap gear, recipes).
+  - Long and Very Long time left can't run out between scans that are paired (at most 2 hours apart).
+- This changes `soldPerDay` in `ForeverSniperAPI.Market` and the sales speed everywhere. The days
+  already recorded keep their counts and age out of the 7-day rate within a week.
+- Still counted as sales, as nothing in a scan tells them apart: a seller cancelling without
+  listing again, and a seller's alt listing the same units cheaper.
+- `/snipe status` now says "with too little time left" for the units not counted this way.
 
 ## Not yet
 

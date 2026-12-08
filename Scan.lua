@@ -249,7 +249,7 @@ function S.salesLook(realm, key, snap, rows, at, day, counts, before)
     if not pair then
         return nil, nil
     end
-    local sold, gp, _, flips, flipTo, flipFrom, expired, by, low = P.salesBetween(snap, rows, before)
+    local sold, gp, _, flips, flipTo, flipFrom, expired, by, low = P.salesBetween(snap, rows, before, at - snap.at)
     if not sold then
         return nil, nil
     end
@@ -282,7 +282,7 @@ function S.goneLook(realm, key, snap, at, day, counts, whole)
         snap.pend = nil
     end
     if whole and at > snap.at and at - snap.at <= P.SNAP_MAX then
-        local sold, gp, _, _, _, _, expired, _, low = P.salesBetween(snap, {}) -- none listed now: every seller's total fell
+        local sold, gp, _, _, _, _, expired, _, low = P.salesBetween(snap, {}, nil, at - snap.at) -- none listed now: every seller's total fell
         sold = lessOwn(key, sold, snap.at, at)
         if sold then
             D.recordSales(realm, key, 0, at - snap.at, day)
@@ -302,8 +302,9 @@ S.RETRY_WAIT = 3 -- seconds for the game to load items whose gear rows came with
 S.RETRY_PASSES = 2
 
 -- One auction into its price key's rows.
--- short: the row's time left is Short (under 30 min): gone by the next look, it likely expired
-local function addRow(key, id, buyout, count, owner, short)
+-- band: the row's time left (S.bandOf): Short (under 30 min) or Medium (30 min to 2 h) are kept,
+-- as such units gone by the next look may have expired (P.salesBetween)
+local function addRow(key, id, buyout, count, owner, band)
     local items = job.items
     local it = items[key]
     if not it then
@@ -320,23 +321,27 @@ local function addRow(key, id, buyout, count, owner, short)
     end
     local k = #it.u + 1
     it.u[k], it.c[k], it.o[k] = math.floor(buyout / count), count, owner or false
-    if short then
+    if band == "s" then
         it.s = it.s or {}
         it.s[k] = true
+    elseif band == "m" then
+        it.m = it.m or {}
+        it.m[k] = true
     end
 end
 
--- Time left of row i is Short (Enum.AuctionHouseTimeLeftBand.Short), when the client tells it.
--- The function and the band are looked up once per answer read (S.timeLeftSetup), not per row.
-local tlFn, tlShort
+-- Time left of row i: "s" Short, "m" Medium (Enum.AuctionHouseTimeLeftBand), nil longer or not
+-- told. The function and the bands are looked up once per answer read, not per row.
+local tlFn, tlShort, tlMedium
 function S.timeLeftSetup()
     local band = Enum and Enum.AuctionHouseTimeLeftBand
-    tlFn, tlShort = AH.GetReplicateItemTimeLeft, band and band.Short or 0
+    tlFn, tlShort, tlMedium = AH.GetReplicateItemTimeLeft, band and band.Short or 0, band and band.Medium or 1
 end
-local function shortLeft(i)
-    return tlFn ~= nil and tlFn(i) == tlShort
+local function bandOf(i)
+    local b = tlFn and tlFn(i)
+    return b == tlShort and "s" or b == tlMedium and "m" or nil
 end
-S.shortLeft = shortLeft
+S.bandOf = bandOf
 
 -- The bonus IDs a version's link carries, counted per price key (/snipe status).
 local function noteBonus(key, link)
@@ -401,7 +406,7 @@ local function readRow(i, last)
             d.samples[#d.samples + 1] = link
         end
     end
-    addRow(key, id, buyout, count, owner, shortLeft(i))
+    addRow(key, id, buyout, count, owner, bandOf(i))
 end
 
 -- Browse rounds run while the answer is read. If the list changes under the reader (a browse
@@ -495,12 +500,12 @@ local function readStep()
             if key and key ~= id and (job.items[key] or saved[key]) then
                 job.links.byName = (job.links.byName or 0) + 1
                 noteBonus(key, link)
-                addRow(key, id, buyout, count, owner, shortLeft(i))
+                addRow(key, id, buyout, count, owner, bandOf(i))
             else
                 job.links.dropped = job.links.dropped + 1
             end
         else
-            addRow(id, id, buyout, count, owner, shortLeft(i))
+            addRow(id, id, buyout, count, owner, bandOf(i))
         end
     end
     local items = job.items
@@ -520,9 +525,10 @@ end
 -- Rows of one item, cheapest first, in the shape Pricing.scanPrice takes.
 local function sortedRows(it)
     local rows = {}
-    local short = it.s
+    local short, medium = it.s, it.m
     for k = 1, #it.u do
-        rows[k] = { u = it.u[k], c = it.c[k], o = it.o[k] or nil, s = short and short[k] and it.c[k] or nil }
+        rows[k] = { u = it.u[k], c = it.c[k], o = it.o[k] or nil, s = short and short[k] and it.c[k] or nil,
+            m = medium and medium[k] and it.c[k] or nil }
     end
     table.sort(rows, function(a, b)
         return a.u < b.u
@@ -575,11 +581,11 @@ local function evalStep()
                 cc = cc + rows[i].c
             end
             local since = snap and snap.sitU == cu and snap.sitC == cc and snap.sitSince or job.at
-            local levels, sellers, totals, all, short = P.snapLevels(rows, level)
+            local levels, sellers, totals, all, short, medium = P.snapLevels(rows, level)
             -- the last flip seen (kept a day): the deal list says when a listing is another reseller's
             flip = P.keepFlip(flip, snap and snap.flip, job.at)
             newSnap = { at = job.at, level = level, levels = levels, sellers = sellers, totals = totals,
-                short = short, sitU = cu, sitC = cc, sitSince = since, flip = flip }
+                short = short, medium = medium, sitU = cu, sitC = cc, sitSince = since, flip = flip }
             realm.snap[key] = newSnap
             S.sellers[key] = all -- memory only: the first look after a reload counts no flips
         end

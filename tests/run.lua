@@ -256,6 +256,32 @@ do -- sale speed
     local medSnap = snapOf({ { 10, 2, "a" }, { 12, 1, "b" } }, 12)
     local s8, p8 = P.salesBetween(medSnap, R({ { 15, 2, "e" } }), "\1a\1b\1")
     check(s8 == 1 and p8 == 12, "flips take the cheapest units gone: the sold price is of the rest")
+    -- 0.2.115: Medium time left (30 min to 2 h) may have run out when the looks are over 30 min apart
+    local function tl(rows) -- { price, count, seller, "s"|"m" }
+        local out = R(rows)
+        for k, r in ipairs(rows) do
+            if r[4] then out[k][r[4]] = r[2] end
+        end
+        return out
+    end
+    local mlv, msl, mtt, _, msh, mmd = P.snapLevels(tl({ { 10, 2, "a", "m" }, { 10, 1, "a", "s" }, { 12, 3, "b", "m" }, { 14, 1, "c" } }), 14)
+    check(msh[1] == 1 and mmd[1] == 2 and mmd[4] == 3 and mmd[7] == nil,
+        "snapshot: Medium units per entry, beside the Short ones")
+    check(select(6, P.snapLevels(R({ { 10, 1, "a" } }), 10)) == nil, "no Medium unit: no medium map")
+    local mSnap = { levels = mlv, sellers = msl, totals = mtt, short = msh, medium = mmd }
+    local ms, _, _, _, _, _, me = P.salesBetween(mSnap, R({ { 14, 1, "c" } }), nil, 1801)
+    check(ms == 0 and me == 6, "45 min apart: a's and b's Short and Medium units may have run out, none sold")
+    ms, _, _, _, _, _, me = P.salesBetween(mSnap, R({ { 14, 1, "c" } }), nil, 1800)
+    check(ms == 5 and me == 1, "30 min apart: Medium units had time left, gone means sold")
+    ms = P.salesBetween(mSnap, R({ { 14, 1, "c" } }))
+    check(ms == 5, "no gap given: Medium units counted as before")
+    local m2 = snapOf({ { 10, 4, "a" } }, 10)
+    m2.medium = { [1] = 1 }
+    ms, _, _, _, _, _, me = P.salesBetween(m2, R({}), nil, 3600)
+    check(ms == 3 and me == 1, "only the Medium units are taken as expired, the rest sold")
+    m2.short, m2.medium = { [1] = 3 }, { [1] = 3 }
+    ms, _, _, _, _, _, me = P.salesBetween(m2, R({ { 10, 2, "a" } }), nil, 3600)
+    check(ms == 0 and me == 2, "Short first, then Medium, never more than went")
     local kept = { to = 5, from = 4, n = 1, at = 1000 }
     check(P.keepFlip(nil, kept, 1000 + 86399) == kept and P.keepFlip(nil, kept, 1000 + 86400) == nil
         and P.keepFlip("new", kept, 1000) == "new" and P.keepFlip(nil, nil, 1000) == nil, "a flip is kept a day")
@@ -826,6 +852,10 @@ ns.Deals.check(VENDOR, true)
 tick(5)
 check(#callsNamed("SendSearchQuery") == sent, "no searches while the full scan answer is awaited")
 replicate[#replicate + 1] = { 6000, 1, 100, "z" } -- the answer arrives
+-- 0.2.115: Medium time left (30 min to 2 h), two listings of one seller at one price
+replicate[#replicate + 1] = { 6010, 1, 500, "m1", tl = 1 }
+replicate[#replicate + 1] = { 6010, 2, 1000, "m1", tl = 1 }
+replicate[#replicate + 1] = { 6010, 1, 900, "m2" }
 for i, r in ipairs(replicate) do -- the cheap gear sold since the first scan
     if r[1] == GEAR then replicate[i] = { 6002, 1, 100, "q" } end
     if r[1] == COMMODITY and r[3] == 20 * 8000 then replicate[i] = { COMMODITY, 16, 16 * 8000, "cheap" } end -- 4 sold at 8000 (under SOLD_MIN)
@@ -848,6 +878,8 @@ do -- sale speed from the two scans 921 s apart
     local c = ns.realm.items[10001][today]
     check(c.sold == 0 and c.secs == 921, "unchanged item: nothing sold")
     check(ns.realm.snap[GEAR] == nil and ns.realm.snap[10001] ~= nil, "snapshots follow the house")
+    local m6 = ns.realm.snap[6010]
+    check(m6 and m6.medium and m6.medium[1] == 3 and m6.short == nil, "the snapshot keeps the Medium units per entry")
     -- 0.2.56: what the gone units sold for, and how long the cheapest level has sat
     local cm = ns.realm.items[COMMODITY][today]
     local cp = ns.realm.snap[COMMODITY].pend
@@ -1039,6 +1071,9 @@ C_AuctionHouse.ReplicateItems() -- not ours: the hook sees it
 check(ns.db.lastReplicate == wall and ns.Scan.state == "waiting", "foreign scan: cooldown and wait")
 local ours = #callsNamed("ReplicateItems")
 replicate[#replicate + 1] = { 6001, 2, 300, "y" }
+for i = #replicate, 1, -1 do
+    if replicate[i][4] == "m1" then table.remove(replicate, i) end -- 2000 s on: its Medium units may have run out
+end
 replicate[#replicate + 1] = { REPOST, 1, 95000, "a1" } -- a1 lists one again: the unit gone was no sale
 for i = #replicate, 1, -1 do
     if replicate[i][1] == SFX and replicate[i][4] == "e" then table.remove(replicate, i) end -- its Short unit went
@@ -1076,6 +1111,7 @@ do -- 0.2.68: the held sales settled at this look
     check((rd.sold or 0) == 0 and (before.sold or 0) == 0 and ns.realm.snap[REPOST].pend == nil,
         "the seller listed one again by the next look: no sale")
     check(ns.Scan.last.counts and ns.Scan.last.counts.relisted == 0, "relists of gear only in the gear tally")
+    check((dayOf(6010).sold or 0) == 0 and ns.realm.snap[6010].pend == nil, "Medium units gone over 30 min after the last look: not sold")
     local e6 = dayOf(SFX .. ":6")
     local c = ns.Scan.last.counts
     check((e6.sold or 0) == 0 and c.expired == 1 and c.keys >= 1 and c.timeLeft and ns.realm.snap[SFX .. ":6"] == nil,
@@ -1086,7 +1122,7 @@ do -- 0.2.68: the held sales settled at this look
     SlashCmdList.FOREVERSNIPER("status")
     ns.print = realPrint
     local txt = table.concat(out, "\n")
-    check(txt:find("not counted: 1 with Short time left (likely expired), 0 listed again by their seller", 1, true),
+    check(txt:find("not counted: 1 with too little time left (likely expired), 0 listed again by their seller", 1, true),
         "/snipe status: what wasn't counted as sales:\n" .. txt:sub(1, 300))
 end
 check(#callsNamed("ReplicateItems") == ours, "no own call during the cooldown")
@@ -5031,6 +5067,14 @@ do
     local h9 = r9.items.h[today]
     check(h9.sold == 2 and h9.secs == 600 and gone9.pend == nil and c9b.expired == 1 and c9b.sold == 2 and c9b.keys.h,
         "a version gone: its held sale and one of its two units counted, the Short one not")
+    gone9 = snap9(wall - 2400)
+    gone9.medium = { [1] = 1 }
+    S8.goneLook(r9, "j", gone9, wall, today, nil, true)
+    check(r9.items.j[today].sold == 1, "a version gone 40 min after the last look: its Medium unit may have run out")
+    gone9 = snap9(wall - 1200)
+    gone9.medium = { [1] = 1 }
+    S8.goneLook(r9, "k", gone9, wall, today, nil, true)
+    check(r9.items.k[today].sold == 2, "20 min after: its Medium unit had time left, a sale")
     gone9 = snap9(wall - 600)
     S8.goneLook(r9, "i", gone9, wall, today, nil, false)
     check(r9.items.i == nil, "a partial scan: units missing from it aren't sales")
@@ -5051,15 +5095,15 @@ do
     local realRep = replicate
     replicate = { { 1, 1, 1, "x", tl = 1 }, { 1, 1, 1, "x", tl = 0 }, { 1, 1, 1, "x" } }
     S8.timeLeftSetup()
-    check(not S8.shortLeft(0) and S8.shortLeft(1) and not S8.shortLeft(2), "only Short time left counts as about to expire")
-    _G.Enum = { AuctionHouseTimeLeftBand = { Short = 1 } }
+    check(S8.bandOf(0) == "m" and S8.bandOf(1) == "s" and S8.bandOf(2) == nil, "Short and Medium time left told apart, longer not kept")
+    _G.Enum = { AuctionHouseTimeLeftBand = { Short = 1, Medium = 0 } }
     S8.timeLeftSetup()
-    check(S8.shortLeft(0) and not S8.shortLeft(1), "the client's own Short value")
+    check(S8.bandOf(0) == "s" and S8.bandOf(1) == "m", "the client's own Short and Medium values")
     _G.Enum = nil
     local realTL = C_AuctionHouse.GetReplicateItemTimeLeft
     C_AuctionHouse.GetReplicateItemTimeLeft = nil
     S8.timeLeftSetup()
-    check(not S8.shortLeft(1), "no time left from the client: none Short")
+    check(S8.bandOf(1) == nil, "no time left from the client: no band")
     C_AuctionHouse.GetReplicateItemTimeLeft = realTL
     S8.timeLeftSetup()
     replicate = realRep
@@ -5137,14 +5181,15 @@ do
         and not D8.validPend({ sold = 1, gp = 5, low = "x", by = {} }) and not D8.validPend({ sold = 1, gp = 5, by = { a = { 1 } } })
         and not D8.validPend({ sold = 1, gp = 5, by = { [3] = { 1, 1 } } }), "held sales validated")
     ns.realm.snap[GS] = { at = wall, level = 1, levels = { 1, 2, 1 }, sellers = { "a" }, totals = { 2 }, short = { [1] = 5 },
-        pend = { sold = 1, gp = "x", by = {} } }
+        medium = { [1] = 3 }, pend = { sold = 1, gp = "x", by = {} } }
     ns.realm.snap[GS .. ":9"] = { at = wall, level = 1, levels = { 1, 2, 1 }, sellers = { "a" }, totals = { 2 }, short = { [1] = 2 },
-        pend = { sold = 1, gp = 3, by = { a = { 1, 1 } } } }
+        medium = { [1] = 2 }, pend = { sold = 1, gp = 3, by = { a = { 1, 1 } } } }
     ns.realm.sitHold = { [GS] = { u = 5, at = wall }, [GS .. ":9"] = { u = 5, at = wall - P.HOLD_SECS - 1 },
         [GS .. ":8"] = { u = "x", at = wall }, [-1] = { u = 1, at = wall }, [GS .. ":7"] = "x" }
     ns.Data.load(ns.db, today)
     local g9 = ns.realm.snap[GS .. ":9"]
-    check(ns.realm.snap[GS].short == nil and ns.realm.snap[GS].pend == nil and g9.short[1] == 2 and g9.pend.sold == 1,
+    check(ns.realm.snap[GS].short == nil and ns.realm.snap[GS].pend == nil and g9.short[1] == 2 and g9.pend.sold == 1
+        and ns.realm.snap[GS].medium == nil and g9.medium[1] == 2,
         "bad saved Short units and held sales dropped, good kept")
     local hs = ns.realm.sitHold
     check(hs[GS] and hs[GS].u == 5 and hs[GS .. ":9"] == nil and hs[GS .. ":8"] == nil and hs[-1] == nil and hs[GS .. ":7"] == nil,

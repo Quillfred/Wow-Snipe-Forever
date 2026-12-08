@@ -221,6 +221,9 @@ function D.load(raw, day)
                     if not D.validShort(sn.short, sn.levels) then
                         sn.short = nil
                     end
+                    if not D.validShort(sn.medium, sn.levels) then
+                        sn.medium = nil
+                    end
                     if not D.validPend(sn.pend) then
                         sn.pend = nil
                     end

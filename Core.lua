@@ -967,7 +967,7 @@ local function status(out)
         local c = l.counts
         if c then
             local gone = c.sold + c.expired + c.relisted
-            out(("  gear sales counted: %d units of %d gone; not counted: %d with Short time left (likely expired)%s, %d listed again by their seller; %d versions' counts changed")
+            out(("  gear sales counted: %d units of %d gone; not counted: %d with too little time left (likely expired)%s, %d listed again by their seller; %d versions' counts changed")
                 :format(c.sold, gone, c.expired, c.timeLeft and "" or " (this client gives no time left)", c.relisted, c.keys))
         end
     end

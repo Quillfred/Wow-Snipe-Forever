@@ -689,9 +689,10 @@ end
 
 -- A scan's cheap listings for the next scan: levels { u1, c1, s1, ... } (flat, at most SNAP_ROWS
 -- entries: saved), sellers { name, ... } (s indexes it; "" when unknown), totals { units, ... }.
--- A row's `s` is its units with Short time left: short { [entry's first index] = units } (nil: none).
+-- A row's `s` is its units with Short time left: short { [entry's first index] = units } (nil: none);
+-- `m` the same for Medium (30 min to 2 h): medium.
 function P.snapLevels(rows, level)
-    local levels, sellers, idx, short = {}, {}, {}, nil
+    local levels, sellers, idx, short, medium = {}, {}, {}, nil, nil
     for i = 1, #rows do
         local r = rows[i]
         local n = #levels
@@ -706,6 +707,10 @@ function P.snapLevels(rows, level)
                 short = short or {}
                 short[n - 2] = (short[n - 2] or 0) + r.s
             end
+            if r.m then
+                medium = medium or {}
+                medium[n - 2] = (medium[n - 2] or 0) + r.m
+            end
         elseif n < 3 * P.SNAP_ROWS then
             if not si then
                 sellers[#sellers + 1] = o
@@ -716,6 +721,10 @@ function P.snapLevels(rows, level)
             if r.s then
                 short = short or {}
                 short[n + 1] = r.s
+            end
+            if r.m then
+                medium = medium or {}
+                medium[n + 1] = r.m
             end
         else
             break
@@ -737,7 +746,7 @@ function P.snapLevels(rows, level)
         end
     end
     -- every seller of it now, for the next look's flips: "\1name\1name\1" (nil: none known)
-    return levels, sellers, totals, #all > 0 and ("\1" .. table.concat(all, "\1") .. "\1") or nil, short
+    return levels, sellers, totals, #all > 0 and ("\1" .. table.concat(all, "\1") .. "\1") or nil, short, medium
 end
 
 -- Units sold since the snapshot (snapLevels' fields on snap), and their median price (by units)
@@ -745,7 +754,11 @@ end
 -- units gone that had Short time left (likely expired: not sold), the named sellers whose units
 -- went { [name] = { units, their total now } } (for P.relisted), and the cheapest unit sold.
 -- nil when the snapshot has no seller data (an older save).
-function P.salesBetween(snap, rows, before)
+-- gap: seconds since the snapshot. Units gone that had Short time left then may have expired, and
+-- so may Medium ones (30 min to 2 h) when the looks are over 30 minutes apart (0.2.115): only
+-- units with more time left than the gap count as likely bought. Longer bands outlast SNAP_MAX.
+P.MEDIUM_MIN = 1800
+function P.salesBetween(snap, rows, before, gap)
     local lv, sellers, totals = snap.levels, snap.sellers, snap.totals
     if type(lv) ~= "table" or type(sellers) ~= "table" or type(totals) ~= "table" then
         return nil
@@ -772,6 +785,7 @@ function P.salesBetween(snap, rows, before)
         fell[s] = math.max(0, (totals[s] or 0) - (total[s] or 0))
     end
     local gone, n, short, expired, bySeller = {}, 0, snap.short, 0, {}
+    local medium = gap and gap > P.MEDIUM_MIN and snap.medium or nil
     for i = 1, #lv - 2, 3 do -- cheapest first
         local u, c, s = lv[i], lv[i + 1], lv[i + 2]
         local t = at[s]
@@ -784,6 +798,11 @@ function P.salesBetween(snap, rows, before)
             fell[s] = fell[s] - g
             local x = short and short[i]
             if x then -- the ones gone are taken to be those about to expire
+                x = math.min(g, x)
+                expired, g = expired + x, g - x
+            end
+            x = medium and medium[i]
+            if x then -- then those that could have run out since
                 x = math.min(g, x)
                 expired, g = expired + x, g - x
             end
