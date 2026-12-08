@@ -110,6 +110,9 @@ function D.load(raw, day)
         or (P.finite(l.rows) and P.finite(l.items) and P.finite(l.candidates) and P.finite(l.waitS))) then
         raw.lastScan = nil
     end
+    if raw.lastScan and raw.lastScan.short ~= nil and type(raw.lastScan.short) ~= "string" then
+        raw.lastScan.short = nil
+    end
     -- Browse keys number random suffixes differently from links: "id:number" -> "id:of the X",
     -- learned from deal checks (Value.learnSuffix).
     -- Window positions {point, relPoint, x, y} (UI.lua); a bad entry falls back to the default spot.

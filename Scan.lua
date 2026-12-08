@@ -111,13 +111,14 @@ local function start()
     ns.print("full scan called; waiting for the server's answer (can take minutes)")
 end
 
-local function giveUp(why, watch)
+-- why: the whole reason (chat, the tile's tooltip); short: the tile's line (it holds ~45 letters).
+local function giveUp(why, watch, short)
     if watch then
         S.watch = { baseMark = job.baseMark, calledAt = job.calledAt, source = job.source }
     end
     job = nil
     S.state = "idle"
-    S.last = { failed = why, at = time() }
+    S.last = { failed = why, short = short, at = time() }
     ns.db.lastScan = S.last
     ns.print("full scan: " .. why .. "; next try in " .. math.ceil(S.cooldownLeft() / 60) .. " min")
 end
@@ -134,7 +135,7 @@ local function waitStep()
     if not job.late and job.lastN <= 0 and t - job.calledAt > S.SPOILED_WAIT
         and othersActivity() > (job.others or 0) then
         return giveUp("other searches were sent during the wait and no rows came in 2 minutes; "
-            .. "sniping meanwhile, and the answer is still read if it comes", true)
+            .. "sniping meanwhile, and the answer is still read if it comes", true, "other searches got in its way")
     end
     local m, n = mark()
     if m == job.baseMark or n == 0 then
@@ -424,7 +425,8 @@ end
 local function readStep()
     if (AH.GetNumReplicateItems() or 0) < job.n then -- cheap check every step; the full one at the end
         ns.db.noBrowseWhileReading = true
-        return giveUp("the answer changed while it was read; rounds now pause while an answer is read")
+        return giveUp("the answer changed while it was read; rounds now pause while an answer is read", nil,
+            "the answer changed while read")
     end
     local t0 = debugprofilestop()
     if job.retryAt then
@@ -475,7 +477,8 @@ local function readStep()
     end
     if spoiled() then
         ns.db.noBrowseWhileReading = true
-        return giveUp("the answer changed while it was read; rounds now pause while an answer is read")
+        return giveUp("the answer changed while it was read; rounds now pause while an answer is read", nil,
+            "the answer changed while read")
     end
     -- Rows still without a link: an item listed in several versions (this scan, or ever priced
     -- per suffix before) can't be priced from them (they would mix suffixes); an item with no

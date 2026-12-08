@@ -6119,6 +6119,24 @@ do
     Sc.last = { at = wall - 60, failed = "no answer" }
     info = ns.UI.tiles()
     check(info[3].value:find("failed", 1, true) and info[3].sub == "no answer", "a failed scan says so")
+    -- 0.2.107: a long reason: its short form on the tile, the whole of it on hover
+    Sc.last = { at = wall - 60, failed = "other searches were sent during the wait and no rows came in 2 minutes; more", short = "other searches got in its way" }
+    info = ns.UI.tiles()
+    check(info[3].sub == "other searches got in its way" and info[3].tip == "Why: " .. Sc.last.failed, "short on the tile, whole on hover")
+    check(info[1].tip == nil, "a tile with nothing more: no tooltip")
+    ns.UI.show(true)
+    ns.UI.refresh()
+    local tf = ns.UI.tileFrames[3]
+    local lines, realTip = {}, _G.GameTooltip
+    _G.GameTooltip = setmetatable({ AddLine = function(_, t) lines[#lines + 1] = t end },
+        { __index = function() return function() end end })
+    tf.scripts.OnEnter(tf)
+    _G.GameTooltip = realTip
+    check(#lines == 1 and lines[1] == "Why: " .. Sc.last.failed and rawget(ns.UI.tileFrames[1], "tip") == nil,
+        "hovering the tile shows the whole reason; a tile with nothing more has none")
+    -- saved: a bad short form dropped on load
+    local sdb = ns.Data.load({ version = 1, lastScan = { at = wall, failed = "x", short = 5 } }, 100)
+    check(sdb.lastScan and sdb.lastScan.failed == "x" and sdb.lastScan.short == nil, "a saved bad short form: dropped")
     Sc.last, ns.db.lastReplicate = last, lr
     -- the top deal is marked: what the key buys
     local list = ns.Deals.list

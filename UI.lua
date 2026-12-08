@@ -74,6 +74,23 @@ local function make()
     -- the status tiles: the next full scan (with its countdown bar), the deal round, the last full scan
     local _, t = K.tiles(frame, 3, U.TILES_H, U.TILES_TOP, WIDTH)
     tiles = t
+    U.tileFrames = t
+    for _, tile in ipairs(tiles) do -- a tile with more to say than fits: hover it (U.tiles' tip)
+        tile:EnableMouse(true)
+        tile:SetScript("OnEnter", function(self)
+            if GameTooltip and self.tip then
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                GameTooltip:SetText(self.tipTitle or "", 1, 1, 1)
+                GameTooltip:AddLine(self.tip, nil, nil, nil, true)
+                GameTooltip:Show()
+            end
+        end)
+        tile:SetScript("OnLeave", function()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
+        end)
+    end
     local track = K.fill(tiles[1], { 0.149, 0.165, 0.192, 1 }, "ARTWORK")
     track:SetPoint("BOTTOMLEFT", 10, 8)
     track:SetPoint("BOTTOMRIGHT", -10, 8)
@@ -625,7 +642,8 @@ function U.tiles()
         local ago = math.floor((time() - l.at) / 60)
         last.label = ("Last full scan \194\183 %d min ago"):format(ago)
         if l.failed then
-            last.value, last.sub = K.HEX.red .. "failed|r", l.failed
+            last.value, last.sub = K.HEX.red .. "failed|r", l.short or l.failed
+            last.tip = "Why: " .. l.failed -- the whole reason (the tile shows its short form)
         else
             last.value = ("%s %sauctions|r"):format(U.thousands(l.rows), K.HEX.muted)
             last.sub = ("%s items \194\183 %d to check \194\183 answer %.0f s%s"):format(U.thousands(l.items), l.candidates,
@@ -771,6 +789,7 @@ function U.refresh()
         t.label:SetText(info[i].label:upper())
         t.value:SetText(info[i].value)
         t.sub:SetText(info[i].sub)
+        t.tip, t.tipTitle = info[i].tip, info[i].label
     end
     local bar = tiles[1]
     bar.track:SetShown(done ~= nil)

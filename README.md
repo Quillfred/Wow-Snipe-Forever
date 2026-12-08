@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.106.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.107.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1144,6 +1144,11 @@ Post next now posts for 2 hours by default (it was 8). If your saved setting was
 default, it moves to 2 hours once, and the chat says so; a 24-hour choice is kept. The shorter
 post's deposit is a quarter of the 8-hour one, and the deals' profits count that lower deposit
 risk. For 8 hours again: `/snipe set postDuration 2`.
+
+## A failed scan's reason fits its tile (0.2.107)
+
+When a full scan fails, the Last full scan tile shows a short reason ("other searches got in its
+way") and hovering the tile shows the whole of it.
 
 ## Not yet
 
