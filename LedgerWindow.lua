@@ -420,6 +420,7 @@ local function make()
     frame:SetPoint("TOP", main, "BOTTOM", 0, -4) -- docked: moves, shows and hides with the sniper window
     frame:EnableMouse(true)
     K.panel(frame)
+    frame.alarm = K.alarm(frame, ns.UI.ALARM_TEXT)
     K.titleBar(frame, "Ledger", function() -- closed by hand: stays closed next time
         W.show(false)
     end)
@@ -722,6 +723,17 @@ end
 
 function W.scroll(by)
     W.scrollTo(W.offset + by)
+end
+
+function W.frame()
+    return frame
+end
+
+-- The red full-scan warning (UI.step, every frame).
+function W.setAlarm(on)
+    if frame and frame.alarm:IsShown() ~= on then
+        frame.alarm:SetShown(on)
+    end
 end
 
 function W.isShown()

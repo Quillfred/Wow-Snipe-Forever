@@ -7366,5 +7366,28 @@ do
     D.clearCache(); V.clear()
 end
 
+-- 0.2.114: while a full scan needs the AH open (its answer awaited, its list read), both windows
+-- are marked in red
+do
+    local U, W, Sc = ns.UI, ns.LedgerWindow, ns.Scan
+    U.show(true)
+    W.show(true)
+    local real = Sc.state
+    local function shown() return U.frame().alarm.shown, W.frame().alarm.shown end
+    for _, st in ipairs({ "idle", "waiting", "reading", "evaluating" }) do
+        Sc.state = st
+        U.step() -- (each frame, from Core)
+        local a, b = shown()
+        local want = st == "waiting" or st == "reading"
+        check(a == want and b == want, ("scan %s: red %s"):format(st, want and "on" or "off"))
+    end
+    Sc.state = "reading"
+    tick(1, 0) -- through the game's per-frame driver
+    check(U.frame().alarm.shown and W.frame().alarm.shown, "turned on by the per-frame step")
+    Sc.state = real
+    tick(1, 0)
+    check(not U.frame().alarm.shown and not W.frame().alarm.shown, "and off again")
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

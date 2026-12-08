@@ -72,6 +72,39 @@ function K.text(parent, size, color, justify, font, layer)
     return t
 end
 
+-- A red warning over a window (0.2.114: a full scan the AH must stay open for): a thick red
+-- border, a faint red tint and a red banner above the window. Hidden until shown; it takes no clicks.
+K.ALARM_EDGE = 3
+function K.alarm(f, text)
+    local a = CreateFrame("Frame", nil, f)
+    a:SetAllPoints()
+    a:SetFrameLevel(f:GetFrameLevel() + 30) -- over the window's own parts
+    local red = { 1, 0.15, 0.12, 1 }
+    K.fill(a, { 1, 0, 0, 0.06 }, "BACKGROUND"):SetAllPoints()
+    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+        local t = K.fill(a, red, "OVERLAY")
+        if side == "TOP" or side == "BOTTOM" then
+            t:SetPoint(side .. "LEFT")
+            t:SetPoint(side .. "RIGHT")
+            t:SetHeight(K.ALARM_EDGE)
+        else
+            t:SetPoint("TOP" .. side)
+            t:SetPoint("BOTTOM" .. side)
+            t:SetWidth(K.ALARM_EDGE)
+        end
+    end
+    local banner = K.fill(a, red, "OVERLAY")
+    banner:SetPoint("BOTTOMLEFT", a, "TOPLEFT", 0, 0)
+    banner:SetPoint("BOTTOMRIGHT", a, "TOPRIGHT", 0, 0)
+    banner:SetHeight(22)
+    a.text = K.text(a, 13, { 1, 1, 1 }, "CENTER", nil, "OVERLAY")
+    a.text:SetDrawLayer("OVERLAY", 7)
+    a.text:SetPoint("CENTER", banner, "CENTER")
+    a.text:SetText(text)
+    a:Hide()
+    return a
+end
+
 -- A small grey upper-case label (column titles, tile titles).
 function K.label(parent, text, justify)
     local t = K.text(parent, 10, K.C.muted, justify)

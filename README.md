@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.113.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.114.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1235,6 +1235,14 @@ let go by the game's enter and leave messages. Their order between a row and its
 and a Buy turned off under the cursor can send none, so a row could let go while the cursor was
 still on Buy and the bought deal vanished. The hold now asks the frames where the cursor is: it
 lasts while the cursor is over a held row or its Buy, and ends once it is over none of them.
+
+## Red while a full scan needs the AH (0.2.114)
+
+While a full scan waits for the server's answer or reads its list, the sniper and ledger windows
+get a thick red border, a faint red tint and a red banner above them: "FULL SCAN IN PROGRESS: STAY
+AT THE AUCTION HOUSE". Leaving the AH then loses the scan, and the server allows the next one only
+15 minutes after. The red goes as soon as the list is read; working out the deals afterwards
+doesn't need the AH.
 
 ## Not yet
 

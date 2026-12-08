@@ -68,6 +68,7 @@ local function make()
     U.remember(frame, "main")
     frame:SetClampedToScreen(true)
     K.panel(frame)
+    frame.alarm = K.alarm(frame, U.ALARM_TEXT)
     K.titleBar(frame, "Forever Sniper")
     tinsert(UISpecialFrames, "ForeverSniperFrame")
     ns.Sounds.addBell(frame) -- left of the X: the deal sounds window
@@ -614,8 +615,22 @@ function U.onHeldRows()
     return false
 end
 
--- Every frame (Core): the hold ends once the cursor is over none of the held rows.
+-- A full scan the AH must stay open for: the server's answer awaited, or its list being read.
+-- Leaving the AH then loses the scan, and the next may only be asked for 15 minutes later.
+U.ALARM_TEXT = "FULL SCAN IN PROGRESS: STAY AT THE AUCTION HOUSE"
+function U.scanAlarm()
+    local st = ns.Scan.state
+    return st == "waiting" or st == "reading"
+end
+
+-- Every frame (Core): the windows' red warning follows the scan; the hold ends once the cursor is
+-- over none of the held rows.
 function U.step()
+    local on = U.scanAlarm()
+    if frame and frame.alarm:IsShown() ~= on then
+        frame.alarm:SetShown(on)
+    end
+    ns.LedgerWindow.setAlarm(on)
     if held and frame and frame:IsShown() and not U.onHeldRows() then
         held = nil
         U.refresh()
