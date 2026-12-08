@@ -25,7 +25,8 @@ U.BUY_W, U.BUY_RIGHT = 44, 4 -- the Buy button: its width and its gap to the row
 local frame, statusText, rows, startBtn, minSlider, minLabel, missedText, headName, tiles, noticeText, keyText
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
 -- While the cursor is over a deal row (0.2.109): that row and the rows above it keep their deals,
--- so what you read is what you click. { n = rows held, deals = {...}, past = ids scrolled past }.
+-- so what you read is what you click. { n = rows held, deals = {...}, past = ids scrolled past,
+-- bought = { [row] = the deal as shown when you bought it } }.
 local held, leaveGen = nil, 0
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
@@ -590,7 +591,7 @@ function U.holdRows(i)
             past[list[k].id] = true
         end
     end
-    local h = { n = i, deals = {}, past = past }
+    local h = { n = i, deals = {}, past = past, bought = held and held.bought or {} }
     for k = 1, i do
         h.deals[k] = rows[k].deal
     end
@@ -613,6 +614,27 @@ function U.releaseRows()
     else
         release()
     end
+end
+
+-- A buy went through (Buy.lua, before the deal list changes): a held row showing that deal keeps
+-- it as it was, marked bought with its Buy off, until the cursor leaves the rows (0.2.112) - not
+-- the next copy or another deal under a second click.
+function U.markBought(id)
+    if not held then
+        return
+    end
+    for k = 1, held.n do
+        local d = rows[k].deal
+        if d and d.id == id and not held.bought[k] then
+            local snap = {}
+            for f, v in pairs(d) do
+                snap[f] = v
+            end
+            snap.auctions = d.auctions and { unpack(d.auctions) } -- the deal's list changes as copies go
+            held.bought[k] = snap
+        end
+    end
+    U.refresh()
 end
 
 function U.heldRows()
@@ -647,6 +669,7 @@ function U.ignoreMenu(row)
 end
 
 -- Show one deal in a row (nil: an empty row, or `note` across it).
+-- gone: nil, "gone" (someone else's now) or "bought" (yours): held under the cursor, Buy off.
 function U.fillRow(row, d, note, top, gone)
     row.deal, row.gone = d, gone
     row.top:SetShown(top and d and true or false)
@@ -676,10 +699,12 @@ function U.fillRow(row, d, note, top, gone)
     else
         K.setTag(row.tag, d.reason or "", K.C.muted, { 0.15, 0.15, 0.15 })
     end
-    if gone then
+    if gone == "bought" then
+        K.setTag(row.tag, "Bought", K.C.green, { 0.071, 0.180, 0.110 })
+    elseif gone then
         K.setTag(row.tag, "gone", K.C.muted, { 0.15, 0.15, 0.15 }) -- held under the cursor, no longer a deal
     end
-    row.frame:SetAlpha(gone and 0.35 or stale and 0.6 or 1) -- not checked lately: dimmed (a click on Buy checks it first)
+    row.frame:SetAlpha(gone == "gone" and 0.35 or (gone or stale) and 0.6 or 1) -- not checked lately: dimmed (a click on Buy checks it first)
     row.buy:SetEnabled(not gone)
     row.buy:Show()
 end
@@ -913,7 +938,12 @@ function U.refresh()
             local cur = byId[old.id]
             skip[old.id] = true
             held.deals[k] = cur or old
-            U.fillRow(rows[k], cur or old, nil, cur ~= nil and cur == list[1], cur == nil)
+            local b = held.bought[k]
+            if b then
+                U.fillRow(rows[k], b, nil, false, "bought")
+            else
+                U.fillRow(rows[k], cur or old, nil, cur ~= nil and cur == list[1], cur == nil and "gone" or nil)
+            end
         end
         local k = held.n
         for _, d in ipairs(list) do

@@ -3219,11 +3219,16 @@ do
     inPress = true
     rows[2].buy.scripts.OnClick(rows[2].buy)
     inPress = false
-    rows[2].buy.scripts.OnLeave(rows[2].buy)
-    tick(1, 0)
     local b = callsNamed("PlaceBid")
     check(#b == n0 + 1 and b[#b].args[1] == 5301 and b[#b].inPress, "a row's Buy buys its own deal")
     fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 5301)
+    -- 0.2.112: bought, with the cursor still on its Buy: the row stays, marked, its Buy off
+    check(rows[2].deal.id == LO and rows[2].gone == "bought" and rows[2].buy.enabled == false and rows[2].tag.shown,
+        "bought under the cursor: the row stays, marked bought")
+    rows[2].buy.scripts.OnLeave(rows[2].buy)
+    tick(1, 0)
+    check(rows[2].gone ~= "bought" and (rows[2].deal == nil or rows[2].deal.id ~= LO or Dl.get(LO) ~= nil),
+        "off the button: the bought row goes")
     Bu.press(LO)
     check(U.statusText():find("that deal is gone") or U.statusText():find("checking"),
         "Buy on a deal that is gone says so")
@@ -6898,6 +6903,42 @@ do
     rows[2].buy.scripts.OnClick(rows[2].buy)
     check(#pressed == 1 and U.statusText():find("changed under the cursor", 1, true), "a changed row: nothing bought")
     rows[2].deal = d2
+    -- 0.2.112: bought with a next copy left: the row keeps the copy you bought, not the next one
+    local two = dl(15005)
+    two.auctions = { { u = 100, auctionID = 1 }, { u = 900, auctionID = 2 } }
+    Dl.list = { d0, two, d3 }
+    U.refresh()
+    rows[2].frame.scripts.OnLeave(rows[2].frame)
+    rows[2].buy.scripts.OnEnter(rows[2].buy)
+    tick(1, 0)
+    U.refresh()
+    check(rows[2].deal == d2 or rows[2].deal == two, "held rows")
+    rows[2].buy.scripts.OnLeave(rows[2].buy)
+    tick(1, 0)
+    U.refresh()
+    rows[2].buy.scripts.OnEnter(rows[2].buy)
+    check(rows[2].deal == two, "over the two-copy deal")
+    U.markBought(two.id)
+    table.remove(two.auctions, 1) -- the deal list takes the bought copy out; the next shows at 9s
+    two.unit = 900
+    U.refresh()
+    check(rows[2].gone == "bought" and rows[2].deal.auctions[1].u == 100 and rows[2].deal.unit ~= 900
+        and rows[2].buy.enabled == false, "the bought copy stays shown; no click on the next one")
+    check(rows[1].gone ~= "bought", "only the bought deal's row is marked")
+    rows[2].buy.scripts.OnLeave(rows[2].buy) -- off the button onto its own row (one frame)
+    rows[2].frame.scripts.OnEnter(rows[2].frame)
+    tick(1, 0)
+    U.refresh()
+    check(rows[2].gone == "bought" and rows[2].deal.auctions[1].u == 100, "onto its own row: still the bought copy")
+    rows[2].frame.scripts.OnLeave(rows[2].frame)
+    rows[2].buy.scripts.OnEnter(rows[2].buy)
+    tick(1, 0)
+    rows[2].buy.scripts.OnLeave(rows[2].buy)
+    tick(1, 0)
+    check(rows[2].deal == two and rows[2].gone == nil and rows[2].buy.enabled, "off the button: the next copy shows")
+    U.markBought(two.id)
+    check(rows[2].gone == nil, "a buy with nothing held: no mark")
+    rows[2].buy.scripts.OnEnter(rows[2].buy)
     -- off the rows: the list moves again
     rows[2].buy.scripts.OnLeave(rows[2].buy)
     tick(1, 0)

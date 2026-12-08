@@ -260,6 +260,7 @@ local function bought(p)
         pending = nil
     end
     wins[#wins + 1] = { name = p.name, at = gt() }
+    ns.UI.markBought(p.id) -- under the cursor: the row stays, marked bought, until the cursor leaves
     B.stats.bought = B.stats.bought + 1
     local d = ns.Deals.get(p.id)
     local src = d and d.src or "?"
