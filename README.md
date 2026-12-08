@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.121.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.122.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1322,6 +1322,11 @@ doesn't need the AH.
 - **Ready but not called yet:** what holds the call, with seconds left where known: Start, the
   AH to open, the AH opening (5 s), your AH use (8 s), your pointer on the AH window, the
   start-up rounds, this deal round, a purchase, N searches to finish, or the last scan's tidy-up.
+
+## 0.2.122: the scan card's bar under its text
+
+- The status cards are 10 px taller and the Next full scan bar sits 4 px from the bottom, under
+  the progress line ("3,296 of 28,176 items") instead of across it.
 
 ## Not yet
 

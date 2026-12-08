@@ -6587,6 +6587,11 @@ do
     ok, k = fits(W.COLS, rowW)
     check(ok, "ledger columns: none runs into the next (" .. tostring(k) .. ")")
     check(U.COLS[#U.COLS].w >= 110, "Seen is wide enough for '20 sold \194\183 0m, ~0 due'")
+    -- 0.2.122: the first tile's bar under its three lines (label 10 pt at 8 px, gap 4, value 17 pt,
+    -- gap 3, sub 11 pt: line heights about 1.15x the point size)
+    local textBottom = 8 + 10 * 1.15 + 4 + 17 * 1.15 + 3 + 11 * 1.15
+    check((U.TILES_H - 1) - U.BAR_BOTTOM - 3 >= textBottom + 2,
+        ("the scan tile's bar clears its text (bar top %d px, text ends %.0f px)"):format((U.TILES_H - 1) - U.BAR_BOTTOM - 3, textBottom))
     check(U.COLS[6].key == "speed" and U.COLS[6].w >= 58, "Sells is wide enough for a disenchant room such as '3838/3854' (it was cut to '304/3...')")
     check(U.COLS[6].x - (U.COLS[5].x + U.COLS[5].w) >= 6 and U.COLS[7].x - (U.COLS[6].x + U.COLS[6].w) >= 10,
         "clear gaps: Profit's coins never touch Sells, and Sells and Seen read as two titles")
