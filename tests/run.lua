@@ -6822,5 +6822,21 @@ do
     fire("PLAYER_MONEY")
 end
 
+-- 0.2.108: type first, then the time shown (the Seen column: freshest first), then profit
+do
+    local L = ns.Deals
+    local function d(id, reason, mins, profit, soldN)
+        return { id = id, reason = reason, listedSince = mins and (wall - mins * 60) or nil, profit = profit, soldN = soldN or 10 }
+    end
+    local list = { d(1, "market", 6, 93600, 16), d(2, "market", 0, 23700), d(3, "market", 12, 13200, 9),
+        d(4, "market", 9, 10500), d(5, "market", 2, 6167, 8), d(6, "vendor", nil, 500), d(7, "disenchant", 30, 100),
+        d(8, "vendor", 1, 50), d(9, "market", 2, 9000) }
+    table.sort(list, L.before)
+    local ids = {}
+    for _, x in ipairs(list) do ids[#ids + 1] = x.id end
+    check(table.concat(ids, ",") == "7,8,6,2,9,5,1,4,3",
+        "disenchant, vendor (time known first), then resale by time shown, ties by profit; the gloves (12m) last: " .. table.concat(ids, ","))
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

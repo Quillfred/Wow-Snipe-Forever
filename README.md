@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.107.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.108.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1149,6 +1149,13 @@ risk. For 8 hours again: `/snipe set postDuration 2`.
 
 When a full scan fails, the Last full scan tile shows a short reason ("other searches got in its
 way") and hovering the tile shows the whole of it.
+
+## Deals sorted by the time shown (0.2.108)
+
+The deal list keeps its type order (disenchant, vendor, resale). Within each type, the deal whose
+listing has been up the shortest time (the Seen column) comes first, so the freshest listings
+are on top and the ones sitting longest at the bottom; equal times go by profit. The Buy key
+still buys the top deal.
 
 ## Not yet
 

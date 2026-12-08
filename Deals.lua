@@ -240,8 +240,9 @@ function L.checkQuick(priorityOnly)
     end
 end
 
--- The list's order: a test first; then disenchant, vendor, resale; resales with sales of their
--- own seen (SOLD_MIN units: proof they sell, not only listings) before those without; then profit.
+-- The list's order: a test first; then disenchant, vendor, resale; within each, the listing seen
+-- the shortest time first (0.2.108: the Seen column's time; none known last); then resales with
+-- sales of their own seen (SOLD_MIN units: proof they sell, not only listings); then profit.
 L.TYPE_ORDER = { test = 0, disenchant = 1, vendor = 2, market = 3 }
 function L.proven(d)
     return d.reason == "market" and (d.soldN or 0) >= P.SOLD_MIN
@@ -254,6 +255,10 @@ function L.before(a, b)
     local ra, rb = L.TYPE_ORDER[a.reason] or 4, L.TYPE_ORDER[b.reason] or 4
     if ra ~= rb then
         return ra < rb
+    end
+    local sa, sb = a.listedSince or -math.huge, b.listedSince or -math.huge
+    if sa ~= sb then
+        return sa > sb -- listed most recently (shown the shortest time) first
     end
     local pa, pb = L.proven(a), L.proven(b)
     if pa ~= pb then
