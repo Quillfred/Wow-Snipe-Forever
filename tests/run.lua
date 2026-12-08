@@ -3215,9 +3215,12 @@ do
     local rows = U.rows()
     check(rows and #rows >= 2, "the window has rows")
     U.fillRow(rows[2], lo)
+    rows[2].buy.scripts.OnEnter(rows[2].buy) -- the cursor comes onto the button before a click
     inPress = true
     rows[2].buy.scripts.OnClick(rows[2].buy)
     inPress = false
+    rows[2].buy.scripts.OnLeave(rows[2].buy)
+    tick(1, 0)
     local b = callsNamed("PlaceBid")
     check(#b == n0 + 1 and b[#b].args[1] == 5301 and b[#b].inPress, "a row's Buy buys its own deal")
     fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 5301)
@@ -5239,6 +5242,7 @@ do
     rows[1].buy.scripts.OnEnter(rows[1].buy)
     check(A.held and A.held.tag == PC and A.held.untilT - clock == U.HOVER_HOLD, "on a Buy button: searches held for its deal")
     rows[1].buy.scripts.OnLeave(rows[1].buy)
+    tick(1, 0) -- the next frame: the rows move again
     check(A.held == nil, "off the button: searches go again")
     -- Post next and Cancel next: the same, for their own checks
     ready = false
@@ -6431,6 +6435,7 @@ do
     r1.buy.scripts.OnEnter(r1.buy)
     r1.deal = d0
     r1.buy.scripts.OnLeave(r1.buy)
+    tick(1, 0)
     check(owners == 0, "no tooltip on the Buy button")
     _G.GameTooltip = realTip
 end
@@ -6836,6 +6841,200 @@ do
     for _, x in ipairs(list) do ids[#ids + 1] = x.id end
     check(table.concat(ids, ",") == "7,8,6,2,9,5,1,4,3",
         "disenchant, vendor (time known first), then resale by time shown, ties by profit; the gloves (12m) last: " .. table.concat(ids, ","))
+end
+
+-- 0.2.109: rows under the cursor keep their deals; a click buys only the deal it showed
+do
+    local U, Dl = ns.UI, ns.Deals
+    if not U.isShown() then U.show(true) end
+    local real, realPress = Dl.list, ns.Buy.press
+    local pressed = {}
+    ns.Buy.press = function(id) pressed[#pressed + 1] = id end
+    local function dl(id) return { id = id, kind = "item", name = "R" .. id, unit = 100, profit = 1000, reason = "vendor",
+        checkedAt = clock, auctions = { { u = 100 } } } end
+    local d0, d1, d2, d3 = dl(15000), dl(15001), dl(15002), dl(15003)
+    Dl.list = { d1, d2, d3 }
+    U.refresh()
+    local rows = U.rows()
+    rows[2].frame.scripts.OnEnter(rows[2].frame)
+    check(U.heldRows() == 2, "over row 2: rows 1-2 held")
+    Dl.list = { d0, d1, d2, d3 } -- a new deal sorts on top
+    U.refresh()
+    check(rows[1].deal == d1 and rows[2].deal == d2 and rows[3].deal == d0 and rows[4].deal == d3,
+        "a new deal above the hovered row goes in below it; the rows read stay put")
+    check(rows[1].top.shown == false and rows[3].top.shown, "the top mark follows what the key buys")
+    Dl.list = { d0, d2, d3 } -- d1 is bought by someone else
+    U.refresh()
+    check(rows[1].deal == d1 and rows[1].gone and rows[1].buy.enabled == false and rows[2].deal == d2 and not rows[2].gone
+        and rows[2].buy.enabled, "a deal that goes stays in place, greyed, its Buy off")
+    -- from the row onto its Buy (one frame: leave then enter): still held
+    rows[2].frame.scripts.OnLeave(rows[2].frame)
+    rows[2].buy.scripts.OnEnter(rows[2].buy)
+    Dl.list = { dl(15004), d0, d2, d3 }
+    tick(1, 0)
+    U.refresh()
+    check(U.heldRows() == 2 and rows[2].deal == d2, "moving onto the row's Buy keeps the rows held")
+    rows[2].buy.scripts.OnClick(rows[2].buy)
+    check(#pressed == 1 and pressed[1] == d2.id, "a click buys the deal the row showed")
+    rows[2].deal = d3 -- the row changed since the cursor came in
+    rows[2].buy.scripts.OnClick(rows[2].buy)
+    check(#pressed == 1 and U.statusText():find("changed under the cursor", 1, true), "a changed row: nothing bought")
+    rows[2].deal = d2
+    -- off the rows: the list moves again
+    rows[2].buy.scripts.OnLeave(rows[2].buy)
+    tick(1, 0)
+    check(U.heldRows() == 0 and rows[1].deal == Dl.list[1] and not rows[1].gone, "off the rows: the list in its order again")
+    -- over an empty row: nothing held (new deals keep showing)
+    Dl.list = { d0 }
+    U.refresh()
+    rows[3].frame.scripts.OnEnter(rows[3].frame)
+    check(U.heldRows() == 0, "over an empty row: nothing held")
+    rows[3].frame.scripts.OnLeave(rows[3].frame)
+    tick(1, 0)
+    -- scrolled down: the deals scrolled past stay above, a new one shows below the held rows
+    local many = {}
+    for i = 1, 10 do many[i] = dl(15100 + i) end
+    Dl.list = many
+    U.refresh()
+    U.scroll(-1)
+    rows[2].frame.scripts.OnEnter(rows[2].frame)
+    local nw = dl(15199)
+    Dl.list = { nw }
+    for i = 1, 10 do Dl.list[i + 1] = many[i] end
+    U.refresh()
+    check(rows[1].deal == many[2] and rows[2].deal == many[3] and rows[3].deal == nw and rows[4].deal == many[4],
+        "scrolled: the held rows stay, the new deal below them, the one scrolled past still above")
+    rows[2].frame.scripts.OnLeave(rows[2].frame) -- down onto the next row
+    rows[3].frame.scripts.OnEnter(rows[3].frame)
+    tick(1, 0)
+    U.refresh()
+    check(U.heldRows() == 3 and rows[3].deal == nw and rows[4].deal == many[4], "onto the next row: the same rows, now 3 held")
+    rows[3].frame.scripts.OnLeave(rows[3].frame)
+    rows[2].frame.scripts.OnEnter(rows[2].frame)
+    tick(1, 0)
+    U.scroll(-1) -- the wheel moves the rows on purpose
+    check(U.heldRows() == 2 and rows[1].deal == Dl.list[3], "the wheel: rows move, the row under the cursor held anew")
+    -- cost: a refresh with rows held, 200 deals
+    local big = {}
+    for i = 1, 200 do big[i] = dl(16000 + i) end
+    Dl.list = big
+    local t0 = os.clock()
+    for _ = 1, 100 do U.refresh() end
+    local held = (os.clock() - t0) * 10
+    rows[2].frame.scripts.OnLeave(rows[2].frame)
+    tick(1, 0)
+    t0 = os.clock()
+    for _ = 1, 100 do U.refresh() end
+    print(("rows held: %.2f ms a refresh with 200 deals (%.2f ms not held) (Lua 5.1)"):format(held, (os.clock() - t0) * 10))
+    U.scroll(20)
+    ns.Buy.press, Dl.list = realPress, real
+    U.refresh()
+end
+
+-- 0.2.109: the ignore list: never a candidate, never a deal; un-ignore brings it back
+do
+    local Dl, U = ns.Deals, ns.UI
+    local IG, PL = 14201, 14202
+    items[IG] = { name = "Wolf Staff", vendor = 100, gearLevel = 25, classID = 2, quality = 2 }
+    items[PL] = { name = "Plain Herb", vendor = 500000, classID = 7, quality = 1 }
+    local function lk(sfx) return "|cff1eff00|Hitem:14201::::::::25|h[Wolf Staff " .. sfx .. "]|h|r" end
+    local function queued(id)
+        for _, w in ipairs(Dl.queueOrder()) do if w == id then return true end end
+        return false
+    end
+    Dl.clear()
+    local realPrint = ns.print
+    local out = {}
+    ns.print = function(t) out[#out + 1] = t end
+    -- what a right-click ignores: gear by its name with the ending, anything else by id
+    local key, name = ns.ignoreKeyOf({ id = IG, name = "Wolf Staff of the Wolf" })
+    check(key == IG .. ":of the Wolf" and name == "Wolf Staff of the Wolf", "gear: its name key: " .. tostring(key))
+    check(ns.ignoreKeyOf({ id = PL, name = "Plain Herb", baseName = "Plain Herb" }) == PL, "others: the item id")
+    -- the menu
+    local realCur, realScale = _G.GetCursorPosition, UIParent.GetEffectiveScale
+    _G.GetCursorPosition = function() return 100, 100 end
+    UIParent.GetEffectiveScale = function() return 1 end
+    local row = { deal = { id = IG, name = "Wolf Staff of the Wolf" } }
+    local m = U.ignoreMenu(row)
+    _G.GetCursorPosition, UIParent.GetEffectiveScale = realCur, realScale
+    check(m.key == key, "right-click: the menu offers that key")
+    Dl.candidate(IG, IG .. ":of the Eagle", 500, 100, "scan")
+    m.scripts.OnClick(m)
+    check(ns.db.ignored[key] == "Wolf Staff of the Wolf" and ns.ignored(IG, key) and not ns.ignored(IG, IG .. ":of the Eagle")
+        and not ns.ignored(IG), "one version ignored, not the others")
+    check(queued(IG), "the item's other versions are still checked")
+    Dl.clear()
+    ns.ignore(IG .. ":of the Owl", "Wolf Staff of the Owl")
+    check(not queued(IG), "ignoring a version of an item with nothing going: no search")
+    ns.unignore("Wolf Staff of the Owl")
+    ns.db.suffixNames[IG .. ":77"] = key
+    check(ns.ignored(IG, IG .. ":77"), "a version under its number: read through its name")
+    Dl.clear()
+    Dl.candidate(IG, key, 500, 100, "scan")
+    check(not queued(IG), "an ignored version is never a candidate")
+    -- a check: rows of an ignored version are as if not listed
+    searchResults[IG] = { item = { { 500, 1, 9971, lk("of the Wolf") }, { 600, 1, 9972, lk("of the Wolf") } } }
+    local why
+    Dl.check(IG, true, nil, function(_, w) why = w end)
+    tick(10)
+    check(Dl.get(IG) == nil and why == "not listed", "a check sees nothing of an ignored version: " .. tostring(why))
+    searchResults[IG] = { item = { { 500, 1, 9971, lk("of the Wolf") }, { 600, 1, 9972, lk("of the Eagle") } } }
+    why = nil
+    clock = clock + 30
+    Dl.check(IG, true, nil, function(_, w) why = w end)
+    tick(10)
+    check(why ~= "not listed", "its other version is still judged: " .. tostring(why))
+    -- a deal ignored: it leaves the list at once
+    searchResults[PL] = { item = { { 5000, 1, 9973 } } }
+    Dl.check(PL, true)
+    tick(10)
+    local had = Dl.get(PL)
+    ns.ignore(PL, "Plain Herb")
+    local inList = false
+    for _, x in ipairs(Dl.list) do inList = inList or x.id == PL end
+    check(had and Dl.get(PL) == nil and not inList, "an ignored deal leaves the list at once")
+    -- a whole item: ignored while its check is out
+    ns.unignore(tostring(PL))
+    why = nil
+    clock = clock + 30
+    Dl.check(PL, true, nil, function(_, w) why = w end)
+    ns.ignore(PL, "Plain Herb")
+    tick(10)
+    check(Dl.get(PL) == nil and why == "not listed", "ignored while checked: no deal: " .. tostring(why))
+    Dl.candidate(PL, nil, 5, 100, "goods")
+    check(not queued(PL), "an ignored item is never a candidate")
+    ns.unignore(tostring(PL))
+    Dl.candidate(PL, nil, 5, 100, "goods")
+    ns.ignore(PL, "Plain Herb")
+    check(not queued(PL), "ignored while waiting for its check: taken out of the queue")
+    -- /snipe ignored, unignore
+    out = {}
+    SlashCmdList.FOREVERSNIPER("ignored")
+    check(out[1] and out[1]:find("2 ignored: Plain Herb, Wolf Staff of the Wolf", 1, true), "/snipe ignored: " .. tostring(out[1]))
+    out = {}
+    SlashCmdList.FOREVERSNIPER("unignore wolf staff of the wolf")
+    check(ns.db.ignored[key] == nil and not ns.ignored(IG, key) and out[1]:find("no longer ignored", 1, true),
+        "/snipe unignore by the name shown")
+    ns.ignore(key, "Wolf Staff of the Wolf")
+    SlashCmdList.FOREVERSNIPER("unignore " .. IG)
+    check(ns.db.ignored[key] == nil and ns.ignoredVer[IG] == nil, "/snipe unignore <id>: all its versions")
+    SlashCmdList.FOREVERSNIPER("unignore all")
+    check(next(ns.db.ignored) == nil, "/snipe unignore all")
+    Dl.candidate(PL, nil, 5, 100, "goods")
+    check(queued(PL), "un-ignored: a candidate again")
+    -- saved: bad entries dropped
+    ns.db.ignored = { [PL] = "Plain Herb", [IG .. ":of the Wolf"] = "Wolf Staff of the Wolf", x = "y", [-1] = "z",
+        [IG .. ":"] = "w", [5] = 7 }
+    ns.cleanIgnored(ns.db)
+    local n = 0
+    for _ in pairs(ns.db.ignored) do n = n + 1 end
+    check(n == 2 and ns.ignoredVer[IG], "saved ignore list: bad entries dropped")
+    ns.db.ignored = {}
+    ns.cleanIgnored(ns.db)
+    ns.print = realPrint
+    searchResults[IG], searchResults[PL] = nil, nil
+    Dl.clear()
+    U.refresh()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

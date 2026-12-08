@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.108.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.109.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1156,6 +1156,25 @@ The deal list keeps its type order (disenchant, vendor, resale). Within each typ
 listing has been up the shortest time (the Seen column) comes first, so the freshest listings
 are on top and the ones sitting longest at the bottom; equal times go by profit. The Buy key
 still buys the top deal.
+
+## Rows hold still under the cursor; an ignore list (0.2.109)
+
+While the cursor is over a deal (or its Buy), that row and the rows above it keep their deals:
+a new deal goes in below them, and a deal that goes (bought by someone else) stays in its place,
+greyed and tagged "gone", with its Buy off. The list moves again when the cursor leaves the rows.
+A Buy click buys only the deal its row showed when the cursor came onto it; if the row changed,
+nothing is bought and the status line says so. Over an empty row nothing is held. The wheel
+still scrolls (the row under the cursor is then held anew).
+
+Right-click a deal for "Ignore <name>". Gear is ignored by its name with the ending, so every
+roll of "Wolf Staff of the Wolf" goes, and its other endings stay; anything else by item. An
+ignored item is never checked in rounds, the full scan or deal checks (no searches spent on it),
+and its deal leaves the list at once. The list is saved for the account.
+
+- `/snipe ignored`: what is ignored, with a count.
+- `/snipe unignore <name>`: by the name `/snipe ignored` shows (or a shift-clicked link); an
+  item id or plain item name takes off all of its endings.
+- `/snipe unignore all`: everything back, checked again from the next round.
 
 ## Not yet
 

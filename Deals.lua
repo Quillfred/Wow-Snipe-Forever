@@ -160,9 +160,20 @@ end
 -- id: the item; hint: the key it was seen under (a browse row's key table, or a full scan's
 -- price key); price: the cheapest buyout seen; est: the expected profit; src: the round kind
 -- or "scan".
+local function priceKeyOf(id, k)
+    if type(k) == "table" then
+        local sfx = k.itemSuffix or 0
+        return sfx == 0 and id or ns.db.suffixNames[id .. ":" .. sfx]
+    end
+    return k
+end
+
 L.found = {} -- [source] = candidates taken (sources end " grey" for Poor items)
 
 function L.candidate(id, hint, price, est, src)
+    if ns.ignored(id, priceKeyOf(id, hint)) then
+        return -- the player ignores it (0.2.109)
+    end
     local qOf = C_Item and C_Item.GetItemQualityByID
     if src and qOf and qOf(id) == 0 then
         src = src .. " grey"
@@ -674,14 +685,6 @@ L.FAILS_KEEP = 20
 L.fails, L.failWhy, L.bySrc = {}, {}, {}
 L.unitDeals = { deals = 0, several = 0 } -- new commodity deals; those under the minimum per unit
 
-local function priceKeyOf(id, k)
-    if type(k) == "table" then
-        local sfx = k.itemSuffix or 0
-        return sfx == 0 and id or ns.db.suffixNames[id .. ":" .. sfx]
-    end
-    return k
-end
-
 local function keyLabel(id, k)
     if type(k) == "table" then
         local sfx = k.itemSuffix or 0
@@ -786,6 +789,16 @@ function L.check(id, front, test, done)
         end
         local old = byId[id]
         local deal, moneyOnly
+        if res and (ns.db.ignored[id] or ns.ignoredVer[id] and L.isGear(id)) then
+            -- ignored by the player (0.2.109; also while this check was out): as if not listed
+            local keep = {}
+            for _, r in ipairs(res.rows) do
+                if not ns.ignored(id, ns.Value.priceKey(id, P.suffixOf(r.link), r.link)) then
+                    keep[#keep + 1] = r
+                end
+            end
+            res = setmetatable({ rows = keep }, { __index = res })
+        end
         if res and #res.rows == 0 then
             why = "not listed" -- answered: nothing of it is on the AH now
         elseif res then
@@ -1132,6 +1145,26 @@ function L.goneAtPress(id, auctionID)
     local m = noteMissed(d, { a }, true)
     ns.UI.refresh()
     return m
+end
+
+-- The ignore list changed for this item: its deal and queued check go; one that had either is
+-- checked again unless the whole item is ignored (a version's deal may hold other versions).
+function L.ignoreChanged(id)
+    local had = byId[id] or queued[id]
+    remove(id)
+    if queued[id] then
+        queued[id] = nil
+        for i, w in ipairs(waiting) do
+            if w == id then
+                table.remove(waiting, i)
+                break
+            end
+        end
+    end
+    if had then
+        L.candidate(id) -- no search for an item that had nothing going
+    end
+    ns.UI.refresh()
 end
 
 function L.done(id)

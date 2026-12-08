@@ -207,6 +207,80 @@ function ns.cleanPaid(db)
     end
 end
 
+-- The player's ignore list (0.2.109), saved per account: { [key] = name shown }. A key is an
+-- item id (all of it) or a gear version's name key "id:of the X" (every roll of that name).
+-- Ignored items are never candidates or deals, so they cost no searches.
+ns.ignoredVer = {} -- [item id] = true: some of its versions are ignored
+
+function ns.cleanIgnored(db)
+    if type(db.ignored) ~= "table" then
+        db.ignored = {}
+    end
+    ns.ignoredVer = {}
+    for k, v in pairs(db.ignored) do
+        local id = type(k) == "string" and tonumber(k:match("^(%d+):%a"))
+        if type(v) ~= "string" or not (id or (type(k) == "number" and k > 0 and k % 1 == 0)) then
+            db.ignored[k] = nil
+        elseif id then
+            ns.ignoredVer[id] = true
+        end
+    end
+end
+
+-- Is this item, or this version of it, ignored? key: a price key ("id:of the X", or "id:<num>",
+-- read through its saved name), or nil for the item as a whole.
+function ns.ignored(id, key)
+    local I = ns.db.ignored
+    if I[id] then
+        return true
+    end
+    if type(key) == "string" and ns.ignoredVer[id] then
+        return I[key] ~= nil or I[ns.db.suffixNames[key] or 0] ~= nil
+    end
+    return false
+end
+
+-- What ignoring a deal ignores: gear by its name with the ending (all rolls of that name),
+-- anything else by item id. Returns the key and the name shown.
+function ns.ignoreKeyOf(d)
+    local name = d.name or d.baseName or ("item " .. d.id)
+    if ns.Deals.isGear(d.id) then
+        return ns.Value.priceKey(d.id, nil, nil, name), name
+    end
+    return d.id, d.baseName or name
+end
+
+function ns.ignore(key, name)
+    ns.db.ignored[key] = name
+    ns.cleanIgnored(ns.db)
+    ns.Deals.ignoreChanged(type(key) == "number" and key or tonumber(key:match("^(%d+)")))
+    ns.print(("ignored %s: no more checks or deals for it (/snipe unignore to undo)"):format(name))
+end
+
+local itemIdFrom -- defined with the slash commands
+
+-- /snipe unignore <item>|all: by the name shown (a link: its name), else every key of the item.
+-- Returns the names taken off.
+function ns.unignore(arg)
+    local I, out = ns.db.ignored, {}
+    local want = (ns.Pricing.linkName(arg) or arg):lower()
+    for k, v in pairs(I) do
+        if want == "all" or v:lower() == want then
+            out[#out + 1], I[k] = v, nil
+        end
+    end
+    local id = #out == 0 and itemIdFrom(arg)
+    if id then
+        for k, v in pairs(I) do
+            if k == id or (type(k) == "string" and tonumber(k:match("^(%d+)")) == id) then
+                out[#out + 1], I[k] = v, nil
+            end
+        end
+    end
+    ns.cleanIgnored(ns.db)
+    return out
+end
+
 -- Events -----------------------------------------------------------------------------------
 local f = CreateFrame("Frame")
 local handlers = {}
@@ -227,6 +301,7 @@ handlers.ADDON_LOADED = function(name)
         end
     end
     ns.cleanPaid(db)
+    ns.cleanIgnored(db)
     if type(db.noSell) ~= "table" then
         db.noSell = {}
     end
@@ -624,7 +699,7 @@ end)
 -- Slash commands ------------------------------------------------------------------------------
 -- An item id from an id, a chat link (any link holding "item:<id>"), or an item name, with or
 -- without [brackets] (names only work for items the game has loaded, e.g. seen this session).
-local function itemIdFrom(arg)
+function itemIdFrom(arg)
     arg = arg or ""
     local id = tonumber(arg) or tonumber(arg:match("item:(%d+)"))
     if id then
@@ -1233,6 +1308,21 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Browse.bandCensus(ns.print)
     elseif cmd == "census" then
         ns.Browse.censusReport(ns.print)
+    elseif cmd == "ignored" then
+        local names = {}
+        for _, v in pairs(ns.db.ignored) do
+            names[#names + 1] = v
+        end
+        table.sort(names)
+        ns.print(#names == 0 and "nothing ignored (right-click a deal to ignore it)"
+            or ("%d ignored: %s"):format(#names, table.concat(names, ", ")))
+    elseif cmd == "unignore" then
+        if rest == "" then
+            return ns.print("usage: /snipe unignore <item, as /snipe ignored names it> | all")
+        end
+        local out = ns.unignore(rest)
+        ns.print(#out == 0 and ("not ignored: " .. rest)
+            or ("no longer ignored (checked again from the next round): " .. table.concat(out, ", ")))
     elseif cmd == "reset" then
         if rest ~= "yes" then
             return ns.print("/snipe reset yes  wipes this realm's price history")
@@ -1242,6 +1332,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | price <item> | gate | filtertest | census [levels] | report | ledger [chat | undo] | set [name value] | reset yes]")
+        ns.print("/snipe [start | stop | status | test <item> | price <item> | gate | filtertest | census [levels] | report | ledger [chat | undo] | ignored | unignore <item> | all | set [name value] | reset yes]")
     end
 end

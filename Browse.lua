@@ -98,6 +98,9 @@ end
 -- A browse row is a candidate when its value (V.limit, as the deal check judges) leaves the
 -- minimum profit at its price; vendor rounds take vendor flips only. Returns true when taken.
 local function judgeRow(id, key, pk, price, kindName, day, listed)
+    if ns.ignored(id, pk) then
+        return false -- the player ignores it (0.2.109)
+    end
     local val = pk and V.of(id, day, pk) or V.cheapestVersion(id, day) or V.of(id, day, id .. ":?")
     local limit, reason, worth, cap = V.limit(val)
     if (reason == "vendor" or not B.KINDS[kindName].vendorOnly)

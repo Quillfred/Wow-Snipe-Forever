@@ -24,6 +24,9 @@ U.COLS = COLS
 U.BUY_W, U.BUY_RIGHT = 44, 4 -- the Buy button: its width and its gap to the row's right edge
 local frame, statusText, rows, startBtn, minSlider, minLabel, missedText, headName, tiles, noticeText, keyText
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
+-- While the cursor is over a deal row (0.2.109): that row and the rows above it keep their deals,
+-- so what you read is what you click. { n = rows held, deals = {...}, past = ids scrolled past }.
+local held, leaveGen = nil, 0
 U.MIN_STEP = 5000 -- the slider moves in 50s steps
 U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
 U.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on a Buy button
@@ -263,6 +266,9 @@ function U.show(on)
         make()
     end
     frame:SetShown(on)
+    if not on then
+        held = nil
+    end
     U.refresh()
     if on and ns.db.ledgerOpen and not ns.LedgerWindow.isShown() then
         ns.LedgerWindow.show(true) -- it was open last time
@@ -509,40 +515,52 @@ function U.makeRow(i, above)
     row.tag = K.tag(f)
     row.tag:SetPoint("LEFT", COLS[2].x, 0)
     -- the row: click searches the AH, shift-click links it in chat
-    f:RegisterForClicks("LeftButtonUp")
-    f:SetScript("OnClick", function()
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    f:SetScript("OnClick", function(_, button)
         local d = row.deal
         if not d then
             return
         end
-        if IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
+        if button == "RightButton" then
+            U.ignoreMenu(row)
+        elseif IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
             HandleModifiedItemClick(U.linkOf(d))
         else
             U.searchAH(d)
         end
     end)
     f:SetScript("OnEnter", function()
+        U.holdRows(i)
         hover(row)
     end)
     f:SetScript("OnLeave", function()
+        U.releaseRows()
         if GameTooltip then
             GameTooltip:Hide()
         end
     end)
     row.buy = K.button(f, "Buy", "secondary", U.BUY_W, 20, function()
-        if row.deal then
-            ns.Buy.press(row.deal.id) -- a click is a hardware event, like the key binding
+        local d = row.deal -- (a gone row's Buy is disabled: no click comes)
+        if not d then
+            return
         end
+        if d.id ~= row.entered then
+            -- not the deal this row showed when the cursor came in: nothing bought
+            return U.status("that row changed under the cursor: nothing bought, look and click again")
+        end
+        ns.Buy.press(d.id) -- a click is a hardware event, like the key binding
     end)
     row.buy.skinText:SetFont(K.FONT, 12, "")
     row.buy:SetPoint("RIGHT", -U.BUY_RIGHT, 0)
     row.buy:SetScript("OnEnter", function()
+        U.holdRows(i)
         if row.deal then
             ns.AH.hold(row.deal.id, U.HOVER_HOLD) -- a click is coming: only this deal's re-check is sent
         end
         -- no tooltip here: it would cover the screen while you buy (the row's own has it)
     end)
     row.buy:SetScript("OnLeave", function()
+        U.releaseRows()
         ns.AH.release()
         if GameTooltip then
             GameTooltip:Hide()
@@ -555,9 +573,82 @@ function U.rows()
     return rows
 end
 
+-- The cursor came onto row i (or its Buy): rows 1..i keep the deals they show now. Over an
+-- empty row nothing is held (new deals keep showing).
+function U.holdRows(i)
+    leaveGen = leaveGen + 1 -- a pending release (moving from the row onto its Buy) is called off
+    local row = rows[i]
+    if not row.deal then
+        return
+    end
+    row.entered = row.deal.id
+    local past = held and held.past
+    if not past then
+        past = {}
+        local list = ns.Deals.list
+        for k = 1, math.min(offset, #list) do
+            past[list[k].id] = true
+        end
+    end
+    local h = { n = i, deals = {}, past = past }
+    for k = 1, i do
+        h.deals[k] = rows[k].deal
+    end
+    held = h
+end
+
+-- The cursor left a row: the list moves again, unless it went onto the same row's Buy (or
+-- another row) in the same frame.
+function U.releaseRows()
+    leaveGen = leaveGen + 1
+    local gen = leaveGen
+    local function release()
+        if gen == leaveGen and held then
+            held = nil
+            U.refresh()
+        end
+    end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, release)
+    else
+        release()
+    end
+end
+
+function U.heldRows()
+    return held and held.n or 0
+end
+
+-- Right-click on a deal: a one-line menu under the cursor, "Ignore <name>" (gear: every roll of
+-- that name). It goes when the cursor leaves it.
+local menu
+function U.ignoreMenu(row)
+    local d = row.deal
+    local key, name = ns.ignoreKeyOf(d)
+    if not menu then
+        menu = K.button(UIParent, "", "secondary", 260, 24)
+        menu:SetFrameStrata("TOOLTIP")
+        menu:SetScript("OnLeave", function(self)
+            self:Hide()
+        end)
+        menu:SetScript("OnClick", function(self)
+            self:Hide()
+            ns.ignore(self.key, self.name)
+        end)
+    end
+    menu.key, menu.name = key, name
+    menu:SetText(("Ignore %s%s"):format(name, type(key) == "string" and " (every roll)" or ""))
+    local x, y = GetCursorPosition()
+    local sc = UIParent:GetEffectiveScale()
+    menu:ClearAllPoints()
+    menu:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / sc, y / sc)
+    menu:Show()
+    return menu
+end
+
 -- Show one deal in a row (nil: an empty row, or `note` across it).
-function U.fillRow(row, d, note, top)
-    row.deal = d
+function U.fillRow(row, d, note, top, gone)
+    row.deal, row.gone = d, gone
     row.top:SetShown(top and d and true or false)
     row.mark:SetShown(top and d and true or false)
     if not d then
@@ -585,7 +676,11 @@ function U.fillRow(row, d, note, top)
     else
         K.setTag(row.tag, d.reason or "", K.C.muted, { 0.15, 0.15, 0.15 })
     end
-    row.frame:SetAlpha(stale and 0.6 or 1) -- not checked lately: dimmed (a click on Buy checks it first)
+    if gone then
+        K.setTag(row.tag, "gone", K.C.muted, { 0.15, 0.15, 0.15 }) -- held under the cursor, no longer a deal
+    end
+    row.frame:SetAlpha(gone and 0.35 or stale and 0.6 or 1) -- not checked lately: dimmed (a click on Buy checks it first)
+    row.buy:SetEnabled(not gone)
     row.buy:Show()
 end
 
@@ -766,7 +861,12 @@ end
 -- The mouse wheel over the list: up (delta 1) shows earlier deals, down later ones.
 function U.scroll(delta)
     offset = offset - delta
+    local n = held and held.n
+    held = nil -- the wheel moves the rows on purpose: the row under the cursor is held anew
     U.refresh()
+    if n then
+        U.holdRows(n)
+    end
 end
 
 function U.offset()
@@ -802,10 +902,38 @@ function U.refresh()
     local kw = keyText:GetStringWidth()
     U.hint.chip:SetWidth((type(kw) == "number" and kw or 40) + 14)
     local list = ns.Deals.list
-    offset = math.max(0, math.min(offset, #list - ROWS))
-    for i = 1, ROWS do
-        U.fillRow(rows[i], list[offset + i], i == 1 and #list == 0 and "|cff9aa3adno deals right now|r" or nil,
-            offset + i == 1)
+    if held then
+        -- rows 1..n keep their deals (fresh data, or greyed "gone"); the rest fill in below
+        local skip, byId = {}, {}
+        for _, d in ipairs(list) do
+            byId[d.id] = d
+        end
+        for k = 1, held.n do
+            local old = held.deals[k]
+            local cur = byId[old.id]
+            skip[old.id] = true
+            held.deals[k] = cur or old
+            U.fillRow(rows[k], cur or old, nil, cur ~= nil and cur == list[1], cur == nil)
+        end
+        local k = held.n
+        for _, d in ipairs(list) do
+            if k >= ROWS then
+                break
+            end
+            if not skip[d.id] and not held.past[d.id] then -- new deals too: below the held rows
+                k = k + 1
+                U.fillRow(rows[k], d, nil, d == list[1])
+            end
+        end
+        for r = k + 1, ROWS do
+            U.fillRow(rows[r], nil, nil)
+        end
+    else
+        offset = math.max(0, math.min(offset, #list - ROWS))
+        for i = 1, ROWS do
+            U.fillRow(rows[i], list[offset + i], i == 1 and #list == 0 and "|cff9aa3adno deals right now|r" or nil,
+                offset + i == 1)
+        end
     end
     headName:SetText(U.listHead(#list, offset):upper())
     -- The last missed deal, under the list.

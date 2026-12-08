@@ -584,7 +584,7 @@ local function evalStep()
             S.sellers[key] = all -- memory only: the first look after a reload counts no flips
         end
         S.keepSales(realm, key, newSnap, pend, day, counts)
-        if V.scanMay(id, rows, limit, reason, worth, cap) then
+        if not ns.ignored(id, key) and V.scanMay(id, rows, limit, reason, worth, cap) then
             job.cands[#job.cands + 1] = { id = id, key = key, price = cheapest, est = worth - cheapest }
         end
         if price then
