@@ -17,6 +17,14 @@ S.MAX_CANDIDATES = 60
 -- probably lost (ForeverFlip saw searches during the wait keep it away). Searching resumes, and
 -- the answer is still read if it arrives before the next call.
 S.SPOILED_WAIT = 120
+-- 0.2.116: no rows at all this long after the call: the answer is taken as lost (on this realm
+-- answers come in 7-23 s; one waited 309 s with nothing, rounds paused all along). Rounds resume
+-- and the answer is still read if it comes. The limit follows the realm: 4x the median of the
+-- last 5 answers' waits, never under 90 s.
+S.SILENT_MIN = 90
+S.SILENT_X = 4
+S.LOG_MAX = 20 -- full scan calls kept for /snipe status
+S.UNSEEN_POLL = 2 -- seconds between looks at the list for an answer to a call nobody saw
 
 S.state = "idle" -- idle | waiting | reading | evaluating
 S.last = nil -- timings of the last scan, for /snipe status
@@ -69,14 +77,53 @@ local function othersActivity()
     return n
 end
 
-function S.onForeignReplicate()
+-- One full scan call into the log (before lastReplicate moves): by whom, how long after the last
+-- call known. Its answer's wait, or why none came, is filled in later.
+local function logCall(by)
+    local log, prev, now = ns.db.scanLog, ns.db.lastReplicate, time()
+    local e = { at = now, by = by, gap = prev > 0 and now - prev or nil }
+    log[#log + 1] = e
+    if #log > S.LOG_MAX then
+        table.remove(log, 1)
+    end
+    return e
+end
+
+-- Seconds without a row before an answer is taken as lost (S.SILENT_MIN).
+function S.silentWait()
+    local log, w = ns.db.scanLog, {}
+    for i = #log, 1, -1 do
+        if log[i].wait then
+            w[#w + 1] = log[i].wait
+            if #w == 5 then
+                break
+            end
+        end
+    end
+    if #w == 0 then
+        return S.SILENT_MIN
+    end
+    table.sort(w)
+    local med = #w % 2 == 1 and w[(#w + 1) / 2] or (w[#w / 2] + w[#w / 2 + 1]) / 2
+    return math.max(S.SILENT_MIN, S.SILENT_X * med)
+end
+
+-- by: the calling addon's folder name when the hook could tell it (AH.lua), else nil.
+function S.onForeignReplicate(by)
+    local e = logCall(by or "another addon")
     ns.db.lastReplicate = time()
     if S.state == "idle" and ns.realm and S.available then
-        job = { baseMark = mark(), calledAt = gt(), lastN = -1, changedAt = gt(), source = "another addon's", others = othersActivity() }
+        job = { baseMark = mark(), calledAt = gt(), lastN = -1, changedAt = gt(), source = by and (by .. "'s") or "another addon's",
+            others = othersActivity(), entry = e }
         S.state = "waiting"
+        S.seenMark = nil
         ns.startupMark("scan called", "by another addon")
     elseif job then
         job.calledAt = gt() -- a new call while we wait: its answer is the one to read
+        if job.entry and S.state == "waiting" then
+            job.entry.lost = "another call replaced it"
+        end
+        job.entry = e
     end
 end
 
@@ -97,15 +144,18 @@ end
 local function start()
     S.watch = nil
     local m = mark()
+    local e = logCall("our")
     ns.db.lastReplicate = time()
-    job = { baseMark = m, calledAt = gt(), lastN = -1, changedAt = gt(), source = "our", others = othersActivity() }
+    job = { baseMark = m, calledAt = gt(), lastN = -1, changedAt = gt(), source = "our", others = othersActivity(), entry = e }
     local ok, err = ns.AH.call("ReplicateItems")
     if not ok then
         job = nil
+        e.lost = "refused"
         ns.print("full scan refused: " .. tostring(err))
         return
     end
     S.state = "waiting"
+    S.seenMark = nil
     S.calls = (S.calls or 0) + 1
     ns.startupMark("scan called")
     ns.print("full scan called; waiting for the server's answer (can take minutes)")
@@ -113,8 +163,11 @@ end
 
 -- why: the whole reason (chat, the tile's tooltip); short: the tile's line (it holds ~45 letters).
 local function giveUp(why, watch, short)
+    if job.entry then
+        job.entry.lost = short or why
+    end
     if watch then
-        S.watch = { baseMark = job.baseMark, calledAt = job.calledAt, source = job.source }
+        S.watch = { baseMark = job.baseMark, calledAt = job.calledAt, source = job.source, entry = job.entry }
     end
     job = nil
     S.state = "idle"
@@ -137,6 +190,11 @@ local function waitStep()
         return giveUp("other searches were sent during the wait and no rows came in 2 minutes; "
             .. "sniping meanwhile, and the answer is still read if it comes", true, "other searches got in its way")
     end
+    local silent = not job.late and job.lastN <= 0 and S.silentWait()
+    if silent and t - job.calledAt > silent then
+        return giveUp(("no rows in %.0fs, where answers here come sooner: likely lost; "):format(t - job.calledAt)
+            .. "sniping meanwhile, and the answer is still read if it comes", true, "answer lost? sniping meanwhile")
+    end
     local m, n = mark()
     if m == job.baseMark or n == 0 then
         return
@@ -152,6 +210,11 @@ local function waitStep()
     local need = (job.event and not block) and 1 or (partial and S.SHORT or S.SETTLE)
     if quiet >= need then
         job.n, job.answeredAt, job.i = n, t, 0
+        S.seenMark = m -- the list now holds this answer: a change from it is a new one (unseen calls)
+        local e = job.entry
+        if e then -- an unseen call's time isn't known: no wait for it
+            e.read, e.wait, e.late, e.lost = true, not e.unseen and t - job.calledAt or nil, job.late or nil, nil
+        end
         job.items, job.readMs, job.frames, job.idSeen, job.nItems = {}, 0, 0, {}, 0
         job.links = { gear = 0, none = 0, number = 0, name = 0, dropped = 0, samples = {} }
         job.bonusOf = {} -- version key -> { bonus IDs -> rows }: does one suffix name hide several bonus IDs?
@@ -714,9 +777,25 @@ function S.step()
             if m ~= w.baseMark and n > 0 then
                 S.watch = nil
                 job = { baseMark = w.baseMark, calledAt = w.calledAt, lastN = -1, changedAt = gt(),
-                    source = w.source .. ", late", late = true }
+                    source = w.source .. ", late", late = true, entry = w.entry }
                 S.state = "waiting"
             end
+        end
+    elseif ns.AH.open and S.available and ns.realm and gt() - (S.seenAt or 0) >= S.UNSEEN_POLL then
+        -- 0.2.116: the list changed with no call seen (an addon calling a copy of ReplicateItems it
+        -- kept from before the hook): that call started the server's cooldown, and its answer is read.
+        S.seenAt = gt()
+        local m, n = mark()
+        if S.seenMark == nil then
+            S.seenMark = m
+        elseif m ~= S.seenMark and n > 0 then
+            local e = logCall("unseen caller")
+            e.unseen = true
+            ns.db.lastReplicate = time()
+            job = { baseMark = S.seenMark, calledAt = gt(), lastN = -1, changedAt = gt(), source = "an unseen caller's",
+                late = true, entry = e }
+            S.state = "waiting"
+            S.seenMark = nil
         end
     end
 end

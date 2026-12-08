@@ -17,10 +17,11 @@ local COLS = {
     { key = "price", title = "Price", x = 298, w = 70, j = "RIGHT" },
     { key = "market", title = "Market", x = 372, w = 70, j = "RIGHT" },
     { key = "profit", title = "Profit", x = 446, w = 70, j = "RIGHT" },
-    { key = "speed", title = "Sells", x = 520, w = 38, j = "RIGHT" },
-    { key = "seen", title = "Seen", x = 564, w = 120, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
+    { key = "speed", title = "Sells", x = 518, w = 54, j = "RIGHT" }, -- 0.2.116: wide enough for "304/350" (disenchant room)
+    { key = "seen", title = "Seen", x = 574, w = 110, j = "LEFT" }, -- a resale's evidence (U.seen); Buy at the right
 }
 U.COLS = COLS
+U.ROUND_SLOW = 5 -- seconds a round runs before its tile says what it waits for
 U.BUY_W, U.BUY_RIGHT = 44, 4 -- the Buy button: its width and its gap to the row's right edge
 local frame, statusText, rows, startBtn, minSlider, minLabel, missedText, headName, tiles, noticeText, keyText
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
@@ -790,6 +791,11 @@ function U.tiles()
     if ns.Browse.running() then
         local items, secs, k = ns.Browse.progress()
         round.sub = ("%s \194\183 %d items \194\183 %d s"):format(k, items, secs)
+        local why = secs >= U.ROUND_SLOW and ns.AH.roundWait()
+        if why then -- 0.2.116: a slow round says what it waits for
+            round.sub = ("%s \194\183 %d s \194\183 |cffffd100waits: %s|r"):format(k, secs, why)
+            round.tip = "This round's next search waits for " .. why .. "."
+        end
     elseif ns.Browse.last then
         round.sub = ("%s took %.0f s"):format(ns.Browse.last.kind, ns.Browse.last.secs)
     end

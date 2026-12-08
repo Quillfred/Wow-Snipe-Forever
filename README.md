@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.115.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.116.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1258,6 +1258,31 @@ doesn't need the AH.
 - Still counted as sales, as nothing in a scan tells them apart: a seller cancelling without
   listing again, and a seller's alt listing the same units cheaper.
 - `/snipe status` now says "with too little time left" for the units not counted this way.
+
+## 0.2.116: lost scan answers end sooner; who called
+
+- **A lost full scan answer no longer stops sniping for 10 minutes.** Rounds wait while a full
+  scan's answer is awaited (searches during the wait can keep it away). An answer with no rows at
+  all after 90 seconds is now taken as lost: rounds resume, and the answer is still read if it
+  comes within 10 minutes of the call. On a realm whose answers take longer, the limit grows to
+  4 times the median of the last 5 answers' waits. An answer whose rows have started coming is
+  always waited for.
+- **Full scan calls in `/snipe status` (and `/snipe report`).** The last 20 calls are kept: whose
+  call (ours, another addon's by name when the call stack tells it), how long after the call
+  before it, and the answer's wait or why none came. With these, a slow server can be told from
+  lost answers, and another addon's scan shows up as the reason the next call came too soon.
+- **Calls nobody saw.** An addon that kept its own copy of `ReplicateItems` from before this
+  addon loaded calls the server without passing the hook. When the scan list changes with no call
+  seen, that call now starts the 15-minute cooldown (a call sooner is not answered) and its
+  answer is read.
+- The client offers no signal for the server's own cooldown that this addon knows of.
+- **A slow deal round says what it waits for.** After 5 seconds the round tile shows what keeps
+  its next search from going: the full scan's answer, your pointer on the AH window, your own
+  search, post or cancel, a purchase, a Buy under the pointer, your own browse results on show,
+  searches ahead of it (deal checks), the game's throttle, or the server's answer. Hover for the
+  whole line.
+- **Sells column** is wider: a disenchant deal's room (items still worth disenchanting / what
+  the material's sales allow, e.g. `304/350`) was cut to `304/3...`.
 
 ## Not yet
 

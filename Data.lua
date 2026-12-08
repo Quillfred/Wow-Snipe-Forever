@@ -115,6 +115,21 @@ function D.load(raw, day)
     if raw.lastScan and raw.lastScan.short ~= nil and type(raw.lastScan.short) ~= "string" then
         raw.lastScan.short = nil
     end
+    -- 0.2.116: the last full scan calls: who called, how long after the last, the answer's wait or
+    -- why none came (Scan.logCall)
+    if type(raw.scanLog) ~= "table" then
+        raw.scanLog = {}
+    end
+    for i = #raw.scanLog, 1, -1 do
+        local e = raw.scanLog[i]
+        if type(e) ~= "table" or not P.finite(e.at) or type(e.by) ~= "string"
+            or (e.gap ~= nil and not P.finite(e.gap)) or (e.wait ~= nil and not (P.finite(e.wait) and e.wait >= 0))
+            or (e.lost ~= nil and type(e.lost) ~= "string") then
+            table.remove(raw.scanLog, i)
+        else
+            e.late, e.read, e.unseen = e.late == true or nil, e.read == true or nil, e.unseen == true or nil
+        end
+    end
     -- Browse keys number random suffixes differently from links: "id:number" -> "id:of the X",
     -- learned from deal checks (Value.learnSuffix).
     -- Window positions {point, relPoint, x, y} (UI.lua); a bad entry falls back to the default spot.

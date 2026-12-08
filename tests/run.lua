@@ -1909,6 +1909,168 @@ clock = clock + 6
 n = 0
 repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
 check(ns.realm.scans == scans0 + 1 and ns.Scan.last.source == "our, late", "late answer read")
+do -- 0.2.116: an answer with no rows at all, nobody else searching: taken as lost after 90 s
+    local log = ns.db.scanLog
+    local spoiled = log[#log]
+    check(spoiled.by == "our" and spoiled.late and spoiled.wait and spoiled.wait > 121 and spoiled.lost == nil,
+        "the call's log: the late answer's wait")
+    for i = #log, 1, -1 do log[i] = nil end
+    log[1] = { at = wall - 9000, by = "our", wait = 21 }
+    log[2] = { at = wall - 8000, by = "our", wait = 7 }
+    log[3] = { at = wall - 7000, by = "our", lost = "no answer in 10 minutes" }
+    log[4] = { at = wall - 6000, by = "our", wait = 23 }
+    check(ns.Scan.silentWait() == 90, "answers in 7-23 s here: lost after 90 s (4x the median 21, never under 90)")
+    log[5] = { at = wall - 5000, by = "our", wait = 60 }
+    log[6] = { at = wall - 4000, by = "our", wait = 70 }
+    log[7] = { at = wall - 3500, by = "our", wait = 80 }
+    check(ns.Scan.silentWait() == 240, "slower answers: a longer wait (4x the median 60)")
+    log[8] = { at = wall - 3000, by = "our", wait = 1 }
+    log[9] = { at = wall - 2500, by = "our", wait = 1 }
+    log[10] = { at = wall - 2400, by = "our", wait = 1 }
+    check(ns.Scan.silentWait() == 90, "only the last 5 answers count")
+    for i = #log, 1, -1 do log[i] = nil end
+    log[1], log[2] = { at = 1, by = "our", wait = 20 }, { at = 2, by = "our", wait = 40 }
+    check(ns.Scan.silentWait() == 120, "two answers: 4x their mean")
+    for i = #log, 1, -1 do log[i] = nil end
+    check(ns.Scan.silentWait() == 90, "no answers known: 90 s")
+    wall = wall + 2000
+    ns.db.lastReplicate = wall - 1000
+    ns.AH.pauseUntil = 0
+    local c0 = #callsNamed("ReplicateItems")
+    tick(2)
+    check(#callsNamed("ReplicateItems") == c0 + 1 and ns.Scan.state == "waiting", "called")
+    local e = log[#log]
+    check(e.by == "our" and e.gap == 1000 and e.wait == nil and e.at == wall, "the call logged, 1000 s after the last")
+    clock = clock + 89
+    tick(2)
+    check(ns.Scan.state == "waiting", "89 s without a row: still waiting")
+    clock = clock + 2
+    tick(2)
+    check(ns.Scan.state == "idle" and ns.Scan.watch and not ns.Scan.blocking() and e.lost == "answer lost? sniping meanwhile",
+        "91 s without a row and nobody else searching: lost, searching resumes, still watching")
+    check(ns.Scan.last.failed:find("no rows in 91s", 1, true) and ns.Scan.last.short == "answer lost? sniping meanwhile",
+        "the window says why")
+    clock = clock + 9 -- 100 s after the call: the rows come after all
+    replicate[#replicate + 1] = { 6005, 1, 100, "late2" }
+    tick(2)
+    check(ns.Scan.state == "waiting" and ns.Scan.watch == nil, "late answer noticed at 100 s")
+    clock = clock + 6
+    local k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    check(ns.Scan.last.source == "our, late" and e.late and e.wait >= 100 and e.lost == nil, "and read like any other")
+    -- rows coming in: not lost, however long the list takes to settle
+    wall = wall + 2000
+    ns.db.lastReplicate = wall - 1000
+    tick(2)
+    check(ns.Scan.state == "waiting", "called again")
+    clock = clock + 50
+    replicate[#replicate + 1] = { 6006, 1, 100, "part" }
+    tick(2)
+    local realX = ns.Scan.SILENT_X
+    ns.Scan.SILENT_X = 0.5 -- the lost limit at 90 s
+    clock = clock + 45
+    replicate[#replicate + 1] = { 6007, 1, 100, "part" }
+    tick(2)
+    check(ns.Scan.state == "waiting" and ns.Scan.watch == nil, "rows coming in at 95 s: still waiting for the rest")
+    ns.Scan.SILENT_X = realX
+    clock = clock + 6
+    k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    check(ns.Scan.last.source == "our" and log[#log].wait >= 95, "read")
+    -- another addon's call, its addon told by the call stack
+    check(ns.AH.callerAddon("Interface/AddOns/ForeverSniper/AH.lua:210: in function <...>\n"
+        .. "[C]: in function `ReplicateItems'\nInterface\\AddOns\\CheapUpgrades\\Scanner.lua:55: in function") == "CheapUpgrades"
+        and ns.AH.callerAddon("[C]: ?") == nil and ns.AH.callerAddon(nil) == nil, "the calling addon from the stack")
+    wall = wall + 100
+    _G.debugstack = function() return "Interface/AddOns/ForeverSniper/AH.lua:210: in function <...>\n"
+        .. "[C]: in function `ReplicateItems'\nInterface/AddOns/CheapUpgrades/Scanner.lua:55: in function" end
+    C_AuctionHouse.ReplicateItems() -- another addon's call, through the hook
+    _G.debugstack = nil
+    local f = log[#log]
+    check(ns.Scan.state == "waiting" and f.by == "CheapUpgrades" and ns.Scan.waitInfo().source == "CheapUpgrades's",
+        "another addon's call logged by name")
+    wall = wall + 5
+    ns.Scan.onForeignReplicate()
+    check(f.lost == "another call replaced it" and log[#log].by == "another addon", "a second call while waiting replaces the first")
+    check(ns.Scan.silentWait() > 300, "the slow answers just read (about 100 s): a longer wait before taking one as lost")
+    clock = clock + ns.Scan.silentWait() + 1
+    tick(2)
+    check(ns.Scan.state == "idle" and log[#log].lost == "answer lost? sniping meanwhile", "lost as well: "
+        .. ns.Scan.state .. " " .. tostring(log[#log].lost) .. " " .. tostring(ns.Scan.last.failed))
+    clock = clock + 601
+    tick(2)
+    check(ns.Scan.watch == nil, "the watch ends after 10 minutes")
+    -- the list changes with no call seen: someone called a copy kept from before the hook
+    tick(2)
+    clock = clock + 3
+    tick(2)
+    check(ns.Scan.state == "idle", "an unchanged list: nothing")
+    wall = wall + 300
+    replicate[#replicate + 1] = { 6008, 1, 100, "unseen" }
+    clock = clock + 3
+    tick(2)
+    check(ns.Scan.state == "waiting" and ns.db.lastReplicate == wall and log[#log].by == "unseen caller"
+        and log[#log].gap == 300, "an answer nobody called for: its call starts the cooldown, and it is read")
+    clock = clock + 6
+    k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    check(ns.Scan.last.source == "an unseen caller's" and log[#log].read and log[#log].wait == nil, "read; its call's time unknown")
+    clock = clock + 3
+    tick(2)
+    check(ns.Scan.state == "idle", "the list it read is no new answer")
+    local out = {}
+    local realPrint = ns.print
+    ns.print = function(t) out[#out + 1] = t end
+    SlashCmdList.FOREVERSNIPER("status")
+    ns.print = realPrint
+    local txt = table.concat(out, "\n")
+    check(txt:find("full scan calls (last 5): 2 without an answer; answer taken as lost after", 1, true)
+        and txt:find("s without a row; others' calls: CheapUpgrades 1, another addon 1, unseen caller 1", 1, true)
+        and txt:find(" our, 16m 40s after the last call: answer in 1", 1, true)
+        and txt:find(" unseen caller, 5m 00s after the last call: read (when it was called isn't known)", 1, true)
+        and txt:find(" CheapUpgrades, 1m 4", 1, true) and txt:find(": another call replaced it", 1, true),
+        "/snipe status: the calls:\n" .. txt:sub(1, 1200))
+    local saved = replicate
+    replicate = {}
+    clock = clock + 3
+    tick(2)
+    check(ns.Scan.state == "idle", "an emptied list is no answer")
+    replicate = saved
+    clock = clock + 3
+    tick(2)
+    check(ns.Scan.state == "idle", "the same list back: no answer")
+    -- the log keeps the last 20 calls; a refused call is logged as such
+    for _ = 1, 25 do ns.Scan.onForeignReplicate("x") end
+    check(#log == ns.Scan.LOG_MAX and log[#log].by == "x", "the log keeps the last 20 calls")
+    local lastLogged = log[#log]
+    clock = clock + 601
+    tick(2)
+    check(ns.Scan.state == "idle", "given up")
+    local realRI = C_AuctionHouse.ReplicateItems
+    C_AuctionHouse.ReplicateItems = function() error("refused") end
+    ns.db.lastReplicate = wall - 1000
+    ns.AH.pauseUntil = 0
+    tick(2)
+    C_AuctionHouse.ReplicateItems = realRI
+    check(ns.Scan.state == "idle" and log[#log] ~= lastLogged and log[#log].lost == "refused", "a refused call: logged")
+    -- an answer that lands while the last one is still evaluated is no less new
+    ns.db.lastReplicate = wall - 1000
+    tick(2)
+    check(ns.Scan.state == "waiting", "called")
+    replicate[#replicate + 1] = { 6009, 1, 100, "next" }
+    clock = clock + 6
+    repeat tick(1, 0.016) until ns.Scan.state ~= "waiting"
+    replicate[#replicate + 1] = { 6011, 1, 100, "unseen2" } -- lands before the reader is done
+    k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+    clock = clock + 3
+    tick(2)
+    check(ns.Scan.state == "waiting" and log[#log].by == "unseen caller", "a change from the answer read is noticed: "
+        .. ns.Scan.state .. " " .. tostring(ns.Scan.last.failed))
+    clock = clock + 6
+    k = 0
+    repeat tick(1, 0.016); k = k + 1 until ns.Scan.state == "idle" or k > 5000
+end
 ns.setRunning(false)
 
 -- Browse rounds and the full scan: no round while the answer is awaited; rounds go on while it is
@@ -5186,7 +5348,13 @@ do
         medium = { [1] = 2 }, pend = { sold = 1, gp = 3, by = { a = { 1, 1 } } } }
     ns.realm.sitHold = { [GS] = { u = 5, at = wall }, [GS .. ":9"] = { u = 5, at = wall - P.HOLD_SECS - 1 },
         [GS .. ":8"] = { u = "x", at = wall }, [-1] = { u = 1, at = wall }, [GS .. ":7"] = "x" }
+    ns.db.scanLog = { { at = 1, by = "our", wait = 5, late = "x", read = true }, { at = "x", by = "our" }, "bad",
+        { at = 2, by = "our", wait = -1 }, { at = 3, by = 4 }, { at = 4, by = "x", gap = "y" }, { at = 5, by = "x", lost = 1 },
+        { at = 6, by = "unseen caller", unseen = true, read = 1 } }
     ns.Data.load(ns.db, today)
+    local sl = ns.db.scanLog
+    check(#sl == 2 and sl[1].wait == 5 and sl[1].late == nil and sl[1].read and sl[2].unseen and sl[2].read == nil,
+        "saved scan calls: bad ones dropped, flags kept only when true")
     local g9 = ns.realm.snap[GS .. ":9"]
     check(ns.realm.snap[GS].short == nil and ns.realm.snap[GS].pend == nil and g9.short[1] == 2 and g9.pend.sold == 1
         and ns.realm.snap[GS].medium == nil and g9.medium[1] == 2,
@@ -6191,6 +6359,49 @@ do
     _G.GetBindingKey = function() return nil end
     check(ns.UI.buyKey() == "not bound", "no key bound: said")
     _G.GetBindingKey, _G.GetBindingText = nil, nil
+    do -- 0.2.116: a slow round's tile says what its next search waits for
+        local A, B = ns.AH, ns.Browse
+        local realRun, realProg, realOpen, realPause = B.running, B.progress, A.open, A.pauseUntil
+        local secs = 3
+        B.running, B.progress = function() return true end, function() return 0, secs, "rare" end
+        A.open, A.pauseUntil = true, clock + 100
+        check(A.roundWait() == nil, "nothing queued: nothing to wait for")
+        A.request({ key = A.plainKey(1), cb = function() end })
+        A.request({ all = true, round = 99, cb = function() end })
+        check(A.roundWait() == "your search, post or cancel", "the player's own search pauses it")
+        check(not ns.UI.tiles()[2].sub:find("waits", 1, true), "under 5 s: no reason shown")
+        secs = 224
+        local t = ns.UI.tiles()[2]
+        check(t.sub == "rare \194\183 224 s \194\183 |cffffd100waits: your search, post or cancel|r"
+            and t.tip == "This round's next search waits for your search, post or cancel.", "the tile says why: " .. t.sub)
+        A.pauseUntil = 0
+        local realState = ns.Scan.state
+        ns.Scan.state = "waiting"
+        check(A.roundWait() == "the full scan's answer", "a full scan's answer awaited")
+        ns.Scan.state = realState
+        A.dealHeld.x = clock + 10
+        local realGet = ns.Deals.get
+        ns.Deals.get = function() return {} end
+        check(A.roundWait() == "a Buy under the pointer", "a Buy under the pointer holds it")
+        ns.Deals.get, A.dealHeld = realGet, {}
+        check(A.roundWait() == "1 searches ahead", "a deal check ahead of it")
+        A.close()
+        A.open = true
+        A.request({ all = true, round = 99, cb = function() end })
+        local realReady = C_AuctionHouse.IsThrottledMessageSystemReady
+        C_AuctionHouse.IsThrottledMessageSystemReady = function() return false end
+        check(A.roundWait() == "the game's throttle", "the game's own pacing")
+        C_AuctionHouse.IsThrottledMessageSystemReady = realReady
+        A.step()
+        check(A.busy() and A.roundWait() == "the server's answer", "its search out: the server's answer")
+        A.close()
+        A.open = true
+        A.request({ all = true, round = 99, cb = function() end })
+        A.open = false
+        check(A.roundWait() == "the AH to open", "the AH closed")
+        A.close()
+        B.running, B.progress, A.open, A.pauseUntil = realRun, realProg, realOpen, realPause
+    end
     local Sc = ns.Scan
     local last, lr = Sc.last, ns.db.lastReplicate
     ns.db.lastReplicate = wall - Sc.COOLDOWN / 4
@@ -6257,6 +6468,7 @@ do
     ok, k = fits(W.COLS, rowW)
     check(ok, "ledger columns: none runs into the next (" .. tostring(k) .. ")")
     check(U.COLS[#U.COLS].w >= 110, "Seen is wide enough for '20 sold \194\183 0m, ~0 due'")
+    check(U.COLS[6].key == "speed" and U.COLS[6].w >= 54, "Sells is wide enough for a disenchant room such as '1204/1500' (it was cut to '304/3...')")
 
     -- an item sold by mail, never bought here: its ID from its name, so its icon and colour show
     local realII, realGI, realQ, realReq = _G.GetItemInfoInstant, _G.GetItemInfo, C_Item.GetItemQualityByID, ns.requestLoad

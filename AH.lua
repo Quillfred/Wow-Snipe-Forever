@@ -172,6 +172,15 @@ local function priceSort()
     return { { sortOrder = order, reverseSort = false } }
 end
 
+-- The first addon other than this one in a call stack (debugstack's text), or nil: who called.
+function A.callerAddon(stack)
+    for name in tostring(stack or ""):gmatch("AddOns[/\\]([^/\\]+)[/\\]") do
+        if name ~= "ForeverSniper" then
+            return name
+        end
+    end
+end
+
 function A.init()
     AH = C_AuctionHouse
     if not AH then
@@ -198,7 +207,7 @@ function A.init()
         -- Another addon's full scan starts the same server cooldown.
         hooksecurefunc(AH, "ReplicateItems", function()
             if not A.ours then
-                ns.Scan.onForeignReplicate()
+                ns.Scan.onForeignReplicate(A.callerAddon(debugstack and debugstack(2, 12, 0)))
             end
         end)
     end
@@ -275,6 +284,42 @@ local function throttleOk()
     end
     notReadySince = notReadySince or now()
     return now() - notReadySince > A.STUCK
+end
+
+-- 0.2.116: what keeps a browse round's next request from going, in a few words (the round tile),
+-- or nil when nothing does. Mirrors the checks in A.step, in its order.
+function A.roundWait()
+    local at
+    for i, req in ipairs(queue) do
+        if isBrowse(req) then
+            at = i
+            break
+        end
+    end
+    if not at then
+        return current and isBrowse(current) and "the server's answer" or nil
+    end
+    if not A.open then
+        return "the AH to open"
+    elseif ns.Scan.blocking() then
+        return "the full scan's answer"
+    elseif A.playerUsingAH() then
+        return "your pointer on the AH window"
+    elseif now() < A.pauseUntil then
+        return "your search, post or cancel"
+    elseif ns.Buy.busy() then
+        return "a purchase"
+    elseif (A.held and now() < A.held.untilT) or (next(A.dealHeld) and dealHolding()) then
+        return "a Buy under the pointer"
+    elseif A.playerBrowsing() then
+        return "your browse results on show"
+    elseif current then
+        return at > 1 and ("%d searches ahead"):format(at) or "a search out"
+    elseif at > 1 then
+        return ("%d searches ahead"):format(at - 1)
+    elseif AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() then
+        return "the game's throttle"
+    end
 end
 
 -- Called every frame by Core.

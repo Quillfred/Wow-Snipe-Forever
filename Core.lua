@@ -948,6 +948,31 @@ local function status(out)
             :format(ns.ago(time() - l.at), l.rows, l.items, l.waitS,
                 l.readMs, l.evalMs, l.totalS))
     end
+    -- 0.2.116: the last full scan calls, for telling a slow server from lost answers
+    local log = ns.db.scanLog
+    if #log > 0 then
+        local lost, by = 0, {}
+        for _, e in ipairs(log) do
+            lost = lost + (e.read and 0 or 1)
+            if e.by ~= "our" then
+                by[e.by] = (by[e.by] or 0) + 1
+            end
+        end
+        local others = {}
+        for name, k in pairs(by) do
+            others[#others + 1] = name .. " " .. k
+        end
+        table.sort(others)
+        out(("full scan calls (last %d): %d without an answer; answer taken as lost after %.0fs without a row%s")
+            :format(#log, lost, S.silentWait(), #others > 0 and ("; others' calls: " .. table.concat(others, ", ")) or ""))
+        for i = math.max(1, #log - 4), #log do
+            local e = log[i]
+            out(("  %s %s%s: %s"):format(date("%H:%M", e.at), e.by,
+                e.gap and (", " .. ns.ago(e.gap) .. " after the last call") or "",
+                e.wait and (("answer in %.0fs%s"):format(e.wait, e.late and ", read late" or ""))
+                or e.read and "read (when it was called isn't known)" or (e.lost or "waiting")))
+        end
+    end
     if l and not l.failed then
         out(l.suffixes and ("  gear with random suffixes: %d versions priced separately"):format(l.versions or 0)
             or "  |cffff8040this client has no GetReplicateItemLink: gear is priced per item, all suffixes pooled|r")
