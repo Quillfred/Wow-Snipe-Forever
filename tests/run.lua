@@ -7853,6 +7853,7 @@ do -- 0.2.124: gear versions' sales taken out once at load, their prices kept
     r.items["900:of the Owl"][day].sold, r.items["900:of the Owl"][day].secs = 3, 3600
     local ld2 = D.load(ld, day)
     check(ld2.realms["R-x"].items["900:of the Owl"][day].sold == 3, "only once")
+    check(ld2.realms["R-x"].handDE == true, "0.2.130's one-time repair looked once (marked done)")
 end
 
 do -- 0.2.124: the ledger is for snipes: older sales lose the units from elsewhere
@@ -8349,8 +8350,15 @@ do -- 0.2.129: DE risk (deWorstLoss): a disenchant buy's low roll may lose at mo
     ns.print = realPrint
     check(table.concat(said, "\n"):find("1 x: 67g 92s", 1, true), "/snipe price shows the rolls")
     -- the slider: 50s steps, at once: a deal over the new cap leaves; raised, held-back items come back
+    local shownRisk = {}
+    U.riskSlider.SetValue = function(_, v) shownRisk.v = v end
+    U.riskSlider.SetMinMaxValues = function(_, lo, hi) shownRisk.hi = hi end
+    ns.db.settings.deWorstLoss = 300000
+    U.syncSettings()
+    check(shownRisk.v == 300000 and shownRisk.hi == 300000, "the DE risk slider shows the setting (its range grows past 20g)")
     ns.db.settings.deWorstLoss = 50000
     U.syncSettings()
+    check(shownRisk.v == 50000 and shownRisk.hi == U.RISK_TOP, "and back to 0-20g")
     local held = 0
     local realForget = ns.Browse.forgetAll
     ns.Browse.forgetAll = function() held = held + 1 end
@@ -8414,6 +8422,18 @@ do -- 0.2.129: a Disenchant you cast yourself on an item the sniper bought is re
     E.batch.mats = { [20725] = true }
     fire("CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:20725::::::::|h[Nexus Crystal]|h|r.")
     check(L.mats[1] and L.mats[1].name == "Nexus Crystal" and L.mats[1].cost == 719997, "its crystal at the leggings' cost")
+    -- sold before the cast finished: nothing recorded
+    fire("UNIT_SPELLCAST_START", "player", "c1b", 13262)
+    L.buys[1].left = 0
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1b", 13262)
+    check(L.buys[1].left == 0 and L.buys[1].de == 1, "gone before the cast ended: nothing more recorded")
+    fire("UNIT_SPELLCAST_START", "player", "c1c", 13262)
+    check(E.hand == nil, "a buy with nothing left: not the cast's item")
+    L.buys[1].left = 1
+    bags[1][4].hyperlink = "|cffa335ee|Hitem:252486::::::::|h[Ironfeather Leggings of the Owl]|h|r"
+    fire("UNIT_SPELLCAST_START", "player", "c1d", 13262)
+    check(E.hand == nil, "another version (name) of the item: not the sniper's")
+    bags[1][4].hyperlink = link
     -- a failed hand cast counts no failure; another item's, or a stale start, is not recorded
     fire("UNIT_SPELLCAST_START", "player", "c2", 13262)
     fire("UNIT_SPELLCAST_FAILED", "player", "c2", 13262)
@@ -8453,6 +8473,9 @@ do -- 0.2.129: a Disenchant you cast yourself on an item the sniper bought is re
     _G.IsPlayerSpell = function(id) return id == 13262 end
     -- the held reason carries it
     E.worth = function() return nil, 691719 end
+    local cand = ns.Sell.candidates()
+    check(cand[1] and cand[1].buy == L.buys[1] and cand[1].deWhy and cand[1].deWhy:find("a resale", 1, true),
+        "Post next's candidate carries why Disenchant next didn't take it")
     local n = { bag = 1, slot = 4, id = 252486, key = 252486, name = "Ironfeather Leggings", qty = 1, costPer = 719997,
         deWhy = E.whyNot(L.buys[1]) }
     local c = ns.Sell.price(n, { kind = "item", rows = { { u = 720000, c = 1, link = link } } })
