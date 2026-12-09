@@ -182,7 +182,7 @@ local function make()
     minTitle:SetText("Min profit")
     minSlider = CreateFrame("Slider", "ForeverSniperMinProfit", bottom)
     minSlider:SetOrientation("HORIZONTAL")
-    minSlider:SetSize(200, 16)
+    minSlider:SetSize(180, 16) -- (0.2.125: 180, room for Commands)
     minSlider:SetPoint("LEFT", minTitle, "RIGHT", 10, 0)
     local strack = K.fill(minSlider, { 0.149, 0.165, 0.192, 1 })
     strack:SetPoint("LEFT", 0, 0)
@@ -229,6 +229,11 @@ local function make()
         SlashCmdList.FOREVERSNIPER("report")
     end)
     report:SetPoint("RIGHT", ledger, "LEFT", -8, 0)
+    local commands = K.button(bottom, "Commands", "secondary", 96, 28, function()
+        ns.Commands.toggle()
+    end)
+    commands:SetPoint("RIGHT", report, "LEFT", -8, 0)
+    U.commandsButton = commands
 end
 
 function U.frame()
@@ -343,16 +348,42 @@ end
 
 -- A resale's evidence for its row: "9 sold · 3h, ~2 due" (units of its own version seen sold in
 -- 14 days; how long its listing has sat; sales expected in that time). Amber once one was due.
+-- With a confidence (0.2.125) it leads, coloured: "82% · 9 sold", or "82% · 3h, ~2 due" once
+-- listed a while (the sold count is then in the tooltip).
+function U.confColor(c)
+    return c >= 0.7 and "|cff40ff40" or c >= 0.4 and "|cffffd100" or "|cffff6060"
+end
+function U.confText(c)
+    return U.confColor(c) .. ("%d%%"):format(math.floor(c * 100 + 0.5)) .. "|r"
+end
 function U.seen(d)
     if d.reason ~= "market" then
         return ""
     end
-    local t = ("%d sold"):format(d.soldN or 0)
     local h, due = U.listedFor(d)
+    local t = ("%d sold"):format(d.soldN or 0)
     if h then
-        t = t .. (" \194\183 %s, ~%.0f due"):format(span(h), due)
+        t = d.conf and ("%s, ~%.0f due"):format(span(h), due) or (t .. (" \194\183 %s, ~%.0f due"):format(span(h), due))
     end
-    return (h and due >= 1 and "|cffffd100" or "|cffaaaaaa") .. t .. "|r"
+    t = (h and due >= 1 and "|cffffd100" or "|cffaaaaaa") .. t .. "|r"
+    return d.conf and (U.confText(d.conf) .. "|cffaaaaaa \194\183 |r" .. t) or t
+end
+
+-- The confidence line of a resale's tooltip: what it is the chance of, what it rests on, and
+-- how past resales moved it.
+function U.confLine(d)
+    if not d.conf then
+        return nil
+    end
+    local s = ns.db.settings
+    local need = d.kind == "commodity" and (d.qty or 1) or 1
+    local t = ("%s confidence it resells at about %s within %s days: %d unit%s to sell, %d listed at or under it ahead"):format(
+        U.confText(d.conf), ns.money(d.market or 0), s.sellDays, need, need == 1 and "" or "s", d.ahead or 0)
+    t = t .. ("; %d sold in %.1f h watched (7 days)"):format(d.sold or 0, (d.watched or 0) / 3600)
+    if d.confModel and math.abs(d.confModel - d.conf) >= 0.005 then
+        t = t .. ("; the model said %d%%, past resales moved it"):format(math.floor(d.confModel * 100 + 0.5))
+    end
+    return t
 end
 
 -- One deal's cells: { name, type, price, market, profit, speed, seen }, and whether it is stale.
@@ -472,6 +503,10 @@ local function hover(row)
         local set = U.setText(d)
         if set then
             GameTooltip:AddLine(ns.coinify(set), 1, 0.82, 0, true)
+        end
+        local cl = d.reason == "market" and U.confLine(d)
+        if cl then
+            GameTooltip:AddLine(ns.coinify(cl), 0.9, 0.9, 0.9, true)
         end
         local ev = d.reason == "market" and U.evidence(d)
         if ev then

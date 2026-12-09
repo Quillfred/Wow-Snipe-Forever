@@ -20,6 +20,9 @@ end
 
 -- Something in the ledger changed: the ledger window shows it, if it is open.
 function G.changed()
+    if ns.Tooltip then
+        ns.Tooltip.changed() -- its "Snipe:" lines
+    end
     if ns.Sell then
         ns.Sell.changed() -- what's left to post
     end
@@ -191,14 +194,112 @@ local function keyOf(l, name)
 end
 
 -- A purchase (Buy.lua): qty units of one version for `cost` copper in all.
-function G.bought(id, key, name, qty, cost, reason, at)
+-- ev: a resale's evidence when bought (Buy.lua), kept to learn how far its confidence held.
+function G.bought(id, key, name, qty, cost, reason, at, ev)
     local l = book()
     if not (l and type(name) == "string" and P.finite(qty) and qty > 0 and P.finite(cost)) then
         return
     end
     l.buys[#l.buys + 1] = { at = at or time(), id = id, key = key or id, name = name, qty = qty, cost = cost,
-        reason = reason or "?", left = qty }
+        reason = reason or "?", left = qty, ev = G.validEvidence(ev) and ev or nil }
     G.changed()
+end
+
+-- Resale evidence (0.2.125): what a resale was bought on, and how it turned out.
+--   conf: the model's confidence (Pricing.confidence) of selling at the market price in `days`;
+--   market: that price; days: sellDays then; sold / watched: units seen sold and seconds watched
+--   (7 days); rate / rate7: sale speed used / shown; soldN: own units seen sold (14 days);
+--   ahead: units listed at or under its price besides it; sfx: a random-suffix version;
+--   sit: hours its version's cheapest listing had sat; out: 1 sold at about the market price in
+--   time, 0 not (nil: not known yet).
+-- A hit: a unit sold for at least CONF_HIT of the market price (after the AH cut) within `days`
+-- plus CONF_SLACK (mail, posting). Each outcome is added once to its confidence band's record
+-- (realm.calib), which outlives the ledger's KEEP_DAYS: the model's later predictions in that band
+-- move toward what happened (Pricing.confLearned).
+G.CONF_HIT = 0.9
+G.CONF_SLACK = 86400
+local EV_NUM = { "sold", "watched", "rate", "rate7", "soldN", "ahead", "sit" }
+function G.validEvidence(ev)
+    if type(ev) ~= "table" or not (P.finite(ev.conf) and ev.conf >= 0 and ev.conf <= 1 and P.finite(ev.market)
+        and ev.market > 0 and P.finite(ev.days) and ev.days > 0) then
+        return false
+    end
+    if not (ev.out == nil or ev.out == 0 or ev.out == 1) or not (ev.sfx == nil or ev.sfx == true) then
+        return false
+    end
+    for _, k in ipairs(EV_NUM) do
+        if ev[k] ~= nil and not (P.finite(ev[k]) and ev[k] >= 0) then
+            return false
+        end
+    end
+    return true
+end
+
+-- /snipe report: each confidence band's record of past resales, and how it moves the model.
+function G.confReport(out)
+    G.settleEvidence()
+    local cb = ns.realm and ns.realm.calib
+    local open = 0
+    for _, b in ipairs(book() and book().buys or {}) do
+        if b.ev and b.ev.out == nil then
+            open = open + 1
+        end
+    end
+    local lines, lo = {}, 0
+    for i = 1, #P.CONF_BANDS + 1 do
+        local hi = P.CONF_BANDS[i] or 1
+        local rec = cb and cb[i]
+        if rec and rec.n > 0 then
+            local mid = rec.pred / rec.n
+            lines[#lines + 1] = ("    %d-%d%%: %d resales, %d sold at ~market in time (%.0f%%, the model said %.0f%%): now shown as %.0f%%")
+                :format(lo * 100, hi * 100, rec.n, rec.hits, 100 * rec.hits / rec.n, 100 * mid, 100 * P.confLearned(mid, rec))
+        end
+        lo = hi
+    end
+    out(("  resale confidence, learned from past resales (%d still within their window):"):format(open))
+    if #lines == 0 then
+        out("    nothing settled yet: shown as the model gives it")
+    end
+    for _, l in ipairs(lines) do
+        out(l)
+    end
+end
+
+-- The learned confidence for a model confidence c (nil stays nil).
+function G.confLearned(c)
+    local cb = ns.realm and ns.realm.calib
+    return c and P.confLearned(c, cb and cb[P.confBand(c)]) or c
+end
+
+local function settleEv(b, hit)
+    local ev = b.ev
+    if not ev or ev.out ~= nil then
+        return
+    end
+    ev.out = hit and 1 or 0
+    local r = ns.realm
+    if r then
+        r.calib = r.calib or {}
+        local i = P.confBand(ev.conf)
+        local rec = r.calib[i] or { n = 0, hits = 0, pred = 0 }
+        r.calib[i] = rec
+        rec.n, rec.hits, rec.pred = rec.n + 1, rec.hits + (hit and 1 or 0), rec.pred + ev.conf
+    end
+end
+
+local function horizon(b)
+    return b.at + b.ev.days * 86400 + G.CONF_SLACK
+end
+
+-- Resales whose window ran out without a sale at about their price: misses.
+function G.settleEvidence(now)
+    local l = book()
+    now = now or time()
+    for _, b in ipairs(l and l.buys or {}) do
+        if b.ev and now > horizon(b) then -- (settleEv skips one already settled)
+            settleEv(b, false)
+        end
+    end
 end
 
 -- Materials from a disenchant (Disenchant next): stock of their own, not a purchase (nothing more
@@ -325,6 +426,10 @@ local function sold(l, name, qty, net, at, vendor)
             b.left, need = b.left - n, need - n
             cost, matched = cost + b.cost / b.qty * n, matched + n
             parts[#parts + 1] = { b, n }
+            if b.ev and b.ev.out == nil then -- a resale's first sale settles how it went
+                settleEv(b, not vendor and at <= horizon(b)
+                    and net / qty >= math.floor(G.CONF_HIT * b.ev.market * (1 - P.AH_CUT)))
+            end
         end
     end
     local deN, deCost = 0, 0
@@ -774,6 +879,7 @@ function G.readInbox()
         end
     end
     G.stats.noInvoice = noInvoice
+    G.settleEvidence() -- (sales settled theirs as read; this settles resales whose window ran out)
     if changed then
         rebuild()
         G.changed()
@@ -987,6 +1093,9 @@ function G.clean(l, now)
         return x == nil or (P.finite(x) and x >= 0)
     end
     l.buys = list(l.buys, function(e)
+        if e.ev ~= nil and not G.validEvidence(e.ev) then
+            e.ev = nil -- the buy stays; only its evidence was bad
+        end
         return P.finite(e.cost) and P.finite(e.left) and e.left >= 0 and e.left <= e.qty
             and opt(e.de) and opt(e.deValue) and opt(e.deFails)
     end)
@@ -1094,6 +1203,7 @@ function G.report(out)
     if otherN > 0 then
         out(("  sales not bought by the sniper: %d units, %s net"):format(otherN, money(otherNet)))
     end
+    G.confReport(out)
     out("  last 7 days (UTC): bought / spent, sold / net, profit")
     for d = today, today - 6, -1 do
         local e = byDay[d]

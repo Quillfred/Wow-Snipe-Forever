@@ -617,7 +617,8 @@ end
 -- vendor may be 0; de: what disenchanting one is worth (nil for none).
 -- Returns limit, reason, worth (what one unit is worth to us), or nil.
 -- noVendor: no merchant buys it (or it seems so): vendor still sets the deposit, but no vendor deal.
-function P.buyLimit(market, vendor, s, de, noVendor)
+-- deCap: the most a disenchant buy may pay (the likely outcome's value less 1; nil: no cap).
+function P.buyLimit(market, vendor, s, de, noVendor, deCap)
     local best, reason, worth
     local function offer(lim, why, w)
         if lim > 0 and (not best or lim > best) then
@@ -632,7 +633,7 @@ function P.buyLimit(market, vendor, s, de, noVendor)
         offer(vendor - 1, "vendor", vendor)
     end
     if de and de > 1 then
-        offer(math.min(floor(de * s.dePct), de - 1), "disenchant", de)
+        offer(math.min(floor(de * s.dePct), de - 1, deCap or math.huge), "disenchant", de)
     end
     return best, reason, worth
 end
@@ -657,6 +658,20 @@ function P.deValue(loot, price)
         return nil
     end
     return floor(value)
+end
+
+-- What the likeliest outcome of a disenchant gives (its material at its average count; of equally
+-- likely outcomes the one worth least). nil when its material is unpriced.
+function P.deLikely(loot, price)
+    local best
+    for _, r in ipairs(loot or {}) do
+        local p = price(r[1])
+        local v = p and (r[3] + r[4]) / 2 * p
+        if not best or r[2] > best[1] or (r[2] == best[1] and (v or -1) < (best[2] or -1)) then
+            best = { r[2], v }
+        end
+    end
+    return best and best[2] and floor(best[2]) or nil
 end
 
 -- The material that carries most of a disenchant's value, and how many of it one item yields on
@@ -923,6 +938,75 @@ end
 
 -- The sale speed buying goes by: the slower of the 7-day and 2-day speeds (a stop shows in the
 -- 2-day one first; a quiet day only skips a deal). The 7-day one when the 2-day isn't known.
+-- log Gamma(x), x > 0 (Lanczos, g = 7): about 15 digits.
+local LANCZOS = { 0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
+    1.5056327351493116e-7 }
+function P.lgamma(x)
+    if x < 0.5 then
+        return math.log(math.pi / math.abs(math.sin(math.pi * x))) - P.lgamma(1 - x)
+    end
+    x = x - 1
+    local a, t = LANCZOS[1], x + 7.5
+    for i = 1, 8 do
+        a = a + LANCZOS[i + 1] / (x + i)
+    end
+    return 0.5 * math.log(2 * math.pi) + (x + 0.5) * math.log(t) - t + math.log(a)
+end
+
+-- Resale confidence: the chance that `need` units sell within `days` days (ours, and every unit
+-- listed at or under our price ahead of them), from the sale speed seen over `watched` seconds of
+-- scan pairs. The speed is uncertain after a short watch: a Gamma(sold + 0.5, W) belief about it,
+-- so the units sold in `days` follow a negative binomial, r = rate x W + 0.5, p = W / (W + days).
+-- nil without watched time.
+P.CONF_MAX = 0.99 -- never shown as certain
+function P.confidence(rate, watched, need, days)
+    if not (finite(rate) and rate >= 0 and finite(watched) and watched > 0 and finite(days) and days > 0) then
+        return nil
+    end
+    local W = watched / 86400
+    local r, p = rate * W + 0.5, W / (W + days)
+    need = math.max(1, floor(need or 1))
+    -- P(N < need) = sum over n < need of C(n + r - 1, n) p^r (1 - p)^n, in logs (a fast seller's
+    -- p^r underflows), over the part of n that carries weight: from 12 sd under the mean
+    local mean = r * (1 - p) / p
+    local sd = math.sqrt(r * (1 - p)) / p
+    if need > mean + 12 * sd + 2 then
+        return 0
+    end
+    local lo = math.max(0, floor(mean - 12 * sd)) -- (need at or under it: no term, below 0)
+    local lq = math.log(1 - p)
+    local lt = P.lgamma(lo + r) - P.lgamma(lo + 1) - P.lgamma(r) + r * math.log(p) + lo * lq
+    local below = 0
+    for n = lo, need - 1 do
+        below = below + math.exp(lt)
+        lt = lt + math.log((n + r) / (n + 1)) + lq
+    end
+    return math.max(0, math.min(P.CONF_MAX, 1 - below))
+end
+
+-- The learned correction (0.2.125): confidence bands, and how a band's record of past resales
+-- (n, hits: sold at about the market price in time, pred: their predictions summed) moves a new
+-- prediction: toward the band's hit rate, more as it holds more resales (CONF_PRIOR: the
+-- model's weight, in resales).
+P.CONF_BANDS = { 0.4, 0.7, 0.85, 0.95 } -- upper edges; the last band runs to 1
+P.CONF_PRIOR = 10
+function P.confBand(c)
+    for i, hi in ipairs(P.CONF_BANDS) do
+        if c < hi then
+            return i
+        end
+    end
+    return #P.CONF_BANDS + 1
+end
+function P.confLearned(c, rec)
+    if not c or not rec or not (finite(rec.n) and rec.n > 0) then
+        return c
+    end
+    local shift = rec.hits / rec.n - rec.pred / rec.n -- how far the band's outcomes ran from its predictions
+    return math.max(0.01, math.min(P.CONF_MAX, c + shift * rec.n / (rec.n + P.CONF_PRIOR)))
+end
+
 function P.buyRate(m)
     local r = m and m.rate
     if r and m.rate2 and m.rate2 < r then

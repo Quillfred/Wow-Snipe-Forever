@@ -385,6 +385,22 @@ function L.rowVendor(r, base)
     return name and sell or 0
 end
 
+-- A resale's confidence of selling `need` units at its price within sellDays: the model's, and as
+-- learned from past resales (Ledger.confLearned). nil when its speed or watched time is unknown.
+function L.confidence(rate, watched, need, s)
+    local c = P.confidence(rate, watched, need, s.sellDays)
+    if not c then
+        return nil
+    end
+    return ns.Ledger.confLearned(c), c
+end
+
+-- minConfidence (percent; 0: off): a resale under it is no deal; unknown confidence passes (a
+-- resale already needs its sale speed).
+function L.belowConfidence(conf, s)
+    return (s.minConfidence or 0) > 0 and conf ~= nil and conf * 100 < s.minConfidence
+end
+
 -- Turn search rows into a deal, or nil. val = { market, vendor, de, rate } (Value.of).
 -- valOf(row) -> val, price key: a gear row's own valuation (its random suffix), when given.
 function L.evaluate(id, kind, rows, val, s, money, test, valOf)
@@ -444,7 +460,23 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         if profit < ns.Value.minProfit(reason, s, id) then
             return nil, "profit below minimum"
         end
+        local conf, confModel, ahead
+        if reason == "market" then
+            -- units listed at or under the relist price besides ours: sold before ours are
+            local under = 0
+            for _, r in ipairs(rows) do
+                if r.u <= v.market then
+                    under = under + (r.c or 1)
+                end
+            end
+            ahead = math.max(0, under - qty)
+            conf, confModel = L.confidence(val.rate, val.watched, qty + ahead, s)
+            if L.belowConfidence(conf, s) then
+                return nil, "confidence below minimum"
+            end
+        end
         return { id = id, kind = kind, qty = qty, total = total, unit = math.floor(total / qty), worth = worth,
+            conf = conf, confModel = confModel, ahead = ahead, watched = val.watched, sold = val.m and val.m.sold,
             profit = profit, reason = reason, market = v.market, rate = val.rate, rate7 = val.rate7, rateFast = val.rateFast,
             deMat = reason == "disenchant" and val.deMat or nil, dePer = val.dePer, room = room, full = full,
             soldPrice = val.soldPrice, soldN = val.soldN, soldLower = val.soldLower, listedSince = since,
@@ -475,7 +507,7 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
         end
         valOfRow[r], keyOf[r] = v, key
     end
-    local auctions, valued, sat, shared
+    local auctions, valued, sat, shared, lowConf
     -- each version's cheapest listing (not ours): unsold for hours, the version is held (L.hold)
     local firstOf = {}
     for _, r in ipairs(rows) do
@@ -550,7 +582,8 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
                     market = v.market, rate = v.rate, rate7 = v.rate7, rateFast = v.rateFast, deMat = reason == "disenchant" and v.deMat or nil,
                     dePer = v.dePer, room = deRoom, full = deFull, key = key, itemKey = r.itemKey, row = r,
                     link = r.link, soldPrice = v.soldPrice, soldN = v.soldN, soldLower = v.soldLower, since = since,
-                    cluster = reason == "market" and cl or nil, flips = v.flips, flip = v.flip }
+                    cluster = reason == "market" and cl or nil, flips = v.flips, flip = v.flip, watched = v.watched,
+                    sold = v.m and v.m.sold, sfx = key ~= id or nil }
             end
         end
         local picked, tightened = {}, false
@@ -575,6 +608,24 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
             break
         end
     end
+    -- a resale's confidence: its version's units listed at or under its price besides ours sell first
+    for i = #auctions, 1, -1 do
+        local a = auctions[i]
+        if a.reason == "market" then
+            local under = 0
+            for _, r in ipairs(rows) do
+                if keyOf[r] == a.key and r.u <= a.market then
+                    under = under + (r.c or 1)
+                end
+            end
+            a.ahead = math.max(0, under - 1)
+            a.conf, a.confModel = L.confidence(a.rate, a.watched, 1 + a.ahead, s)
+            if L.belowConfidence(a.conf, s) then
+                table.remove(auctions, i)
+                lowConf = true
+            end
+        end
+    end
     for _, a in ipairs(auctions) do
         a.row, a.key = nil, nil
     end
@@ -584,6 +635,9 @@ function L.evaluate(id, kind, rows, val, s, money, test, valOf)
     if #auctions == 0 then
         if sat then
             return nil, ("cheapest listed %.0f h unsold"):format((time() - sat) / 3600)
+        end
+        if lowConf then
+            return nil, "confidence below minimum"
         end
         if shared then
             return nil, ("listed like %d other versions (%s-%s), too few sales of its own"):format(shared.n,
@@ -614,6 +668,7 @@ function L.setTotals(d)
     L.nameOf(d)
     d.soldPrice, d.soldN, d.soldLower, d.listedSince = a.soldPrice, a.soldN, a.soldLower, a.since
     d.cluster, d.flips, d.flip = a.cluster, a.flips, a.flip
+    d.conf, d.confModel, d.ahead, d.watched, d.sold, d.sfx = a.conf, a.confModel, a.ahead, a.watched, a.sold, a.sfx
     local profit, cost, each = 0, 0, nil
     for _, x in ipairs(d.auctions) do
         profit, cost = profit + x.worth - x.u, cost + x.u

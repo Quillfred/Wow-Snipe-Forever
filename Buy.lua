@@ -126,7 +126,7 @@ local function confirm(q, name)
     quote = nil
     if send("ConfirmCommoditiesPurchase", q.id, q.qty) then
         pending = { kind = "commodity", id = q.id, qty = q.qty, total = q.total, at = gt(), reason = q.reason,
-            deMat = q.deMat, dePer = q.dePer, quote = q, auto = q.auto, name = name, wall = time() }
+            deMat = q.deMat, dePer = q.dePer, quote = q, auto = q.auto, name = name, wall = time(), ev = q.ev }
         say(("buying %d x %s for %s"):format(q.qty, name, ns.money(q.total)))
     elseif q.auto then
         B.needPress(q)
@@ -206,7 +206,7 @@ function B.press(id)
         end
         if send("StartCommoditiesPurchase", d.id, d.qty) then
             quote = { id = d.id, qty = d.qty, seenTotal = d.total, worth = d.worth, test = d.test, at = gt(),
-                reason = d.reason, deMat = d.deMat, dePer = d.dePer, auto = s.onePress == 1 }
+                reason = d.reason, deMat = d.deMat, dePer = d.dePer, auto = s.onePress == 1, ev = B.evidence(d) }
             say(("price quote asked for %d x %s; %s"):format(d.qty, d.name,
                 quote.auto and "buying when it arrives, if still a deal" or "press again to confirm"))
         end
@@ -223,7 +223,8 @@ function B.press(id)
         dropLate(a.auctionID)
         ns.Deals.ownBuy(a.auctionID)
         pending = { kind = "item", id = d.id, auctionID = a.auctionID, total = a.u, at = gt(), reason = a.reason,
-            deMat = a.deMat, dePer = a.dePer, link = a.link, itemKey = a.itemKey, name = d.name, wall = time() }
+            deMat = a.deMat, dePer = a.dePer, link = a.link, itemKey = a.itemKey, name = d.name, wall = time(),
+            ev = B.evidence(a) }
         say("buying " .. d.name .. " for " .. ns.money(a.u))
     end
 end
@@ -255,6 +256,18 @@ function B.onQuoteFailed()
     end
 end
 
+-- A resale's evidence for the ledger (Ledger.validEvidence): x is the auction bought, or the
+-- commodity deal. nil for other buys, or without a confidence.
+function B.evidence(x)
+    if not x or x.reason ~= "market" or not x.confModel then
+        return nil
+    end
+    local since = x.since or x.listedSince
+    return { conf = x.confModel, market = x.market, days = ns.db.settings.sellDays, sold = x.sold,
+        watched = x.watched, rate = x.rate, rate7 = x.rate7, soldN = x.soldN, ahead = x.ahead, sfx = x.sfx,
+        sit = since and math.max(0, (time() - since) / 3600) or nil }
+end
+
 local function bought(p)
     if p == pending then
         pending = nil
@@ -279,7 +292,7 @@ local function bought(p)
         name = ns.Ledger.linkName(p.link) or name
     end
     name = name or (C_Item and C_Item.GetItemInfo or GetItemInfo)(p.id)
-    ns.Ledger.bought(p.id, key, name, p.qty or 1, p.total, p.reason)
+    ns.Ledger.bought(p.id, key, name, p.qty or 1, p.total, p.reason, nil, p.ev)
     return p
 end
 

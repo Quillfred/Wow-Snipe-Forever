@@ -34,6 +34,8 @@ D.SETTINGS = {
     dePct = { 0.85, 0.05, 0.99 }, -- buy for disenchanting at most at this share of its value
     disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
     deMinProfit = { 2000, 0, P.MAX_PRICE }, -- copper per disenchant deal (20s)
+    deLikely = { 1, 0, 1 }, -- 1: a disenchant buy must pay for itself in the likeliest outcome alone
+    minConfidence = { 0, 0, 99 }, -- percent: a resale under this confidence is no deal (0: off)
     deSellDays = { 2, 0.5, 30 }, -- buy for disenchanting at most what the material's sales take in this many days
     onePress = { 1, 0, 1 }, -- 1: a commodity is confirmed when its quote arrives, if still a deal (0: press again)
     deMinScans = { 8, 1, 64 }, -- scans of a material (today and yesterday) before its early price is used
@@ -140,7 +142,7 @@ function D.load(raw, day)
     end
     for k, w in pairs(raw.windows) do
         -- an old "de" spot (the floating Disenchant button before 0.2.67) is dropped
-        if (k ~= "main" and k ~= "report" and k ~= "sounds") or type(w) ~= "table" or not ANCHORS[w[1]]
+        if (k ~= "main" and k ~= "report" and k ~= "sounds" and k ~= "commands") or type(w) ~= "table" or not ANCHORS[w[1]]
             or not ANCHORS[w[2]] or not P.finite(w[3]) or not P.finite(w[4]) then
             raw.windows[k] = nil
         end
@@ -206,6 +208,18 @@ function D.load(raw, day)
                 end
                 r.salesRev = 2
                 notes[#notes + 1] = "random-suffix sales history cleared (some were miscounted); it rebuilds over the next days"
+            end
+            -- 0.2.125: resale outcomes per confidence band (Ledger.settleEv): { n, hits, pred }
+            if type(r.calib) ~= "table" then
+                r.calib = nil
+            else
+                for i, rec in pairs(r.calib) do
+                    if type(i) ~= "number" or i < 1 or i > #P.CONF_BANDS + 1 or i ~= math.floor(i) or type(rec) ~= "table"
+                        or not (P.finite(rec.n) and rec.n >= 1 and P.finite(rec.hits) and rec.hits >= 0 and rec.hits <= rec.n
+                        and P.finite(rec.pred) and rec.pred >= 0 and rec.pred <= rec.n) then
+                        r.calib[i] = nil
+                    end
+                end
             end
             -- last look at each item's cheap listings, for sale speed and sold prices:
             -- { at, level, levels = { u, c, s, ... }, sellers = { name }, totals = { units }, sit* }

@@ -358,6 +358,7 @@ handlers.PLAYER_LOGIN = function()
     ns.DE.init()
     ns.Ledger.vendorInit()
     ns.Ledger.learnPaid() -- vendor sales recorded before 0.2.105: what merchants really paid
+    ns.Ledger.settleEvidence() -- resales whose window ran out while logged off
     if not ns.marketReady() then
         ns.print("building market data: market deals start after " .. ns.db.settings.minDays
             .. " days of scans; vendor deals work from the first scan, disenchant deals once materials have "
@@ -1368,6 +1369,6 @@ SlashCmdList.FOREVERSNIPER = function(msg)
         ns.Deals.clear()
         ns.print("price history wiped")
     else
-        ns.print("/snipe [start | stop | status | test <item> | price <item> | gate | filtertest | census [levels] | report | ledger [chat | undo] | ignored | unignore <item> | all | set [name value] | reset yes]")
+        ns.print(ns.Commands.usage())
     end
 end

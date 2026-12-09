@@ -1460,7 +1460,7 @@ do
     check(lim and lim >= 120000, "full scan: a real snipe is")
     -- disenchant cap: the main material's room; used up, the next best value (here none) takes over
     local realRoom = ns.Value.deRoom
-    local deVal = { vendor = 0, de = 100000, deMat = 1, dePer = 2, day = today }
+    local deVal = { vendor = 0, de = 100000, deLikely = 100000, deMat = 1, dePer = 2, day = today }
     ns.Value.deRoom = function() return 2, 5 end
     local dd = ns.Deals.evaluate(GEAR, "item", { { u = 50000, c = 1, auctionID = 1 } }, deVal, ns.db.settings, 1e9)
     check(dd and dd.reason == "disenchant" and dd.room == 2 and dd.full == 5, "disenchant deal shows its room")
@@ -7863,6 +7863,240 @@ do -- 0.2.124: the ledger is for snipes: older sales lose the units from elsewhe
         { at = now, name = "Whole", qty = 2, net = 600, matched = 2, cost = 400 } } }, now)
     check(#l.sales == 2 and l.sales[1].name == "Half" and l.sales[1].qty == 1 and l.sales[1].net == 250
         and l.sales[2].qty == 2 and l.sales[2].net == 600, "saved sales: a looted item's out, a part sale scaled to the sniper's units")
+end
+
+do -- 0.2.125: a disenchant buy must pay for itself in the likeliest outcome (setting deLikely)
+    local P, V = ns.Pricing, ns.Value
+    local loot = { { 1, 0.75, 2, 3 }, { 2, 0.25, 1, 1 } } -- dust 2-3 (75%), an essence (25%)
+    local function price(m) return m == 1 and 1000 or m == 2 and 40000 or nil end
+    check(P.deValue(loot, price) == 11875 and P.deLikely(loot, price) == 2500,
+        "likeliest outcome: 2.5 dust (2500), though the average is 11875")
+    check(P.deLikely({ { 2, 0.5, 1, 1 }, { 1, 0.5, 1, 1 } }, price) == 1000, "equally likely: the one worth least")
+    check(P.deLikely(loot, function(m) return m == 2 and 40000 or nil end) == nil, "its material unpriced: unknown")
+    local s = {}
+    for k, v in pairs(ns.db.settings) do s[k] = v end
+    s.dePct, s.deLikely = 0.85, 1
+    local v = { vendor = 0, de = 11875, deLikely = 2500, day = today }
+    local lim, reason, worth = V.judge(v, s)
+    check(lim == 2499 and reason == "disenchant" and worth == 11875, "on: pays at most the likely outcome less 1, valued at the average")
+    v.vendor = 3000
+    lim, reason = V.judge(v, s)
+    check(reason == "vendor" and lim == 2999, "a vendor price above that cap wins")
+    local realSells = ns.gameSells
+    ns.gameSells = function() return false end -- no merchant buys it: judged again without the vendor
+    v.id = 10231
+    lim, reason = V.judge(v, s)
+    check(reason == "disenchant" and lim == 2499, "judged again without the vendor price: still capped")
+    ns.gameSells, v.id = realSells, nil
+    v.vendor, v.deLikely = 0, nil
+    check(V.judge(v, s) == nil, "likely outcome unknown: no disenchant deal")
+    s.deLikely = 0
+    lim, reason = V.judge(v, s)
+    check(lim == math.floor(11875 * 0.85) and reason == "disenchant", "off: the average value as before")
+    check(ns.Data.SETTINGS.deLikely[1] == 1, "on by default")
+end
+
+do -- 0.2.125: "Snipe: Resale" on the tooltip of what the sniper bought and you still hold
+    local T, G = ns.Tooltip, ns.Ledger
+    local saved = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {} }
+    T.changed()
+    G.bought(9788, "9788:of Power", "Raider's Belt of Power", 1, 450, "market", wall - 60)
+    G.bought(2589, 2589, "Linen Cloth", 5, 100, "vendor", wall - 60)
+    G.bought(10231, "10231:of the Tiger", "Engraved Cape of the Tiger", 1, 9000, "disenchant", wall - 60)
+    local lines = {}
+    local function tip(name)
+        lines = {}
+        return { GetItem = function() return name end, AddLine = function(_, t) lines[#lines + 1] = t end }
+    end
+    _G.C_AddOns = _G.C_AddOns or {}
+    local realLoaded = C_AddOns.IsAddOnLoaded
+    C_AddOns.IsAddOnLoaded = function(a) return a == "SkillRoute" end
+    T.add(tip("Raider's Belt of Power"))
+    check(#lines == 2 and lines[1]:find("Snipe: Resale", 1, true) and lines[2] == " ",
+        "a resale buy still held: its line, then a blank line before SkillRoute's")
+    T.add(tip("Linen Cloth"))
+    check(lines[1]:find("Snipe: Vendor", 1, true), "a vendor flip")
+    T.add(tip("Engraved Cape of the Tiger"))
+    check(lines[1]:find("Snipe: Disenchant", 1, true), "a disenchant buy")
+    T.add(tip("Raider's Belt of the Bear"))
+    check(#lines == 0, "another suffix of the same item: no line")
+    C_AddOns.IsAddOnLoaded = function() return false end
+    T.add(tip("Linen Cloth"))
+    check(#lines == 1, "without SkillRoute: no blank line")
+    local L = ns.realm.ledger
+    G.sold(L, "Linen Cloth", 5, 400, wall)
+    G.changed()
+    T.add(tip("Linen Cloth"))
+    check(#lines == 0, "all sold: the line goes")
+    G.bought(9788, "9788:of Power", "Raider's Belt of Power", 1, 450, "vendor", wall - 30)
+    T.add(tip("Raider's Belt of Power"))
+    check(lines[1]:find("Snipe: Vendor", 1, true), "bought again under another tag: the latest buy's")
+    -- registered with the game's tooltip post-call when it has one (no function hooks)
+    local got
+    _G.TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) got = { kind, fn } end }
+    local realEnum = _G.Enum
+    _G.Enum = setmetatable({ TooltipDataType = { Item = 0 } }, { __index = realEnum })
+    check(T.register() == "post-call" and got[1] == 0, "registered as an item tooltip post-call")
+    got[2](tip("Raider's Belt of Power"))
+    check(lines[1] and lines[1]:find("Snipe: Vendor", 1, true), "the post-call adds the line")
+    _G.TooltipDataProcessor, _G.Enum = nil, realEnum
+    C_AddOns.IsAddOnLoaded = realLoaded
+    ns.realm.ledger = saved
+    T.changed()
+end
+
+do -- 0.2.125: the Commands window lists every /snipe command, described on hover
+    local C = ns.Commands
+    local core = assert(io.open("Core.lua")):read("*a")
+    local listed = {}
+    for _, c in ipairs(C.LIST) do
+        listed[c[1]:match("^/snipe (%S+)") or ""] = true
+        check(type(c[2]) == "string" and #c[2] > 10, "described: " .. c[1])
+    end
+    local missing = {}
+    for cmd in core:gmatch('cmd == "(%w+)"') do
+        if not listed[cmd] then missing[#missing + 1] = cmd end
+    end
+    check(#missing == 0 and listed[""], "every command the slash handler takes is listed: " .. table.concat(missing, ", "))
+    local out = {}
+    local realPrint = ns.print
+    ns.print = function(m) out[#out + 1] = m end
+    SlashCmdList.FOREVERSNIPER("nonsense")
+    ns.print = realPrint
+    check(out[1] == C.usage() and out[1]:find("ledger chat", 1, true) and out[1]:find("reset yes", 1, true),
+        "the usage line comes from the same list")
+    local U = ns.UI
+    U.frame()
+    local pts = U.commandsButton.points or {}
+    check(pts[1] and pts[1][1] == "RIGHT" and pts[1][3] == "LEFT",
+        "a Commands button left of Report")
+    U.commandsButton.scripts.OnClick()
+    check(C.isShown() and #C.rows() == #C.LIST, "it opens the window, a row per command")
+    local row = C.rows()[9]
+    local tipText = {}
+    local realTip = GameTooltip
+    _G.GameTooltip = { SetOwner = function() end, SetText = function(_, t) tipText[#tipText + 1] = t end,
+        AddLine = function(_, t) tipText[#tipText + 1] = t end, Show = function() end, Hide = function() end }
+    row.scripts.OnEnter(row)
+    check(tipText[1] == "/snipe price <item>" and tipText[2] == C.LIST[9][2], "hover: the command and what it does")
+    _G.GameTooltip = realTip
+    local opened
+    local realOpen = _G.ChatFrame_OpenChat
+    _G.ChatFrame_OpenChat = function(t) opened = t end
+    row.scripts.OnClick(row)
+    check(opened == "/snipe price ", "click: into the chat box, the item for you to add (nothing runs)")
+    C.toChat("/snipe census [levels]")
+    check(opened == "/snipe census", "optional parts left out")
+    _G.ChatFrame_OpenChat = realOpen
+    U.commandsButton.scripts.OnClick()
+    check(not C.isShown(), "the button closes it again")
+end
+
+do -- 0.2.125: resale confidence, and what past resales teach it
+    local P, G, U, Dl = ns.Pricing, ns.Ledger, ns.UI, ns.Deals
+    check(near(P.confidence(2, 86400, 1, 3), 0.9688, 0.001), "2/day over a day watched: one sale in 3 days, ~97%")
+    check(near(P.confidence(0.1, 7 * 86400, 2, 3), 0.1136, 0.001), "slow: two in 3 days, ~11%")
+    check(P.confidence(2, 86400, 4, 3) < P.confidence(2, 86400, 1, 3), "more units ahead: lower")
+    check(P.confidence(2, 3600, 1, 3) < P.confidence(2, 7 * 86400, 1, 3), "the same speed over a short watch: less sure")
+    check(P.confidence(500, 7 * 86400, 1, 3) == P.CONF_MAX, "never shown as certain")
+    check(P.confidence(2, nil, 1, 3) == nil and P.confidence(2, 0, 1, 3) == nil, "no watched time: unknown")
+    -- a fast seller: no underflow (p^r is 0 in doubles), and the units ahead still count
+    check(P.confidence(58834, 7 * 86400, 20, 3) == P.CONF_MAX and P.confidence(58834, 7 * 86400, 1e6, 3) == 0
+        and P.confidence(58834, 7 * 86400, 177000, 3) > 0.05 and P.confidence(58834, 7 * 86400, 177000, 3) < 0.5,
+        "58,834/day: 20 units sure, a million not, 177,000 about the mean")
+    check(near(P.confidence(300, 2 * 86400, 900, 3), 0.505, 0.01), "near the mean: about even")
+    check(near(P.lgamma(5), math.log(24), 1e-12) and near(P.lgamma(0.5), 0.5 * math.log(math.pi), 1e-12), "log gamma")
+    check(P.confBand(0.1) == 1 and P.confBand(0.4) == 2 and P.confBand(0.9) == 4 and P.confBand(0.99) == 5, "bands")
+    check(P.confLearned(0.9, nil) == 0.9 and near(P.confLearned(0.9, { n = 20, hits = 10, pred = 18 }), 0.9 - 0.4 * 20 / 30, 1e-9),
+        "learned: moved toward the band's hit rate, by its weight against the model's")
+    check(P.confLearned(0.9, { n = 1000, hits = 0, pred = 900 }) == 0.01, "kept within 1-99%")
+    -- a deal carries its confidence: its version's units listed at or under it go first
+    local saved, calib = ns.realm.ledger, ns.realm.calib
+    ns.realm.ledger, ns.realm.calib = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {} }, nil
+    local mf = ns.db.settings.minProfit
+    ns.db.settings.minProfit = 10000
+    local val = { market = 90000, vendor = 0, rate = 2, rate7 = 2, watched = 86400, soldN = 9, m = { sold = 2 } }
+    local cd = Dl.evaluate(14010, "item", { { u = 52054, c = 1, auctionID = 1 }, { u = 90000, c = 2, auctionID = 4 } },
+        val, ns.db.settings, 1e9)
+    check(cd and cd.ahead == 2 and near(cd.conf, P.confidence(2, 86400, 3, ns.db.settings.sellDays), 1e-9)
+        and cd.confModel == cd.conf and cd.sold == 2, "gear: the 2 copies at its price sell first: 3 to sell")
+    local cc = Dl.evaluate(COMMODITY, "commodity", { { u = 8000, c = 20 }, { u = 19000, c = 5 }, { u = 25000, c = 9 } },
+        { market = 20000, vendor = 0, rate = 100, watched = 86400, m = { sold = 100 } }, ns.db.settings, 1e9)
+    check(cc and cc.qty == 20 and cc.ahead == 5 and near(cc.confModel, P.confidence(100, 86400, 25, ns.db.settings.sellDays), 1e-9),
+        "commodity: its own 20 and the 5 under its price")
+    check(U.seen(cd):find(U.confText(cd.conf), 1, true) == 1 and U.seen(cd):find("9 sold", 1, true), "the Seen column leads with it")
+    check(U.confLine(cd):find("3 units to sell", 1, true) == nil and U.confLine(cd):find("1 unit to sell, 2 listed at or under it ahead", 1, true),
+        "the tooltip says what it rests on: " .. U.confLine(cd))
+    check(not U.confLine(cd):find("the model said", 1, true), "nothing learned yet: no note of it")
+    -- minConfidence: a resale under it is no deal
+    ns.db.settings.minConfidence = 99
+    local none, why = Dl.evaluate(14010, "item", { { u = 52054, c = 1, auctionID = 1 }, { u = 90000, c = 2, auctionID = 4 } },
+        val, ns.db.settings, 1e9)
+    check(none == nil and why == "confidence below minimum", "minConfidence 99: refused")
+    none, why = Dl.evaluate(COMMODITY, "commodity", { { u = 8000, c = 2 }, { u = 50000, c = 5 } },
+        { market = 60000, vendor = 0, rate = 1, watched = 86400 }, ns.db.settings, 1e9)
+    check(none == nil and why == "confidence below minimum", "and a commodity")
+    ns.db.settings.minConfidence = 0
+    -- the evidence a resale buy keeps, and its outcome
+    local ev = ns.Buy.evidence(cd.auctions[1])
+    check(ev and ev.conf == cd.confModel and ev.market == 90000 and ev.ahead == 2 and ev.days == ns.db.settings.sellDays
+        and ev.watched == 86400 and ev.soldN == 9 and G.validEvidence(ev), "a resale's evidence")
+    check(ns.Buy.evidence({ reason = "vendor", confModel = 0.5, market = 1 }) == nil, "none for other buys")
+    G.bought(14010, 14010, "Test Gear", 1, 52054, "market", wall - 3600, ev)
+    G.bought(14010, 14010, "Test Gear", 1, 52054, "market", wall - 3600, { conf = 0.9, market = 90000, days = 3 })
+    G.bought(14011, 14011, "Cheap Sold", 1, 50000, "market", wall - 3600, { conf = 0.3, market = 90000, days = 3 })
+    G.bought(14012, 14012, "Never Sold", 1, 50000, "market", wall - 5 * 86400, { conf = 0.75, market = 90000, days = 3 })
+    G.bought(14013, 14013, "Bad Ev", 1, 50000, "market", wall, { conf = 2, market = 90000, days = 3 })
+    local L = ns.realm.ledger
+    check(L.buys[5].ev == nil, "bad evidence is not kept")
+    local hitNet = math.floor(0.9 * 90000 * 0.95)
+    G.sold(L, "Test Gear", 1, hitNet, wall) -- at 90% of the market after the cut: a hit
+    G.sold(L, "Test Gear", 1, hitNet - 1, wall) -- a copper under: a miss
+    G.sold(L, "Cheap Sold", 1, 90000, wall, true) -- to a vendor: a miss
+    check(L.buys[1].ev.out == 1 and L.buys[2].ev.out == 0 and L.buys[3].ev.out == 0, "outcomes from the sales")
+    check(L.buys[4].ev.out == nil, "still unsold, window not checked yet")
+    G.settleEvidence(wall)
+    check(L.buys[4].ev.out == 0, "its window (3 days + 1) ran out: a miss")
+    local cb = ns.realm.calib
+    local want = {} -- band -> { n, hits, pred }
+    for _, o in ipairs({ { ev.conf, 1 }, { 0.9, 0 }, { 0.3, 0 }, { 0.75, 0 } }) do
+        local w = want[P.confBand(o[1])] or { 0, 0, 0 }
+        want[P.confBand(o[1])] = w
+        w[1], w[2], w[3] = w[1] + 1, w[2] + o[2], w[3] + o[1]
+    end
+    local same = true
+    for i = 1, #P.CONF_BANDS + 1 do
+        local w, r = want[i], cb[i]
+        if (w == nil) ~= (r == nil) or (w and not (r.n == w[1] and r.hits == w[2] and near(r.pred, w[3], 1e-9))) then same = false end
+    end
+    local b4 = P.confBand(0.9)
+    check(same, "each outcome added once to its band")
+    G.sold(L, "Test Gear", 1, hitNet, wall)
+    G.settleEvidence(wall + 99 * 86400)
+    check(cb[b4].n == want[b4][1], "never twice")
+    -- learned: the deal's shown confidence moves with its band's record
+    cb[P.confBand(cd.confModel)] = { n = 30, hits = 6, pred = 30 * cd.confModel }
+    local cd2 = Dl.evaluate(14010, "item", { { u = 52054, c = 1, auctionID = 1 }, { u = 90000, c = 2, auctionID = 4 } },
+        val, ns.db.settings, 1e9)
+    check(cd2.confModel == cd.confModel and near(cd2.conf, P.confLearned(cd.confModel, cb[P.confBand(cd.confModel)]), 1e-9)
+        and cd2.conf < cd.confModel - 0.3, "a band whose resales mostly failed: shown lower")
+    check(U.confLine(cd2):find("the model said", 1, true), "and the tooltip says so")
+    local lines = {}
+    G.confReport(function(l) lines[#lines + 1] = l end)
+    local all = table.concat(lines, "\n")
+    check(all:find("30 resales, 6 sold at ~market in time (20%", 1, true) and all:find("0-40%: 1 resales", 1, true),
+        "/snipe report: each band's record: " .. all)
+    -- saved data: evidence and the record checked
+    local raw = { version = 1, realms = { x = { items = {}, calib = { [1] = { n = 2, hits = 1, pred = 0.5 }, [2] = { n = 1, hits = 3, pred = 0.5 },
+        [9] = { n = 1, hits = 0, pred = 0 } } } } }
+    local db = ns.Data.load(raw, today)
+    check(db.realms.x.calib[1] and db.realms.x.calib[2] == nil and db.realms.x.calib[9] == nil, "saved record checked")
+    local cl = G.clean({ buys = { { at = wall, name = "A", qty = 1, cost = 1, left = 1, ev = { conf = 0.5, market = 1, days = 3, out = 1 } },
+        { at = wall, name = "B", qty = 1, cost = 1, left = 1, ev = { conf = "x" } } } }, wall)
+    check(#cl.buys == 2 and cl.buys[1].ev.out == 1 and cl.buys[2].ev == nil, "saved evidence checked; a bad one dropped, its buy kept")
+    ns.db.settings.minProfit = mf
+    ns.realm.ledger, ns.realm.calib = saved, calib
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

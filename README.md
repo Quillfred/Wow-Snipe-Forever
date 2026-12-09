@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.124.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.125.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1348,6 +1348,31 @@ doesn't need the AH.
 - **Ledger: snipes only.** A sale is recorded only for units the sniper bought (or disenchanted
   from what it bought), with their share of the gold; items you looted or crafted are left out.
   Older saved sales lose their non-sniped units the same way.
+
+## 0.2.125: resale confidence that learns, Snipe tooltip line, likely-outcome disenchants, Commands
+
+- **Resale confidence.** Each resale deal shows the chance it resells at about its price within
+  sellDays (3): "82% · 9 sold" in the Seen column, green from 70%, amber from 40%, red under.
+  It counts every unit that has to sell first: yours, plus the units listed at or under your price.
+  It comes from the sale speed seen over the watched scan time, and is less sure after a short
+  watch (a negative binomial; capped at 99%). The deal's tooltip says what it rests on.
+- **It learns.** Each resale buy keeps its evidence in the ledger: the confidence, market, sale
+  speed, units sold and time watched, units ahead, whether it's a suffix version, and how long its
+  listing had sat. When its first unit sells, or its window (sellDays + 1 day) runs out, it is
+  scored. A hit is a sale at 90% or more of the market price (after the AH cut) within the window.
+  A vendor sale, a lower sale or no sale is a miss. Hits and misses are added to a record per
+  confidence band (under 40%, 40-70, 70-85, 85-95, 95+). That record outlives the ledger's 60
+  days, and it moves later predictions in its band toward what actually happened, more as it
+  grows (10 resales weigh as much as the model). /snipe report shows each band's record.
+- **minConfidence** (off by default): `/snipe set minConfidence 60` skips resales under 60%.
+- **"Snipe: Resale / Vendor / Disenchant"** on the tooltip of items the sniper bought that you
+  still hold, above SkillRoute's lines with a blank line between. It uses the game's tooltip
+  post-call; no game function is hooked.
+- **Disenchant deals must pay in the likely outcome** (`deLikely`, on by default): a disenchant buy
+  costs at most what the likeliest result gives (for example 2.5 dust), so an item that is mostly
+  dust is not bought for its odd essence. `/snipe set deLikely 0` goes back to the average value.
+- **Commands button** (left of Report): every /snipe command; hover for what it does, click to put
+  it in the chat box.
 
 ## Not yet
 
