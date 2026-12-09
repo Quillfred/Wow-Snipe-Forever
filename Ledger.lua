@@ -772,8 +772,14 @@ local function cancelled(l, name, at)
     end
 end
 
+-- An expiry mail: only for an item the sniper bought (or disenchanted from one); the ledger is
+-- for snipes, so your own posts of anything else are left out (0.2.129).
 local function expired(l, name, qty, at)
-    l.expired[#l.expired + 1] = { at = at, name = name, key = keyOf(l, name), qty = qty }
+    local key = keyOf(l, name)
+    if key == nil then
+        return
+    end
+    l.expired[#l.expired + 1] = { at = at, name = name, key = key, qty = qty }
     G.endPost(G.livePost(nil, name), "expired", at)
 end
 
@@ -1117,8 +1123,16 @@ function G.clean(l, now)
             e.net, e.qty = math.floor(e.net * e.matched / e.qty + 0.5), e.matched
         end
     end
-    l.expired = list(l.expired, function()
-        return true
+    -- expiries of items the sniper never bought (your own posts; recorded before 0.2.129) go
+    local ours = {}
+    for _, e in ipairs(l.buys) do
+        ours[e.name] = true
+    end
+    for _, e in ipairs(l.mats) do
+        ours[e.name] = true
+    end
+    l.expired = list(l.expired, function(e)
+        return ours[e.name] == true
     end)
     l.posts = list(l.posts, function(e)
         return P.finite(e.unit) and P.finite(e.deposit) and e.deposit >= 0 and opt(e.cost)

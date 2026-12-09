@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.128.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.129.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1403,6 +1403,12 @@ doesn't need the AH.
   The chance is the deal list's resale confidence (learned from your resales; your expiries
   already slow its sale speed). The advice is worked out again after each scan, a ledger change or
   a minute.
+
+## 0.2.129: no ledger rows for your own expired posts
+- An "Auction expired" mail is recorded only for an item the sniper bought, or a material
+  disenchanted from one. Before this, your own posts of anything else (a crate, an essence you
+  looted) that came back unsold made an empty row in the ledger. Those saved before are dropped
+  when the ledger loads.
 
 ## Not yet
 

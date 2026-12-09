@@ -8255,5 +8255,41 @@ do -- 0.2.128: the Snipe line only on items in your bags; after an unsold post, 
     T.changed()
 end
 
+do -- 0.2.129: expiry mails of items the sniper never bought are not the ledger's
+    local G = ns.Ledger
+    local saved = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {}, seen = {} }
+    local L = ns.realm.ledger
+    G.bought(9788, 9788, "Murkwater Gauntlets", 1, 9500, "market", wall - 3600)
+    _G.AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
+    local box = {
+        { subject = "Auction expired: Waylaid Crate: Expert Parts", daysLeft = 29.9, items = { { name = "Waylaid Crate: Expert Parts", count = 1 } } },
+        { subject = "Auction expired: Lesser Nether Essence (3)", daysLeft = 29.9, items = { { name = "Lesser Nether Essence", count = 3 } } },
+        { subject = "Auction expired: Murkwater Gauntlets", daysLeft = 29.9, items = { { name = "Murkwater Gauntlets", count = 1 } } },
+    }
+    _G.GetInboxNumItems = function() return #box, #box end
+    _G.GetInboxHeaderInfo = function(i) return nil, nil, "Auction House", box[i].subject, 0, 0, box[i].daysLeft, #box[i].items end
+    _G.GetInboxInvoiceInfo = function() end
+    _G.GetInboxItem = function(i, j) local it = box[i].items[j] if it then return it.name, 1, nil, it.count end end
+    G.readInbox()
+    check(#L.expired == 1 and L.expired[1].name == "Murkwater Gauntlets" and L.expired[1].key == 9788,
+        "only the sniper's item's expiry is recorded, not your own posts of a crate or an essence")
+    local names = {}
+    for _, it in ipairs((G.items(wall))) do names[it.name] = true end
+    check(names["Murkwater Gauntlets"] and not names["Waylaid Crate: Expert Parts"] and not names["Lesser Nether Essence"],
+        "no empty ledger rows for them")
+    -- ones saved before: dropped when the ledger loads
+    L.expired[#L.expired + 1] = { at = wall - 60, name = "Waylaid Crate: Expert Parts", qty = 1 }
+    G.deMat({ from = "Murkwater Gauntlets", cost = 100, recs = {} }, 10998, "Lesser Astral Essence", 1, wall - 50)
+    L.expired[#L.expired + 1] = { at = wall - 40, name = "Lesser Astral Essence", key = 10998, qty = 1 }
+    G.clean(L, wall)
+    check(#L.expired == 2 and L.expired[1].name == "Murkwater Gauntlets" and L.expired[2].name == "Lesser Astral Essence",
+        "saved expiries of items never bought go; a disenchanted material's stays")
+    _G.GetInboxNumItems, _G.GetInboxHeaderInfo, _G.GetInboxInvoiceInfo, _G.GetInboxItem, _G.AUCTION_EXPIRED_MAIL_SUBJECT = nil, nil, nil, nil, nil
+    ns.realm.ledger = saved
+    G.rebuild()
+    G.changed()
+end
+
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)
