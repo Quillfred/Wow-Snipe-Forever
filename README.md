@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.122.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.123.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1327,6 +1327,12 @@ doesn't need the AH.
 
 - The status cards are 10 px taller and the Next full scan bar sits 4 px from the bottom, under
   the progress line ("3,296 of 28,176 items") instead of across it.
+
+## 0.2.123: the scan card's bar hangs under its text
+
+- The Next full scan bar is now placed 3 px under the progress line itself, rather than a fixed
+  distance from the card's bottom (0.2.122 guessed the font's line height, and the game's is
+  taller): it can no longer cross the text, whatever the font or UI scale.
 
 ## Not yet
 

@@ -8,10 +8,9 @@ local K = ns.Skin
 local ROWS = 8
 local ROW_H = 26
 local WIDTH = 760 -- the window (as wide as the ledger window under it); rows are WIDTH - 24 wide
--- 0.2.122: 72 high (was 62) so the first tile's bar sits under its third line, not across it:
--- label 10 pt from 8 px down, value 17 pt, sub 11 pt end about 60 px down; the bar 64-67 px.
+-- 0.2.122: 72 high (was 62), room for a bar under the first tile's third line
 U.TILES_TOP, U.TILES_H = -(32 + 1), 72 -- under the title bar
-U.BAR_BOTTOM = 4 -- the countdown bar's gap to the tile's bottom
+U.BAR_GAP = 3 -- 0.2.123: the countdown bar hangs this far under the third line, wherever the font puts it
 U.HEAD_TOP = U.TILES_TOP - U.TILES_H - 22 -- the column titles, under the notice line
 -- Deal columns: x offset in the row, width, justify (the icon sits at 4).
 local COLS = {
@@ -102,8 +101,8 @@ local function make()
         end)
     end
     local track = K.fill(tiles[1], { 0.149, 0.165, 0.192, 1 }, "ARTWORK")
-    track:SetPoint("BOTTOMLEFT", 10, U.BAR_BOTTOM)
-    track:SetPoint("BOTTOMRIGHT", -10, U.BAR_BOTTOM)
+    track:SetPoint("TOPLEFT", tiles[1].sub, "BOTTOMLEFT", 0, -U.BAR_GAP)
+    track:SetPoint("RIGHT", tiles[1], "RIGHT", -10, 0)
     track:SetHeight(3)
     tiles[1].track = track
     tiles[1].fill = K.fill(tiles[1], K.C.gold, "OVERLAY")
