@@ -1251,6 +1251,34 @@ function L.minChanged(lowered)
     ns.UI.refresh()
 end
 
+-- deWorstLoss or deLikely changed (the DE risk slider): disenchant deals now over their limit go
+-- at once (checked again, as another deal type may take them); raised, held-back items are
+-- looked at again.
+function L.capChanged(raised)
+    local day = ns.Data.today()
+    for i = #L.list, 1, -1 do
+        local d = L.list[i]
+        if not d.test and d.reason == "disenchant" then
+            local limit, reason = ns.Value.limit(ns.Value.of(d.id, day))
+            local hi = d.unit or 0
+            for _, a in ipairs(d.auctions or {}) do
+                hi = math.max(hi, a.u or 0)
+            end
+            if reason ~= "disenchant" or not limit or hi > limit then
+                remove(d.id)
+                if d.kind ~= "commodity" then
+                    L.candidate(d.id)
+                end
+            end
+        end
+    end
+    if raised then
+        nothing = {}
+        ns.Browse.forgetAll()
+    end
+    ns.UI.refresh()
+end
+
 function L.clear()
     L.list, byId, waiting, queued, hints, hintPrice, meta = {}, {}, {}, {}, {}, {}, {}
 end

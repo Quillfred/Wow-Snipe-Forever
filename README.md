@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.129.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.130.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1409,6 +1409,26 @@ doesn't need the AH.
   disenchanted from one. Before this, your own posts of anything else (a crate, an essence you
   looted) that came back unsold made an empty row in the ledger. Those saved before are dropped
   when the ledger loads.
+
+## 0.2.130: DE risk slider, disenchants cast by hand, why Disenchant next skips an item
+- **DE risk** (`deWorstLoss`, 5g by default), a slider next to Min profit. A disenchant buy pays
+  at most its low roll plus this. The low roll is the fewest of its likeliest material, for example
+  1 Nexus Crystal of 1-2. At 5g, Warbear Helm at 81g 99s (one crystal: 67g 93s) is no deal; at 15g
+  it is. 0: every roll must pay. Greens hardly change (their low dust roll is worth silver).
+  A move takes effect at once: disenchant deals over the new cap leave the list, and raising it
+  looks at held-back items again.
+- **The rolls on a disenchant deal's hover**, and in `/snipe price`: the likeliest result, what its
+  fewest and most give after the AH cut, what each makes or loses at the deal's price, and whether
+  the low roll's loss is within DE risk.
+- **Min profit slider**: 0 to 5g in 25s steps (higher with `/snipe set minProfit`).
+- **Disenchants you cast yourself** are recorded like Disenchant next's, when the item is one the
+  sniper bought: the item being disenchanted is the one the game locks in your bags as the cast
+  starts. Its materials and their sales then show on its ledger row.
+- **Post next says why Disenchant next didn't take an item bought to disenchant**: disenchant
+  value not known right now, a vendor pays as much, a resale is worth more, it failed twice, or
+  you don't know Disenchant.
+- **Ironfeather Leggings** (disenchanted by hand on Dec 9) are fixed once in the ledger: the
+  disenchant and the Nexus Crystal's sale (67g 68s 75c after the cut) from its mail.
 
 ## Not yet
 

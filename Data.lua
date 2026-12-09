@@ -35,6 +35,7 @@ D.SETTINGS = {
     disenchant = { 1, 0, 1 }, -- 1: value gear by its disenchant result (needs SkillRoute)
     deMinProfit = { 2000, 0, P.MAX_PRICE }, -- copper per disenchant deal (20s)
     deLikely = { 1, 0, 1 }, -- 1: a disenchant buy must pay for itself in the likeliest outcome alone
+    deWorstLoss = { 50000, 0, P.MAX_PRICE }, -- copper a disenchant buy may lose on its low roll (5g; the DE risk slider)
     minConfidence = { 0, 0, 99 }, -- percent: a resale under this confidence is no deal (0: off)
     deSellDays = { 2, 0.5, 30 }, -- buy for disenchanting at most what the material's sales take in this many days
     onePress = { 1, 0, 1 }, -- 1: a commodity is confirmed when its quote arrives, if still a deal (0: press again)
@@ -328,6 +329,13 @@ function D.load(raw, day)
                 end
             end
             r.ledger = ns.Ledger.clean(r.ledger, time())
+            -- 0.2.129, once: a disenchant cast by hand before those were recorded (Ledger.repairHandDE)
+            if not r.handDE then
+                if ns.Ledger.repairHandDE(r.ledger) then
+                    notes[#notes + 1] = "Ironfeather Leggings: its disenchant by hand and its Nexus Crystal's sale added to the ledger"
+                end
+                r.handDE = true
+            end
             if type(r.peak) ~= "table" or not P.finite(r.peak.total) or not P.finite(r.peak.at) then
                 r.peak = nil
             end

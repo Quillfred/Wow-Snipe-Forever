@@ -3,7 +3,9 @@
 -- secure macro button ("/cast Disenchant" then "/use bag slot"); its macro is only changed out of
 -- combat, and picked again just before each press so it never points at a moved item.
 -- A disenchant (UNIT_SPELLCAST_SUCCEEDED) takes the item out of the ledger's stock, with its
--- disenchant value at that moment.
+-- disenchant value at that moment. One you cast yourself counts the same (0.2.129): when the cast
+-- starts, the item it is on is the locked one in your bags; if the sniper bought it, its
+-- disenchant and materials are recorded as a press's would be.
 local _, ns = ...
 local P, V = ns.Pricing, ns.Value
 local E = {}
@@ -12,12 +14,14 @@ ns.DE = E
 E.SPELL = 13262 -- Disenchant
 E.ARMED_SECS = 10 -- a cast this long after the press is that press's disenchant
 E.MAX_FAILS = 2 -- an item whose disenchant failed this often is skipped (skill too low, can't be)
+E.HAND_SECS = 10 -- a hand cast's success this long after its start is that cast's
 E.LOOT_SECS = 60 -- materials looted this long after a disenchant are its (auto loot or by hand)
 E.batch = nil -- the last disenchant's materials: { at, from, cost, mats, recs } (Ledger.deMat)
 
 local button
 E.next = nil -- { bag, slot, id, name, de, resale, buy }
 E.armed = nil -- what the last press set out to disenchant: { ..., at }
+E.hand = nil -- a Disenchant you cast yourself on an item the sniper bought: { next, at }
 E.stats = { done = 0, value = 0, scans = 0, ms = 0, failed = 0 }
 local dirty = true -- bags or the ledger changed: pick again
 
@@ -74,6 +78,35 @@ function E.worth(id, key, cost)
         return nil
     end
     return v.de, resale
+end
+
+-- Why Disenchant next doesn't take a buy (nil: it would): Post next says it for one bought to
+-- disenchant (0.2.129).
+function E.whyNot(b)
+    if not E.known() then
+        return "you don't know Disenchant"
+    end
+    if not (b.id and V.isGear(b.id)) then
+        return "it isn't gear"
+    end
+    if (b.deFails or 0) >= E.MAX_FAILS then
+        return ("disenchanting it failed %d times"):format(b.deFails)
+    end
+    local v = V.of(b.id, ns.Data.today(), b.key ~= b.id and b.key or nil)
+    if v.poor then
+        return "it's a grey"
+    end
+    if not v.de then
+        return "its disenchant value isn't known right now (SkillRoute or material prices)"
+    end
+    if (v.vendor or 0) >= v.de then
+        return ("a vendor pays %s, as much as disenchanting (%s)"):format(ns.money(v.vendor), ns.money(v.de))
+    end
+    local de, resale = E.worth(b.id, b.key, b.cost / b.qty)
+    if not de then
+        return ("a resale (%s) is worth more than disenchanting (%s)"):format(ns.money(resale or 0), ns.money(v.de))
+    end
+    return nil
 end
 
 -- The sniper's unsold gear buys still in the bags whose disenchant value wins; the best first.
@@ -225,16 +258,76 @@ function E.onCombatEnd()
     end
 end
 
-function E.onCast(unit, spellID, ok)
+-- The locked items in the bags (one being disenchanted is locked while the cast runs).
+local function locked()
+    local out = {}
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, numSlots(bag) or 0 do
+            local isLocked, id, link
+            if C_Container and C_Container.GetContainerItemInfo then
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info then
+                    isLocked, id, link = info.isLocked, info.itemID, info.hyperlink
+                end
+            elseif GetContainerItemInfo then
+                local _, _, l, _, _, _, lk, _, _, i = GetContainerItemInfo(bag, slot)
+                isLocked, id, link = l, i, lk
+            end
+            if isLocked and id then
+                out[#out + 1] = { bag = bag, slot = slot, id = id, link = link }
+            end
+        end
+    end
+    return out
+end
+
+-- UNIT_SPELLCAST_START: a Disenchant not started by the button; on an item the sniper bought?
+function E.onCastStart(unit, spellID)
     if unit ~= "player" or spellID ~= E.SPELL then
         return
     end
     local a = E.armed
-    if not a or GetTime() - a.at > E.ARMED_SECS then
-        return -- a disenchant not started by this button
+    if a and GetTime() - a.at <= E.ARMED_SECS then
+        return -- the button's own cast
     end
-    E.armed = nil
+    E.hand = nil
+    local l = ns.realm and ns.realm.ledger
+    if not l then
+        return
+    end
+    for _, it in ipairs(locked()) do
+        local name = ns.Ledger.linkName(it.link)
+        for _, b in ipairs(l.buys) do
+            if b.left > 0 and b.id == it.id and (not name or b.name == name) then
+                local v = V.of(b.id, ns.Data.today(), b.key ~= b.id and b.key or nil)
+                E.hand = { at = GetTime(), next = { bag = it.bag, slot = it.slot, id = b.id, name = b.name,
+                    de = v.de or 0, buy = b } }
+                return
+            end
+        end
+    end
+end
+
+function E.onCast(unit, spellID, ok)
+    if unit ~= "player" or spellID ~= E.SPELL then
+        return
+    end
+    local a, byHand = E.armed, false
+    if not a or GetTime() - a.at > E.ARMED_SECS then
+        a, byHand = E.hand, true
+        if not a or GetTime() - a.at > E.HAND_SECS then
+            return -- a disenchant of something the sniper didn't buy
+        end
+    end
+    if byHand then
+        E.hand = nil
+    else
+        E.armed = nil
+    end
     local n, b = a.next, a.next.buy
+    if ok and b.left <= 0 then
+        return -- sold or disenchanted since
+    end
     if ok then
         -- its materials arrive as loot just after: they go into the ledger at this item's cost
         E.batch = { at = GetTime(), from = n.name, cost = math.floor(b.cost / b.qty + 0.5),
@@ -243,7 +336,10 @@ function E.onCast(unit, spellID, ok)
         b.de, b.deValue = (b.de or 0) + 1, (b.deValue or 0) + n.de
         E.stats.done, E.stats.value = E.stats.done + 1, E.stats.value + n.de
         ns.Ledger.changed()
-        ns.UI.status(("disenchanted %s (worth about %s)"):format(n.name, ns.money(n.de)))
+        ns.UI.status(("disenchanted %s (worth about %s)%s"):format(n.name, ns.money(n.de),
+            byHand and ", cast by hand" or ""))
+    elseif byHand then
+        return -- your own cast failed: nothing to skip next time
     else
         b.deFails = (b.deFails or 0) + 1
         E.stats.failed = E.stats.failed + 1

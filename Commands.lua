@@ -22,7 +22,8 @@ C.LIST = {
     { "/snipe gate", "How the resale rules sort this realm's versions: priced, past the sales gate, held." },
     { "/snipe mem", "Memory: this addon's share and what its saved data holds." },
     { "/snipe filtertest", "Send two test browse searches to check the AH's filters." },
-    { "/snipe set [name value]", "List every setting, or change one (e.g. /snipe set minProfit 50000)." },
+    { "/snipe set [name value]", "List every setting, or change one (e.g. /snipe set minProfit 50000). "
+        .. "deWorstLoss: the most a disenchant buy may lose on its low roll, in copper (the DE risk slider)." },
     { "/snipe reset yes", "Wipe this realm's price history." },
 }
 

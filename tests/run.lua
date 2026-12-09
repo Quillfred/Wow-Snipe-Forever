@@ -2833,10 +2833,7 @@ end
 -- 0.2.46: a minimum-profit slider in the window; a new minimum takes effect at once.
 do
     local Dl, B, st = ns.Deals, ns.Browse, ns.db.settings
-    local slider
-    for _, f in ipairs(frames) do
-        if f.scripts.OnValueChanged then slider = f end
-    end
+    local slider = ns.UI.minSlider
     local shown = {}
     slider.SetValue = function(_, v) shown.value = v end
     slider.SetMinMaxValues = function(_, lo, hi) shown.lo, shown.hi = lo, hi end
@@ -2854,16 +2851,17 @@ do
     local d = Dl.get(MG)
     check(d and d.profit > 30000 and d.profit < 40000, "a deal of about 3g40")
     slider.scripts.OnValueChanged(slider, 52300)
-    check(st.minProfit == 50000, "the slider sets minProfit, in 50s steps")
+    check(st.minProfit == 52500, "the slider sets minProfit, in 25s steps")
     check(not Dl.get(MG), "a raised minimum drops the deals under it at once")
     B.remember(GEAR, 777)
     slider.scripts.OnValueChanged(slider, 10000)
     check(st.minProfit == 10000 and B.fresh(GEAR, 777), "a lowered minimum: items held back are checked again")
     SlashCmdList.FOREVERSNIPER("set minProfit 300000")
     check(st.minProfit == 300000 and shown.value == 300000 and shown.hi == 300000,
-        "/snipe set moves the slider (its range grows past 20g)")
+        "/snipe set moves the slider (its range grows past 5g)")
     SlashCmdList.FOREVERSNIPER("set minProfit 20000")
-    check(shown.value == 20000 and shown.hi == ns.UI.MIN_TOP, "back under 20g: the usual range")
+    check(shown.value == 20000 and shown.hi == ns.UI.MIN_TOP and ns.UI.MIN_TOP == 50000 and ns.UI.MIN_STEP == 2500,
+        "back under 5g: the usual range, 0 to 5g")
     -- 0.2.51: green weapons and armour are back on the slider (greenMinProfit is gone)
     local V = ns.Value
     st.minProfit = 10000
@@ -8289,6 +8287,211 @@ do -- 0.2.129: expiry mails of items the sniper never bought are not the ledger'
     ns.realm.ledger = saved
     G.rebuild()
     G.changed()
+end
+
+do -- 0.2.129: DE risk (deWorstLoss): a disenchant buy's low roll may lose at most this much
+    local P, V, U, Dl = ns.Pricing, ns.Value, ns.UI, ns.Deals
+    local row = P.deLikelyRow({ { 1, 0.75, 2, 3 }, { 2, 0.25, 1, 1 } }, function(m) return m == 1 and 1000 or 40000 end)
+    check(row.mat == 1 and row.lo == 2 and row.hi == 3 and row.per == 1000 and row.chance == 0.75 and row.v == 2500,
+        "the likeliest outcome: its material, fewest, most and price")
+    local tie = P.deLikelyRow({ { 2, 0.5, 1, 1 }, { 1, 0.5, 1, 1 } }, function(m) return m == 1 and 1000 or 40000 end)
+    check(tie.mat == 1, "equally likely: the one worth less (as deLikely)")
+    local s = {}
+    for k, v in pairs(ns.db.settings) do s[k] = v end
+    check(ns.Data.SETTINGS.deWorstLoss[1] == 50000, "5g by default")
+    -- Warbear Helm: 1-2 Nexus Crystal (always), 67g 92s 50c each after the cut
+    s.dePct, s.deLikely, s.deWorstLoss = 0.85, 1, 50000
+    local v = { vendor = 0, de = 1018875, deLikely = 1018875, deLow = 679250, day = today }
+    local lim, reason = V.judge(v, s)
+    check(lim == 679250 + 50000 and reason == "disenchant", "capped at the low roll plus 5g: 72g 92s 50c")
+    s.deWorstLoss = 150000
+    lim = V.judge(v, s)
+    check(lim == 829250, "15g: an 81g 99s helm can be bought (its low roll loses 14g 06s)")
+    s.deWorstLoss = 0
+    check(V.judge(v, s) == 679250, "0: every roll must pay")
+    s.deWorstLoss, s.deLikely = 50000, 0
+    check(V.judge(v, s) == 729250, "with deLikely off the low roll still caps it")
+    v.deLow = nil
+    check(V.judge(v, s) == math.floor(1018875 * 0.85), "low roll unknown: no cap from it")
+    s.deLikely = 1
+    v.deLow, v.deLikely = 2000, 2500 -- greens: a 2-3 dust roll; the likely cap stays the tighter
+    v.de = 11875
+    check(V.judge(v, s) == 2499, "a green: its dust roll is within 5g, the likely outcome still caps it")
+    -- from SkillRoute's loot: V.of carries the low roll; /snipe price and the deal's hover show the rolls
+    local HELM, CRY = 19950, 20725
+    local savedC, savedH = ns.realm.items[CRY], ns.realm.items[HELM]
+    local day = ns.Data.today()
+    local hh = {}
+    for d = day - 4, day do hh[d] = { p = { 715000 }, s = { 0.1 } } end
+    ns.realm.items[CRY], ns.realm.items[HELM] = hh, nil
+    local realSR, realName = _G.SkillRouteAPI, C_Item and C_Item.GetItemNameByID
+    _G.SkillRouteAPI = { version = 1, DisenchantOf = function(id) return id == HELM and 9 or nil end,
+        NeverDisenchant = function() return false end,
+        DisenchantLoot = function(k) return k == 9 and { { CRY, 1, 1, 2 } } or nil end, AHPrice = function() return nil end }
+    _G.C_Item = _G.C_Item or {}
+    C_Item.GetItemNameByID = function(id) return id == CRY and "Nexus Crystal" or nil end
+    ns.Data.clearCache(); V.clear()
+    local vv = V.of(HELM, day)
+    local per = math.floor(715000 * 0.95)
+    check(vv.deLow == per and V.deRoll(HELM).hi == 2, "V.of: the low roll is one crystal after the cut")
+    local lines = U.rollLines(HELM, 819900)
+    local text = table.concat(lines, "\n")
+    check(lines[1]:find("likeliest result %(100%%%): 1%-2 x Nexus Crystal") and text:find("1 x: 67g 92s (-14g 06s)", 1, true)
+        and text:find("2 x: 135g 85s (+53g 86s)", 1, true) and text:find("low roll loses 14g 06s: over DE risk 5g 00s", 1, true),
+        "the rolls, what each makes or loses, and the cap:\n" .. text)
+    ns.db.settings.deWorstLoss, ns.db.settings.dePct = 150000, 0.85
+    check(table.concat(U.rollLines(HELM, 819900), "\n"):find("within DE risk 15g 00s", 1, true), "within the cap: allowed")
+    check(table.concat(U.rollLines(HELM), "\n"):find("a buy may pay up to 82g 92s", 1, true), "no price: what a buy may pay")
+    local said = {}
+    local realPrint = ns.print
+    ns.print = function(m) said[#said + 1] = m end
+    SlashCmdList.FOREVERSNIPER("price " .. HELM)
+    ns.print = realPrint
+    check(table.concat(said, "\n"):find("1 x: 67g 92s", 1, true), "/snipe price shows the rolls")
+    -- the slider: 50s steps, at once: a deal over the new cap leaves; raised, held-back items come back
+    ns.db.settings.deWorstLoss = 50000
+    U.syncSettings()
+    local held = 0
+    local realForget = ns.Browse.forgetAll
+    ns.Browse.forgetAll = function() held = held + 1 end
+    Dl.clear()
+    items[HELM] = { name = "Warbear Helm", vendor = 25199, gearLevel = 56, classID = 4, quality = 4 }
+    ns.db.settings.deWorstLoss = 150000
+    searchResults[HELM] = { item = { { 819900, 1, 9950 } } }
+    Dl.check(HELM, true)
+    tick(10)
+    local d = Dl.get(HELM)
+    check(d and d.reason == "disenchant" and d.unit == 819900, "at 15g the helm at 81g 99s is a disenchant deal")
+    local tipLines = {}
+    local realTip = _G.GameTooltip
+    _G.GameTooltip = setmetatable({ AddLine = function(_, t) tipLines[#tipLines + 1] = t end, SetText = function() end },
+        { __index = function() return function() end end })
+    local r1 = U.rows()[1]
+    U.fillRow(r1, d)
+    r1.frame.scripts.OnEnter(r1.frame)
+    r1.frame.scripts.OnLeave(r1.frame)
+    _G.GameTooltip = realTip
+    check(table.concat(tipLines, "\n"):find("low roll loses", 1, true), "the deal's hover shows its rolls")
+    local cands = {}
+    local realCand = Dl.candidate
+    Dl.candidate = function(id) cands[#cands + 1] = id end
+    U.riskSlider.scripts.OnValueChanged(U.riskSlider, 201300)
+    check(ns.db.settings.deWorstLoss == 200000 and Dl.get(HELM) and held == 1, "raised to 20g: the helm stays, held items looked at again")
+    U.riskSlider.scripts.OnValueChanged(U.riskSlider, 52000)
+    check(ns.db.settings.deWorstLoss == 50000 and not Dl.get(HELM) and cands[1] == HELM and held == 1,
+        "lowered to 5g: the helm leaves at once, checked again")
+    Dl.candidate, ns.Browse.forgetAll = realCand, realForget
+    ns.db.settings.deWorstLoss = 50000
+    _G.SkillRouteAPI, C_Item.GetItemNameByID = realSR, realName
+    ns.realm.items[CRY], ns.realm.items[HELM] = savedC, savedH
+    ns.Data.clearCache(); V.clear(); Dl.clear()
+end
+
+do -- 0.2.129: a Disenchant you cast yourself on an item the sniper bought is recorded too
+    local E, G = ns.DE, ns.Ledger
+    local led = ns.realm.ledger
+    ns.realm.ledger = G.clean(nil, wall)
+    local L = ns.realm.ledger
+    G.bought(252486, 252486, "Ironfeather Leggings", 2, 1439994, "disenchant", wall - 60)
+    local bags = { [0] = {}, {}, {}, {}, {} }
+    local realC, realIPS = _G.C_Container, _G.IsPlayerSpell
+    _G.IsPlayerSpell = function(id) return id == 13262 end
+    _G.NUM_BAG_SLOTS = 4
+    _G.C_Container = { GetContainerNumSlots = function(b) return bags[b] and 16 or 0 end,
+        GetContainerItemInfo = function(b, sl) return bags[b] and bags[b][sl] end }
+    local link = "|cffa335ee|Hitem:252486::::::::|h[Ironfeather Leggings]|h|r"
+    bags[0][2] = { itemID = 9999, hyperlink = "|Hitem:9999|h[Rock]|h", isLocked = true } -- on the cursor: not ours
+    bags[1][4] = { itemID = 252486, hyperlink = link, isLocked = true }
+    E.armed = nil
+    fire("UNIT_SPELLCAST_START", "player", "c1", 13262)
+    check(E.hand and E.hand.next.buy == L.buys[1] and E.hand.next.bag == 1 and E.hand.next.slot == 4,
+        "the cast's item: the locked one the sniper bought")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c1", 13262)
+    check(L.buys[1].left == 1 and L.buys[1].de == 1 and E.batch and E.batch.from == "Ironfeather Leggings"
+        and ns.UI.statusText():find("cast by hand", 1, true) and not E.hand, "recorded as a press's disenchant")
+    -- its loot goes in at the item's cost
+    _G.LOOT_ITEM_SELF, _G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
+    E.batch.mats = { [20725] = true }
+    fire("CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:20725::::::::|h[Nexus Crystal]|h|r.")
+    check(L.mats[1] and L.mats[1].name == "Nexus Crystal" and L.mats[1].cost == 719997, "its crystal at the leggings' cost")
+    -- a failed hand cast counts no failure; another item's, or a stale start, is not recorded
+    fire("UNIT_SPELLCAST_START", "player", "c2", 13262)
+    fire("UNIT_SPELLCAST_FAILED", "player", "c2", 13262)
+    check(L.buys[1].left == 1 and not L.buys[1].deFails, "your own failed cast: nothing counted")
+    bags[1][4].isLocked = false
+    fire("UNIT_SPELLCAST_START", "player", "c3", 13262)
+    check(E.hand == nil, "nothing of the sniper's locked: not tracked")
+    bags[1][4].isLocked = true
+    fire("UNIT_SPELLCAST_START", "player", "c4", 13262)
+    clock = clock + E.HAND_SECS + 1
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c4", 13262)
+    check(L.buys[1].left == 1, "a success long after its start: not that cast")
+    -- the button's own cast is left to the button
+    E.hand = nil
+    E.armed = { at = GetTime(), next = { name = "Ironfeather Leggings", id = 252486, de = 5, buy = L.buys[1] } }
+    fire("UNIT_SPELLCAST_START", "player", "c5", 13262)
+    check(E.hand == nil, "a press's cast: not taken as a hand cast")
+    E.armed = nil
+    -- Post next says why Disenchant next didn't take a buy made to disenchant
+    local realOf, realWorth, realGear = ns.Value.of, E.worth, ns.Value.isGear
+    local val = { de = nil, vendor = 33639 }
+    ns.Value.of = function() return val end
+    ns.Value.isGear = function() return true end
+    check(E.whyNot(L.buys[1]):find("disenchant value isn't known", 1, true), "value unknown: said so")
+    val.de = 30000
+    check(E.whyNot(L.buys[1]):find("a vendor pays 3g 36s", 1, true), "a vendor pays as much")
+    val.de, val.market = 1000000, 729896
+    E.worth = function() return nil, 691719 end
+    check(E.whyNot(L.buys[1]):find("a resale (69g 17s) is worth more than disenchanting (100g 00s)", 1, true), "resale wins")
+    E.worth = function() return 1000000 end
+    check(E.whyNot(L.buys[1]) == nil, "Disenchant next takes it: no reason")
+    L.buys[1].deFails = 2
+    check(E.whyNot(L.buys[1]):find("failed 2 times", 1, true), "failed twice")
+    L.buys[1].deFails = nil
+    _G.IsPlayerSpell = function() return false end
+    check(E.whyNot(L.buys[1]) == "you don't know Disenchant", "spell not known")
+    _G.IsPlayerSpell = function(id) return id == 13262 end
+    -- the held reason carries it
+    E.worth = function() return nil, 691719 end
+    local n = { bag = 1, slot = 4, id = 252486, key = 252486, name = "Ironfeather Leggings", qty = 1, costPer = 719997,
+        deWhy = E.whyNot(L.buys[1]) }
+    local c = ns.Sell.price(n, { kind = "item", rows = { { u = 720000, c = 1, link = link } } })
+    check(c.why and c.why:find("under your floor", 1, true) and c.why:find("bought to disenchant, not offered for it: a resale", 1, true),
+        "held under its floor: and why Disenchant next didn't take it: " .. tostring(c.why))
+    ns.Value.isGear = function() return false end
+    check(E.whyNot(L.buys[1]) == "it isn't gear", "not gear")
+    ns.Value.of, E.worth, ns.Value.isGear = realOf, realWorth, realGear
+    _G.C_Container, _G.IsPlayerSpell = realC, realIPS
+    ns.realm.ledger = led
+    G.rebuild()
+end
+
+do -- 0.2.129, once: the Ironfeather Leggings disenchanted by hand, and its crystal's sale
+    local G = ns.Ledger
+    local h = G.HAND_DE
+    local function book(left, seen)
+        return { buys = { { at = h.buyAt, id = h.buyId, key = h.buyId, name = "Ironfeather Leggings", qty = 1, left = left,
+            cost = 719997, reason = "disenchant" } }, mats = {}, sales = { { at = h.buyAt + 100000, name = "Later", qty = 1,
+            net = 1, matched = 1, cost = 1 } }, expired = {}, posts = {}, seen = seen }
+    end
+    local l = book(1, { ["s|Nexus Crystal|712500|1"] = { h.buyAt + 39600 } })
+    check(G.repairHandDE(l), "repaired")
+    local b, m, sale = l.buys[1], l.mats[1], l.sales[1]
+    check(b.left == 0 and b.de == 1 and m.name == "Nexus Crystal" and m.from == "Ironfeather Leggings" and m.cost == 719997
+        and m.left == 0, "the leggings disenchanted into one crystal at their cost")
+    check(sale.name == "Nexus Crystal" and sale.net == 676875 and sale.cost == 719997 and sale.deN == 1
+        and sale.at == h.buyAt + 39600 and l.sales[2].name == "Later", "the crystal's sale at its net, in time order")
+    check(not G.repairHandDE(l), "only once (no longer unsold)")
+    check(not G.repairHandDE(book(1, {})), "no sale mail: nothing made up")
+    check(not G.repairHandDE(book(0, { ["s|Nexus Crystal|712500|1"] = { h.buyAt + 39600 } })), "already sold: left alone")
+    local cleaned = G.clean(l, h.buyAt + 86400)
+    check(#cleaned.sales == 2 and #cleaned.mats == 1 and cleaned.buys[1].de == 1, "the repaired records pass the ledger's checks")
+    local saved = ns.realm.ledger
+    ns.realm.ledger = cleaned
+    local row
+    for _, it in ipairs((G.items(h.buyAt + 86400))) do if it.name == "Ironfeather Leggings" then row = it end end
+    check(row and row.de == 1 and row.left == 0, "its row: disenchanted, nothing unsold")
+    ns.realm.ledger = saved
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

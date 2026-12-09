@@ -555,6 +555,9 @@ handlers.PLAYER_REGEN_ENABLED = function()
     ns.DE.onCombatEnd()
 end
 
+handlers.UNIT_SPELLCAST_START = function(unit, _, spellID)
+    ns.DE.onCastStart(unit, spellID)
+end
 handlers.UNIT_SPELLCAST_SUCCEEDED = function(unit, _, spellID)
     ns.DE.onCast(unit, spellID, true)
 end
@@ -816,6 +819,9 @@ local function priceReport(id, arg, out)
     out(("  vendor %s%s, disenchant %s"):format(ns.money(v.vendor or 0), (ns.noVendor(id) or gs == false)
         and " (no merchant buys it)" or gs == nil and v.vendor and v.vendor > 0 and " (game tooltip: not known)" or "",
         v.de and ns.money(v.de) or "-"))
+    for _, line in ipairs(v.de and ns.UI.rollLines(id) or {}) do
+        out("  " .. line)
+    end
     if gs == nil and v.vendor and v.vendor > 0 then
         -- why not known: what the tooltip data holds
         local TI = C_TooltipInfo
@@ -1244,6 +1250,8 @@ function ns.settingChanged(name, old)
             ns.Browse.forgetAll()
         end
         ns.Deals.minChanged(old ~= nil and v < old)
+    elseif name == "deWorstLoss" or name == "deLikely" then
+        ns.Deals.capChanged(old == nil or v > old)
     end
     ns.UI.syncSettings()
 end

@@ -9,6 +9,7 @@ ns.Value = V
 local deCache = {} -- item id -> disenchant value or false; cleared after each full scan
 local deMainCache = {} -- item id -> { material, units per item } of its most valuable material
 local deLikelyCache = {} -- item id -> what its likeliest disenchant outcome gives (false: unpriced)
+local deRowCache = {} -- item id -> its likeliest outcome (P.deLikelyRow; false: none)
 local deMatsCache = {} -- item id -> { [material id] = true }: what disenchanting it can give
 
 local versionIndex -- item id -> its version price keys ("id:of the X"), built once per full scan
@@ -16,7 +17,7 @@ local cheapest = {} -- item id -> the valuation of its cheapest trusted version,
 
 function V.clear()
     deCache, deMainCache, deMatsCache, versionIndex, cheapest = {}, {}, {}, nil, {}
-    deLikelyCache = {}
+    deLikelyCache, deRowCache = {}, {}
 end
 
 -- SkillRoute's read-only interface (SkillRouteAPI, version 1), when it is loaded.
@@ -125,6 +126,7 @@ function V.de(id, day)
         local mat, per = P.deMain(loot, price)
         deMainCache[id] = mat and { mat, per } or nil
         deLikelyCache[id] = P.deLikely(loot, price) or false
+        deRowCache[id] = P.deLikelyRow(loot, price) or false
     end
     return v
 end
@@ -135,6 +137,11 @@ function V.deLikely(id)
 end
 
 -- The materials disenchanting an item can give ({ [id] = true }), or nil when not known.
+-- The likeliest disenchant outcome of an item (P.deLikelyRow; nil: unknown; V.de first).
+function V.deRoll(id)
+    return deRowCache[id] or nil
+end
+
 function V.deMats(id)
     if deMatsCache[id] == nil then
         V.de(id, ns.Data.today())
@@ -494,6 +501,8 @@ function V.of(id, day, pk)
         deMat, dePer = V.deMain(id)
     end
     local deLikely = de and V.deLikely(id)
+    local row = de and V.deRoll(id)
+    local deLow = row and row.per and math.floor(row.lo * row.per) or nil
     local poor = ns.isPoor(id)
     -- No vendor deal when no merchant buys it (noSell, from the bags), or when its AH price stays
     -- under its vendor price (the days' median, over NOSELL_SCANS scans or more): sellers would
@@ -506,7 +515,7 @@ function V.of(id, day, pk)
     return { id = id, market = market, why = why, relist = relist, held = why == "held" and held or nil,
         m = m, rate = rate, rate7 = rate7, rateFast = rateFast, postExpired = postExpired, watched = m and m.watched,
         sellThrough = st, vendor = vendor, noVendor = noVendor, de = de,
-        deMat = deMat, dePer = dePer, deLikely = deLikely, deSingle = de and V.deSingle(id) or nil, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
+        deMat = deMat, dePer = dePer, deLikely = deLikely, deLow = deLow, deSingle = de and V.deSingle(id) or nil, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
         flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }
 end
@@ -545,6 +554,12 @@ function V.judge(v, s)
     -- deLikely on: a disenchant buy pays for itself in the likeliest outcome alone (an item that
     -- mostly gives dust is not bought on the odd essence); unknown likely outcome: no disenchant
     local deCap = s.deLikely == 1 and (v.deLikely and v.deLikely - 1 or 0) or nil
+    -- 0.2.129: the likeliest outcome's low roll (its fewest) may lose at most deWorstLoss: a 1-2
+    -- crystal item is not bought where one crystal loses more than that
+    if v.deLow then
+        local w = v.deLow + s.deWorstLoss
+        deCap = deCap and math.min(deCap, w) or w
+    end
     while true do
         local limit, reason, worth = P.buyLimit(market, v.vendor, s, de, noVendor, deCap)
         -- a vendor deal only for what a merchant buys: the game's tooltip says (ns.gameSells),

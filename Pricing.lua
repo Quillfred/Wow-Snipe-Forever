@@ -663,15 +663,23 @@ end
 -- What the likeliest outcome of a disenchant gives (its material at its average count; of equally
 -- likely outcomes the one worth least). nil when its material is unpriced.
 function P.deLikely(loot, price)
+    local b = P.deLikelyRow(loot, price)
+    return b and b.v and floor(b.v) or nil
+end
+
+-- The likeliest outcome itself: { mat, chance, lo, hi (how many of it), per (one's price, nil:
+-- unpriced), v (its average value) }; on a tie of chances the one worth less. Its low roll, lo x
+-- per, is what deWorstLoss is measured from (0.2.129).
+function P.deLikelyRow(loot, price)
     local best
     for _, r in ipairs(loot or {}) do
         local p = price(r[1])
         local v = p and (r[3] + r[4]) / 2 * p
-        if not best or r[2] > best[1] or (r[2] == best[1] and (v or -1) < (best[2] or -1)) then
-            best = { r[2], v }
+        if not best or r[2] > best.chance or (r[2] == best.chance and (v or -1) < (best.v or -1)) then
+            best = { mat = r[1], chance = r[2], lo = r[3], hi = r[4], per = p, v = v }
         end
     end
-    return best and best[2] and floor(best[2]) or nil
+    return best
 end
 
 -- The material that carries most of a disenchant's value, and how many of it one item yields on

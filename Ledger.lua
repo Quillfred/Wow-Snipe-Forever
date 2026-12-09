@@ -1077,6 +1077,39 @@ function G.items(now)
     return list, t
 end
 
+-- 0.2.129, once: Ironfeather Leggings (bought 2026-12-09 06:17) was disenchanted by hand before
+-- hand casts were recorded, into 1 Nexus Crystal, which sold for 71g 25s (its mail is in `seen`).
+-- Both go into the ledger as a recorded disenchant would have put them. Only that exact buy.
+G.HAND_DE = { buyId = 252486, buyAt = 1796797078, mat = 20725, matName = "Nexus Crystal", bid = 712500 }
+local function insertByTime(list, rec)
+    local i = #list + 1
+    while i > 1 and list[i - 1].at > rec.at do
+        i = i - 1
+    end
+    table.insert(list, i, rec)
+end
+function G.repairHandDE(l)
+    local h = G.HAND_DE
+    local buy
+    for _, b in ipairs(l.buys) do
+        if b.id == h.buyId and b.at == h.buyAt and b.qty == 1 and b.left == 1 and not b.de then
+            buy = b
+        end
+    end
+    local sent = buy and l.seen and l.seen[("s|%s|%d|1"):format(h.matName, h.bid)]
+    sent = sent and sent[#sent]
+    if not (sent and sent >= buy.at) then
+        return false
+    end
+    local net = h.bid - math.floor(h.bid * P.AH_CUT + 0.5)
+    buy.left, buy.de, buy.deValue = 0, 1, net
+    insertByTime(l.mats, { at = buy.at, id = h.mat, key = h.mat, name = h.matName, qty = 1, left = 0, cost = buy.cost,
+        from = buy.name })
+    insertByTime(l.sales, { at = sent, name = h.matName, key = h.mat, qty = 1, net = net, matched = 1, cost = buy.cost,
+        deN = 1, deCost = buy.cost })
+    return true -- (Core rebuilds the outcomes after loading)
+end
+
 -- Drop records older than KEEP_DAYS; check every saved record (Data.load calls this per realm).
 function G.clean(l, now)
     if type(l) ~= "table" then

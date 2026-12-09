@@ -192,7 +192,8 @@ function S.candidates()
                     units[name] = units[name] - qty
                     local b = buys[1]
                     out[#out + 1] = { bag = bag, slot = slot, id = id, link = link, name = name, buy = b, key = b.key,
-                        qty = qty, loc = loc, at = b.at, costPer = b.cost / b.qty, de = b.from ~= nil or nil }
+                        qty = qty, loc = loc, at = b.at, costPer = b.cost / b.qty, de = b.from ~= nil or nil,
+                        deWhy = b.reason == "disenchant" and ns.DE.whyNot(b) or nil }
                 end
             end
         end
@@ -308,6 +309,9 @@ function S.price(n, res)
         why = ("%s %s, under your floor %s"):format(c.lowest and "the cheapest is" or "nothing listed; market value",
             ns.money(c.lowest or price), ns.money(c.floor))
         price = nil
+    end
+    if why and n.deWhy then
+        why = why .. "; bought to disenchant, not offered for it: " .. n.deWhy
     end
     c.price, c.why = price, why
     if why then
@@ -740,9 +744,10 @@ function S.postText()
     if not n.price then
         return ("%s: |cff888888checking the price|r"):format(n.name)
     end
-    return ("%s%s at %s%s%s"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name, ns.money(n.price),
+    return ("%s%s at %s%s%s%s"):format(n.qty > 1 and (n.qty .. " x ") or "", n.name, ns.money(n.price),
         n.lowest and (n.own and " (your own is cheapest)" or (" (lowest %s)"):format(ns.money(n.lowest)))
-            or " (none listed: market)", S.dumpText(n.dump))
+            or " (none listed: market)", S.dumpText(n.dump),
+        n.deWhy and (" |cff888888(bought to disenchant: %s)|r"):format(n.deWhy) or "")
 end
 
 function S.cancelText()

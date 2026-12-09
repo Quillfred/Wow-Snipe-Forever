@@ -26,14 +26,17 @@ local COLS = {
 U.COLS = COLS
 U.ROUND_SLOW = 5 -- seconds a round runs before its tile says what it waits for
 U.BUY_W, U.BUY_RIGHT = 44, 4 -- the Buy button: its width and its gap to the row's right edge
-local frame, statusText, rows, startBtn, minSlider, minLabel, missedText, headName, tiles, noticeText, keyText
+local frame, statusText, rows, startBtn, minSlider, minLabel, riskSlider, riskLabel, missedText, headName, tiles, noticeText, keyText
 local offset = 0 -- deals scrolled past (mouse wheel over the list)
 -- While the cursor is over a deal row (0.2.109): that row and the rows above it keep their deals,
 -- so what you read is what you click. { n = rows held, deals = {...}, past = ids scrolled past,
 -- bought = { [row] = the deal as shown when you bought it } }.
 local held, leaveGen = nil, 0
-U.MIN_STEP = 5000 -- the slider moves in 50s steps
-U.MIN_TOP = 200000 -- up to 20g (higher with /snipe set)
+U.MIN_STEP = 2500 -- the Min profit slider moves in 25s steps (0.2.129)
+U.MIN_TOP = 50000 -- up to 5g (higher with /snipe set)
+U.RISK_STEP = 5000 -- the DE risk slider (deWorstLoss) moves in 50s steps
+U.RISK_TOP = 200000 -- up to 20g (higher with /snipe set)
+U.SLIDER_W = 150 -- each slider control: its title and value above, the bar under them
 U.HOVER_HOLD = 10 -- seconds other searches wait while the pointer is on a Buy button
 U.STRATA = "HIGH" -- under dialogs (DIALOG: the game's popups, Disenchant next) and tooltips
 local lastStatus = ""
@@ -176,48 +179,63 @@ local function make()
     end)
     startBtn:SetPoint("LEFT", 11, 0)
 
-    -- Minimum profit for a resale (minProfit), between Start and Report.
-    local minTitle = K.text(bottom, 12, K.C.muted)
-    minTitle:SetPoint("LEFT", startBtn, "RIGHT", 14, 0)
-    minTitle:SetText("Min profit")
-    minSlider = CreateFrame("Slider", "ForeverSniperMinProfit", bottom)
-    minSlider:SetOrientation("HORIZONTAL")
-    minSlider:SetSize(180, 16) -- (0.2.125: 180, room for Commands)
-    minSlider:SetPoint("LEFT", minTitle, "RIGHT", 10, 0)
-    local strack = K.fill(minSlider, { 0.149, 0.165, 0.192, 1 })
-    strack:SetPoint("LEFT", 0, 0)
-    strack:SetPoint("RIGHT", 0, 0)
-    strack:SetHeight(4)
-    local thumb = minSlider:CreateTexture(nil, "OVERLAY")
-    thumb:SetColorTexture(K.C.gold[1], K.C.gold[2], K.C.gold[3], 1)
-    thumb:SetSize(8, 14)
-    minSlider:SetThumbTexture(thumb)
-    minSlider:SetValueStep(U.MIN_STEP)
-    if minSlider.SetObeyStepOnDrag then
-        minSlider:SetObeyStepOnDrag(true)
+    -- Two sliders between Stop and Commands, each a title and its value over a bar: the minimum
+    -- resale profit (minProfit), and how much a disenchant buy may lose on its low roll
+    -- (deWorstLoss). A move takes effect at once.
+    local function control(anchor, gap, title, step, onChange)
+        local box = CreateFrame("Frame", nil, bottom)
+        box:SetSize(U.SLIDER_W, 34)
+        box:SetPoint("LEFT", anchor, "RIGHT", gap, 0)
+        local t = K.text(box, 12, K.C.muted)
+        t:SetPoint("TOPLEFT", 0, 0)
+        t:SetText(title)
+        local label = K.text(box, 12, K.C.text, "RIGHT")
+        label:SetPoint("TOPRIGHT", 0, 0)
+        local sl = CreateFrame("Slider", nil, box)
+        sl:SetOrientation("HORIZONTAL")
+        sl:SetSize(U.SLIDER_W, 14)
+        sl:SetPoint("BOTTOMLEFT", 0, 0)
+        local track = K.fill(sl, { 0.149, 0.165, 0.192, 1 })
+        track:SetPoint("LEFT", 0, 0)
+        track:SetPoint("RIGHT", 0, 0)
+        track:SetHeight(4)
+        local thumb = sl:CreateTexture(nil, "OVERLAY")
+        thumb:SetColorTexture(K.C.gold[1], K.C.gold[2], K.C.gold[3], 1)
+        thumb:SetSize(8, 14)
+        sl:SetThumbTexture(thumb)
+        sl:SetValueStep(step)
+        if sl.SetObeyStepOnDrag then
+            sl:SetObeyStepOnDrag(true)
+        end
+        sl:EnableMouseWheel(true)
+        sl:SetScript("OnMouseWheel", function(self, delta)
+            self:SetValue(self:GetValue() + delta * step)
+        end)
+        sl:SetScript("OnEnter", function(self)
+            if GameTooltip and self.tooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(self.tooltip, 1, 1, 1, 1, true)
+                GameTooltip:Show()
+            end
+        end)
+        sl:SetScript("OnLeave", function()
+            if GameTooltip then
+                GameTooltip:Hide()
+            end
+        end)
+        sl:SetScript("OnValueChanged", function(_, value)
+            onChange(value)
+        end)
+        return sl, label, box
     end
-    minSlider:EnableMouseWheel(true)
-    minSlider:SetScript("OnMouseWheel", function(self, delta)
-        self:SetValue(self:GetValue() + delta * U.MIN_STEP)
+    local minBox, riskBox
+    minSlider, minLabel, minBox = control(startBtn, 14, "Min profit", U.MIN_STEP, function(v)
+        U.setMinProfit(v)
     end)
-    minSlider:SetScript("OnEnter", function(self)
-        if GameTooltip and self.tooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(self.tooltip, 1, 1, 1, 1, true)
-            GameTooltip:Show()
-        end
+    riskSlider, riskLabel, riskBox = control(minBox, 16, "DE risk", U.RISK_STEP, function(v)
+        U.setWorstLoss(v)
     end)
-    minSlider:SetScript("OnLeave", function()
-        if GameTooltip then
-            GameTooltip:Hide()
-        end
-    end)
-    minSlider:SetScript("OnValueChanged", function(_, value)
-        U.setMinProfit(value)
-    end)
-    minLabel = K.text(bottom, 13, K.C.text)
-    minLabel:SetPoint("LEFT", minSlider, "RIGHT", 10, 0)
-    minLabel:SetWidth(90)
+    U.minSlider, U.riskSlider = minSlider, riskSlider
     U.syncSettings()
 
     -- each deal has its own Buy button; the key binding still buys the top deal
@@ -258,17 +276,37 @@ function U.setMinProfit(value)
     end
 end
 
--- Show the current minimum profit on the slider and its label.
+-- The DE risk slider moved: round to a step and apply (the same as /snipe set deWorstLoss).
+function U.setWorstLoss(value)
+    if syncing then
+        return
+    end
+    local s = ns.db.settings
+    local v = math.floor((value or 0) / U.RISK_STEP + 0.5) * U.RISK_STEP
+    if v ~= s.deWorstLoss then
+        local old = s.deWorstLoss
+        s.deWorstLoss = v
+        ns.settingChanged("deWorstLoss", old)
+    end
+end
+
+-- Show the current settings on the sliders and their labels.
 function U.syncSettings()
     if not minSlider then
         return
     end
-    local v = ns.db.settings.minProfit
+    local s = ns.db.settings
+    local v = s.minProfit
     syncing = true
     minSlider:SetMinMaxValues(0, math.max(U.MIN_TOP, v))
     minSlider:SetValue(v)
+    riskSlider:SetMinMaxValues(0, math.max(U.RISK_TOP, s.deWorstLoss))
+    riskSlider:SetValue(s.deWorstLoss)
     syncing = false
     minLabel:SetText(ns.coins(v))
+    riskLabel:SetText(ns.coins(s.deWorstLoss))
+    riskSlider.tooltip = "Disenchant buys: the most gold the low roll may lose (the fewest of the likeliest material, "
+        .. "say 1 Nexus Crystal of 1-2). 0: every roll must pay. Takes effect at once"
     minSlider.tooltip = "Minimum resale profit, for every item. Gear and other one-per-press items: the cheapest copy alone, against the next listing"
 end
 
@@ -483,6 +521,44 @@ function U.evidence(d)
     return #parts > 0 and table.concat(parts, "; ") or nil
 end
 
+local function matName(id)
+    local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+    if not n and GetItemInfo then
+        n = GetItemInfo(id)
+    end
+    return n or ("item " .. id)
+end
+
+local function signed(c)
+    return c >= 0 and ("+" .. ns.money(c)) or ns.money(c)
+end
+
+-- A disenchant's likeliest outcome, roll by roll (its fewest and its most), after the AH cut;
+-- with price: what each roll makes or loses on it, and whether the low roll is within deWorstLoss.
+function U.rollLines(id, price)
+    local r = ns.Value.deRoll(id)
+    if not (r and r.per) then
+        return {}
+    end
+    local out = { ("likeliest result (%d%%): %s%s, %s each after the AH cut"):format(math.floor(r.chance * 100 + 0.5),
+        r.lo == r.hi and tostring(r.lo) or (r.lo .. "-" .. r.hi), " x " .. matName(r.mat), ns.money(r.per)) }
+    for _, n in ipairs(r.lo == r.hi and { r.lo } or { r.lo, r.hi }) do
+        local v = math.floor(n * r.per)
+        out[#out + 1] = ("  %d x: %s%s"):format(n, ns.money(v), price and (" (" .. signed(v - price) .. ")") or "")
+    end
+    local low = math.floor(r.lo * r.per)
+    local cap = ns.db.settings.deWorstLoss
+    if price and low < price then
+        out[#out + 1] = ("low roll loses %s: %s DE risk %s"):format(ns.money(price - low),
+            price - low <= cap and "within" or "over", ns.money(cap))
+    elseif price then
+        out[#out + 1] = "every roll pays"
+    else
+        out[#out + 1] = ("a buy may pay up to %s (its low roll + DE risk %s)"):format(ns.money(low + cap), ns.money(cap))
+    end
+    return out
+end
+
 -- Hovering a deal: its tooltip, and a re-check if it is getting old, so a click on Buy finds it fresh.
 local function hover(row)
     local d = row.deal
@@ -507,6 +583,11 @@ local function hover(row)
         local cl = d.reason == "market" and U.confLine(d)
         if cl then
             GameTooltip:AddLine(ns.coinify(cl), 0.9, 0.9, 0.9, true)
+        end
+        if d.reason == "disenchant" then
+            for _, line in ipairs(U.rollLines(d.id, d.unit)) do
+                GameTooltip:AddLine(ns.coinify(line), 0.85, 0.85, 0.85, true)
+            end
         end
         local ev = d.reason == "market" and U.evidence(d)
         if ev then
