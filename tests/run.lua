@@ -7910,7 +7910,8 @@ do -- 0.2.125: "Snipe: Resale" on the tooltip of what the sniper bought and you 
     local lines = {}
     local function tip(name)
         lines = {}
-        return { GetItem = function() return name end, AddLine = function(_, t) lines[#lines + 1] = t end }
+        return { GetItem = function() return name end, AddLine = function(_, t) lines[#lines + 1] = t end,
+            GetPrimaryTooltipInfo = function() return { getterName = "GetBagItem" } end }
     end
     _G.C_AddOns = _G.C_AddOns or {}
     local realLoaded = C_AddOns.IsAddOnLoaded
@@ -8101,6 +8102,157 @@ do -- 0.2.125: resale confidence, and what past resales teach it
     check(#cl.buys == 2 and cl.buys[1].ev.out == 1 and cl.buys[2].ev == nil, "saved evidence checked; a bad one dropped, its buy kept")
     ns.db.settings.minProfit = mf
     ns.realm.ledger, ns.realm.calib = saved, calib
+end
+
+do -- 0.2.128: the Snipe line only on items in your bags; after an unsold post, what to do now
+    local T, G = ns.Tooltip, ns.Ledger
+    local saved = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {} }
+    local L = ns.realm.ledger
+    T.changed()
+    G.bought(9788, 9788, "Ironfeather Leggings", 2, 14000, "disenchant", wall - 3600)
+    local lines = {}
+    local function tip(name, getter, owner)
+        lines = {}
+        return { GetItem = function() return name end,
+            AddLine = function(_, t, _, _, _, wrap) lines[#lines + 1] = t; lines.wrap = wrap end,
+            GetPrimaryTooltipInfo = getter ~= false and function() return getter and { getterName = getter } or {} end or nil,
+            GetOwner = function() return owner end }
+    end
+    _G.C_AddOns = _G.C_AddOns or {}
+    local realLoaded = C_AddOns.IsAddOnLoaded
+    C_AddOns.IsAddOnLoaded = function() return false end
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(lines[2] and lines[2]:find("Disenchant", 1, true), "in your bags: the buy's tag")
+    for _, g in ipairs({ "GetHyperlink", "GetItemByID", "GetInboxItem", "GetAuctionItem" }) do
+        T.add(tip("Ironfeather Leggings", g))
+        check(#lines == 0, "not from the bags (" .. g .. "): no line")
+    end
+    -- no tooltip data: the owner says (a bag slot button, or a ContainerFrame's child)
+    T.add(tip("Ironfeather Leggings", false, { GetBagID = function() return 0 end }))
+    check(#lines == 2, "owner with a bag id: a bag slot")
+    T.add(tip("Ironfeather Leggings", false, { GetParent = function() return { GetName = function() return "ContainerFrame3" end } end }))
+    check(#lines == 2, "owner in a ContainerFrame: a bag slot")
+    T.add(tip("Ironfeather Leggings", nil, { GetParent = function() return { GetName = function() return "AuctionFrame" end } end }))
+    check(#lines == 0, "data without a getter, owner elsewhere: no line")
+    T.add(tip("Ironfeather Leggings", false, nil))
+    check(#lines == 0, "no data, no owner: no line")
+    -- posted: the units on the AH are not in the bags
+    local p1 = G.posted({ id = 9788, key = 9788, name = "Ironfeather Leggings", qty = 1, unit = 80000, at = wall - 1800 })
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(#lines == 2, "one of two posted: the other still held")
+    local p2 = G.posted({ id = 9788, key = 9788, name = "Ironfeather Leggings", qty = 1, unit = 80000, at = wall - 1800 })
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(#lines == 0, "both posted: a copy in your bags from elsewhere gets no line")
+    -- one comes back unsold: advice from the numbers now
+    G.endPost(p2, "expired", wall - 60)
+    L.expired[#L.expired + 1] = { at = wall - 60, name = "Ironfeather Leggings", key = 9788, qty = 1 }
+    G.changed()
+    local V, D, Dl = ns.Value, ns.DE, ns.Deals
+    local realOf, realKnown, realConf, realVP, realSP = V.of, D.known, Dl.confidence, ns.vendorPrice, ns.sellPrice
+    local realSnap, realGear = ns.realm.snap, V.isGear
+    local val, chance, vendor, known = { relist = 72000, rate = 2, watched = 86400 * 7, de = 90000 }, 0.8, 33600, true
+    local asked = 0
+    V.of = function() asked = asked + 1 return val end
+    V.isGear = function() return true end
+    D.known = function() return known end
+    Dl.confidence = function(rate, watched, need) return chance, chance end
+    ns.vendorPrice = function() return vendor end
+    ns.sellPrice = function() return 33600 end
+    ns.realm.snap = { [9788] = { sitU = 70000 } }
+    local s = ns.db.settings
+    local lost = ns.Pricing.lostDeposit(33600, s)
+    local st = T.state("Ironfeather Leggings")
+    check(st and st.units == 1 and st.expired == 1, "one held, back unsold once")
+    -- an expiry from before this buy (an older, sold-out buy of it) is not this one's
+    table.insert(L.buys, 1, { at = wall - 90000, id = 9788, key = 9788, name = "Ironfeather Leggings", qty = 1, left = 0,
+        cost = 9000, reason = "market" })
+    table.insert(L.expired, 1, { at = wall - 80000, name = "Ironfeather Leggings", key = 9788, qty = 1 })
+    T.changed()
+    check(T.state("Ironfeather Leggings").expired == 1, "an expiry before the units held were bought: not counted")
+    table.remove(L.buys, 1)
+    table.remove(L.expired, 1)
+    -- sold, its mail not read yet: not in the bags
+    p1.state, p1.waiting = "sold", true
+    T.changed()
+    check(T.state("Ironfeather Leggings").units == 1, "a sale waiting on its mail: still off the bags")
+    p1.state, p1.waiting = "live", nil
+    T.changed()
+    st = T.state("Ironfeather Leggings")
+    -- relist at 69g 99s 00c..: 0.8 x net + 0.2 x 9g (disenchant) - lost
+    local price = 69900
+    local ah = math.floor(chance * math.floor(price * 0.95) + (1 - chance) * 90000 - lost)
+    local tag, why = T.advise(st)
+    check(tag == (ah >= 90000 and "market" or "disenchant"), "relist against disenchanting: " .. tostring(tag) .. " " .. ah)
+    val.de = 30000
+    tag, why = T.advise(st)
+    check(tag == "market" and why:find("relist at 6g 99s", 1, true) and why:find("80% to sell", 1, true)
+        and why:find("cheapest 7g 00s", 1, true), "a relist beats a vendor's 3g 36s: Resale, at Post next's price: " .. why)
+    chance = 0.01
+    tag, why = T.advise(st)
+    check(tag == "vendor" and why:find("a vendor pays 3g 36s", 1, true) and why:find("1% to sell", 1, true),
+        "a relist that rarely sells: Vendor: " .. why)
+    val.de = 50000
+    tag, why = T.advise(st)
+    check(tag == "disenchant" and why:find("disenchanting gives about 5g 00s", 1, true), "disenchanting pays more: Disenchant")
+    known = false
+    tag = T.advise(st)
+    check(tag == "vendor", "you can't disenchant: not offered")
+    known = true
+    -- the AH is low now: a relist at the usual price would win
+    chance, val.de = 0.8, nil
+    ns.realm.snap[9788].sitU = 30000
+    val.relist = 72000
+    tag, why = T.advise(st)
+    local lowAh = math.floor(0.8 * math.floor(29900 * 0.95) + 0.2 * 33600 - lost)
+    check(lowAh < 33600 and tag == "hold" and why:find("cheapest 3g 00s, usually 7g 20s", 1, true), "the AH is low: Hold: " .. why)
+    -- Hold needs both: the AH low now (cheapest under 90% of usual) and a relist at usual winning
+    local function w(p) return math.floor(0.8 * math.floor(p * 0.95) + 0.2 * 33600 - lost) end
+    local usual = 33600
+    while w(usual) < 33600 do usual = usual + 100 end
+    ns.realm.snap[9788].sitU = usual - 1000 -- relist at usual - 11s: over 90% of usual, loses to the vendor
+    val.relist = usual
+    tag = T.advise(st)
+    check(w(usual - 1100) < 33600 and usual - 1100 > usual * 0.9 and tag == "vendor",
+        "not low enough to wait for (over 90% of usual): the best other way")
+    ns.realm.snap[9788].sitU = 20000
+    val.relist = usual - 200
+    tag = T.advise(st)
+    check(w(usual - 200) < 33600 and tag == "vendor", "low, but even its usual price loses to the vendor: no Hold")
+    -- nothing known
+    ns.realm.snap = {}
+    val = { de = nil }
+    tag, why = T.advise(st)
+    check(tag == "vendor" and why:find("no AH price known", 1, true), "no AH price: the vendor")
+    vendor = 0
+    tag = T.advise(st)
+    check(tag == "hold", "nothing pays at all: hold")
+    -- none listed: its usual price, nothing undercut
+    val = { relist = 50000, rate = 1, watched = 86400 }
+    tag, why = T.advise(st)
+    check(tag == "market" and why:find("relist at 5g 00s (none listed)", 1, true), "none listed: the usual price")
+    -- the line: advice tag, then why on a wrapped line; kept until a scan or a ledger change
+    vendor = 0
+    asked = 0
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(lines[2] == "|cff9aa3adSnipe:|r " .. T.color("market") .. "Resale|r" and lines[3]:find("^|cff9aa3adunsold once: relist")
+        and lines.wrap == true and asked == 1, "advice on the tooltip, its reason wrapped beneath")
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(asked == 1, "the next hover reuses it")
+    ns.realm.scans = (ns.realm.scans or 0) + 1
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(asked == 2, "a new scan: worked out again")
+    check(T.color("hold") == "|cff8cd99e", "Hold's own colour")
+    -- vendored or disenchanted (Disenchant next takes it off its buy): the line goes
+    L.buys[1].left = 1
+    G.changed()
+    T.add(tip("Ironfeather Leggings", "GetBagItem"))
+    check(#lines == 0, "the held unit gone (vendor, disenchant): no line")
+    V.of, D.known, Dl.confidence, ns.vendorPrice, ns.sellPrice = realOf, realKnown, realConf, realVP, realSP
+    ns.realm.snap, V.isGear = realSnap, realGear
+    C_AddOns.IsAddOnLoaded = realLoaded
+    ns.realm.ledger = saved
+    T.changed()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

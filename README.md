@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.127.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.128.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1384,6 +1384,25 @@ doesn't need the AH.
 - The Deal round card shows what a slow round waits for ("waits: your browse results on show
   (8 s)") on a line of its own under "greenLow · 56 s", instead of cut off at the card's edge.
   The status cards are 10 px taller to fit it.
+
+## 0.2.128: the Snipe tooltip line only on what you hold, and what to do with an unsold one
+- **Only items in your bags** (or bank) get the "Snipe:" line: not AH listings, the deal list,
+  the mailbox or chat links. It shows once the item is out of the mail, and goes when it leaves
+  your bags (posted, sold to a vendor, disenchanted). A copy you got elsewhere gets no line while
+  the sniper's units are on the AH.
+- **After a post comes back unsold** (an expiry mail), the line says what to do now, with the
+  reason beneath it:
+  - **Resale**: relist it. It is priced as Post next would (1 silver under the cheapest at the last
+    scan, else its usual price). It's worth its chance of selling in sellDays times its net, plus
+    the best other way otherwise, less the deposits a relist expects to lose. Relisting wins when
+    that is at least the best other way.
+  - **Vendor** or **Disenchant**: the best other way (disenchanting only if you know Disenchant).
+  - **Hold**: the AH's cheapest is at or under 90% of its usual price, and a relist at the usual
+    price would win: wait for it to come back. Also when nothing else pays.
+
+  The chance is the deal list's resale confidence (learned from your resales; your expiries
+  already slow its sale speed). The advice is worked out again after each scan, a ledger change or
+  a minute.
 
 ## Not yet
 
