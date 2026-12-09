@@ -6502,7 +6502,10 @@ do
         check(not ns.UI.tiles()[2].sub:find("waits", 1, true), "under 5 s: no reason shown")
         secs = 224
         local t = ns.UI.tiles()[2]
-        check(t.sub == "rare \194\183 224 s \194\183 |cffffd100waits: your search, post or cancel|r"
+        local tf = ns.UI.tileFrames[2]
+        check(tf.sub2 and tf.sub2.points[1][2] == tf.sub and tf.sub2.points[1][3] == "BOTTOMLEFT", "the reason's line hangs under the round's")
+        check(ns.UI.TILES_H >= 82, "the cards are tall enough for 4 lines (label, value, 2 small lines)")
+        check(t.sub == "rare \194\183 224 s" and t.sub2 == "|cffffd100waits: your search, post or cancel|r"
             and t.tip == "This round's next search waits for your search, post or cancel.", "the tile says why: " .. t.sub)
         A.pauseUntil = 0
         local realState = ns.Scan.state

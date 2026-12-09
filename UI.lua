@@ -9,7 +9,7 @@ local ROWS = 8
 local ROW_H = 26
 local WIDTH = 760 -- the window (as wide as the ledger window under it); rows are WIDTH - 24 wide
 -- 0.2.122: 72 high (was 62), room for a bar under the first tile's third line
-U.TILES_TOP, U.TILES_H = -(32 + 1), 72 -- under the title bar
+U.TILES_TOP, U.TILES_H = -(32 + 1), 82 -- under the title bar (0.2.127: 82, room for a 4th line)
 U.BAR_GAP = 3 -- 0.2.123: the countdown bar hangs this far under the third line, wherever the font puts it
 U.HEAD_TOP = U.TILES_TOP - U.TILES_H - 22 -- the column titles, under the notice line
 -- Deal columns: x offset in the row, width, justify (the icon sits at 4).
@@ -864,7 +864,8 @@ function U.tiles()
         round.sub = ("%s \194\183 %d items \194\183 %d s"):format(k, items, secs)
         local why = secs >= U.ROUND_SLOW and ns.AH.roundWait()
         if why then -- 0.2.116: a slow round says what it waits for
-            round.sub = ("%s \194\183 %d s \194\183 |cffffd100waits: %s|r"):format(k, secs, why)
+            round.sub = ("%s \194\183 %d s"):format(k, secs)
+            round.sub2 = ("|cffffd100waits: %s|r"):format(why) -- its own line: too long to share one
             round.tip = "This round's next search waits for " .. why .. "."
         end
     elseif ns.Browse.last then
@@ -1031,6 +1032,7 @@ function U.refresh()
         t.label:SetText(info[i].label:upper())
         t.value:SetText(info[i].value)
         t.sub:SetText(info[i].sub)
+        t.sub2:SetText(info[i].sub2 or "")
         t.tip, t.tipTitle = info[i].tip, info[i].label
     end
     local bar = tiles[1]

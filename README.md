@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.126.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.127.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1378,6 +1378,12 @@ doesn't need the AH.
 
 - A blank line now separates "Snipe:" from the game's own lines (Sell Price). "Snipe:" is grey,
   and the tag (Resale, Vendor, Disenchant) is in the colour the sniper window's deal rows use.
+
+## 0.2.127: a slow round's wait reason on its own line
+
+- The Deal round card shows what a slow round waits for ("waits: your browse results on show
+  (8 s)") on a line of its own under "greenLow · 56 s", instead of cut off at the card's edge.
+  The status cards are 10 px taller to fit it.
 
 ## Not yet
 

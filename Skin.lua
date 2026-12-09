@@ -223,6 +223,9 @@ function K.tile(parent)
     f.sub = K.text(f, 11, K.C.muted)
     f.sub:SetPoint("TOPLEFT", f.value, "BOTTOMLEFT", 0, -3)
     f.sub:SetPoint("RIGHT", -8, 0)
+    f.sub2 = K.text(f, 11, K.C.muted) -- a second line (a deal round's wait reason)
+    f.sub2:SetPoint("TOPLEFT", f.sub, "BOTTOMLEFT", 0, -2)
+    f.sub2:SetPoint("RIGHT", -8, 0)
     return f
 end
 

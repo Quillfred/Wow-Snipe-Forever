@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Sniper
 ## Notes: Finds auctions far below market value; you press a key to buy each one.
-## Version: 0.2.126
+## Version: 0.2.127
 ## SavedVariables: ForeverSniperDB
 ## OptionalDeps: SkillRoute
 
