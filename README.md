@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.125.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.126.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1373,6 +1373,11 @@ doesn't need the AH.
   dust is not bought for its odd essence. `/snipe set deLikely 0` goes back to the average value.
 - **Commands button** (left of Report): every /snipe command; hover for what it does, click to put
   it in the chat box.
+
+## 0.2.126: the Snipe tooltip line, spaced and coloured
+
+- A blank line now separates "Snipe:" from the game's own lines (Sell Price). "Snipe:" is grey,
+  and the tag (Resale, Vendor, Disenchant) is in the colour the sniper window's deal rows use.
 
 ## Not yet
 

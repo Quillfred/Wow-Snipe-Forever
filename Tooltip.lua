@@ -8,9 +8,16 @@ local T = {}
 ns.Tooltip = T
 
 T.TAGS = { market = "Resale", vendor = "Vendor", disenchant = "Disenchant" }
-T.COLOR = "|cff4fc3f7"
+T.LABEL = "|cff9aa3ad" -- "Snipe:" in grey (Skin's muted); the tag in its deal-row colour (Skin.TAGS)
 
-local index -- [item name, suffix included] = tag of the latest buy still held; nil: rebuild
+-- The tag's text colour as the sniper window's deal rows show it.
+function T.color(reason)
+    local t = ns.Skin and ns.Skin.TAGS[reason]
+    local c = t and t[2] or { 1, 1, 1 }
+    return ("|cff%02x%02x%02x"):format(c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5)
+end
+
+local index -- [item name, suffix included] = reason of the latest buy still held; nil: rebuild
 
 -- The ledger changed: the index is rebuilt at the next tooltip.
 function T.changed()
@@ -24,15 +31,14 @@ local function build()
     end
     index = {}
     for _, b in ipairs(l.buys or {}) do -- oldest first: the latest buy of a name wins
-        local tag = b.left > 0 and T.TAGS[b.reason]
-        if tag then
-            index[b.name] = tag
+        if b.left > 0 and T.TAGS[b.reason] then
+            index[b.name] = b.reason
         end
     end
     return index
 end
 
--- The tag for an item name (nil: the sniper holds none it bought).
+-- The reason the latest buy of an item name still held was made under (nil: none).
 function T.tag(name)
     local ix = index or build()
     return ix and name and ix[name] or nil
@@ -49,11 +55,12 @@ function T.add(tt)
         return
     end
     local name = tt:GetItem()
-    local tag = T.tag(name)
-    if not tag then
+    local reason = T.tag(name)
+    if not reason then
         return
     end
-    tt:AddLine(T.COLOR .. "Snipe: " .. tag .. "|r")
+    tt:AddLine(" ") -- apart from the game's lines (Sell Price)
+    tt:AddLine(T.LABEL .. "Snipe:|r " .. T.color(reason) .. T.TAGS[reason] .. "|r")
     if skillRoute() then
         tt:AddLine(" ")
     end

@@ -7913,17 +7913,18 @@ do -- 0.2.125: "Snipe: Resale" on the tooltip of what the sniper bought and you 
     local realLoaded = C_AddOns.IsAddOnLoaded
     C_AddOns.IsAddOnLoaded = function(a) return a == "SkillRoute" end
     T.add(tip("Raider's Belt of Power"))
-    check(#lines == 2 and lines[1]:find("Snipe: Resale", 1, true) and lines[2] == " ",
-        "a resale buy still held: its line, then a blank line before SkillRoute's")
+    check(#lines == 3 and lines[1] == " " and lines[2] == "|cff9aa3adSnipe:|r " .. T.color("market") .. "Resale|r" and lines[3] == " ",
+        "a resale buy still held: a blank line after the game's, Snipe: in grey, the tag in its row colour, a blank line before SkillRoute's")
+    check(T.color("market") == "|cff9cc7ff" and T.color("disenchant") == "|cffc9a8ff", "the deal rows' tag colours")
     T.add(tip("Linen Cloth"))
-    check(lines[1]:find("Snipe: Vendor", 1, true), "a vendor flip")
+    check(lines[2]:find("Vendor", 1, true), "a vendor flip")
     T.add(tip("Engraved Cape of the Tiger"))
-    check(lines[1]:find("Snipe: Disenchant", 1, true), "a disenchant buy")
+    check(lines[2]:find("Disenchant", 1, true), "a disenchant buy")
     T.add(tip("Raider's Belt of the Bear"))
     check(#lines == 0, "another suffix of the same item: no line")
     C_AddOns.IsAddOnLoaded = function() return false end
     T.add(tip("Linen Cloth"))
-    check(#lines == 1, "without SkillRoute: no blank line")
+    check(#lines == 2 and lines[1] == " ", "without SkillRoute: no blank line after")
     local L = ns.realm.ledger
     G.sold(L, "Linen Cloth", 5, 400, wall)
     G.changed()
@@ -7931,7 +7932,7 @@ do -- 0.2.125: "Snipe: Resale" on the tooltip of what the sniper bought and you 
     check(#lines == 0, "all sold: the line goes")
     G.bought(9788, "9788:of Power", "Raider's Belt of Power", 1, 450, "vendor", wall - 30)
     T.add(tip("Raider's Belt of Power"))
-    check(lines[1]:find("Snipe: Vendor", 1, true), "bought again under another tag: the latest buy's")
+    check(lines[2]:find("Vendor", 1, true), "bought again under another tag: the latest buy's")
     -- registered with the game's tooltip post-call when it has one (no function hooks)
     local got
     _G.TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) got = { kind, fn } end }
@@ -7939,7 +7940,7 @@ do -- 0.2.125: "Snipe: Resale" on the tooltip of what the sniper bought and you 
     _G.Enum = setmetatable({ TooltipDataType = { Item = 0 } }, { __index = realEnum })
     check(T.register() == "post-call" and got[1] == 0, "registered as an item tooltip post-call")
     got[2](tip("Raider's Belt of Power"))
-    check(lines[1] and lines[1]:find("Snipe: Vendor", 1, true), "the post-call adds the line")
+    check(lines[2] and lines[2]:find("Vendor", 1, true), "the post-call adds the line")
     _G.TooltipDataProcessor, _G.Enum = nil, realEnum
     C_AddOns.IsAddOnLoaded = realLoaded
     ns.realm.ledger = saved
