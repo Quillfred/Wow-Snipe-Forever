@@ -277,6 +277,7 @@ local function waitStep()
         job.links = { gear = 0, none = 0, number = 0, name = 0, dropped = 0, samples = {} }
         job.bonusOf = {} -- version key -> { bonus IDs -> rows }: does one suffix name hide several bonus IDs?
         job.retry, job.unread, job.asked, job.hasVersions, job.pass, job.ri = {}, {}, {}, {}, 0, 0
+        job.unsure = {} -- items with rows of unknown version: their versions' units gone are no sales
         job.answerSample = S.sample(n) -- browse rounds run while it is read: the list must not change under us
         S.timeLeftSetup()
         S.state = "reading"
@@ -352,6 +353,11 @@ end
 -- Sales between two looks, less the sniper's own buys in that time.
 local function lessOwn(key, sold, t0, t1)
     return sold and sold > 0 and math.max(0, sold - S.ownBought(key, t0, t1)) or sold
+end
+
+-- The item id of a price key (an id, or "id:of the X").
+function S.idOfKey(key)
+    return type(key) == "number" and key or tonumber(tostring(key):match("^(%d+)"))
 end
 
 -- One version's sales at this look. The last pair's sales, held one look, are settled first: units
@@ -624,6 +630,7 @@ local function readStep()
                 addRow(key, id, buyout, count, owner, bandOf(i))
             else
                 job.links.dropped = job.links.dropped + 1
+                job.unsure[id] = true
             end
         else
             addRow(id, id, buyout, count, owner, bandOf(i))
@@ -689,7 +696,18 @@ local function evalStep()
         -- is no sale), and what they sold for (resale is valued at it when under the listings)
         local snap = realm.snap[key]
         local counts = (key ~= id or V.isGear(id)) and job.counts or nil -- gear versions' tally
-        local flip, pend = S.salesLook(realm, key, snap, rows, job.at, day, counts, S.sellers[key])
+        -- An item with rows left unread (no version known): its versions' units missing now may only
+        -- be unread, so no sales are counted this look (they came back as new listings before, and
+        -- whole batches counted as sold). Held sales wait for the next look.
+        local flip, pend
+        if job.unsure[id] then
+            pend = snap and snap.pend
+            if snap then
+                snap.pend = nil
+            end
+        else
+            flip, pend = S.salesLook(realm, key, snap, rows, job.at, day, counts, S.sellers[key])
+        end
         local newSnap
         if price then
             local level = math.floor(price * P.CHEAP_LEVEL)
@@ -726,11 +744,12 @@ local function evalStep()
         -- Items gone from the house since the last look sold out (unless this list looks partial).
         local peak = realm.peak
         local whole = not peak or job.n >= peak.total * 0.8
-        for id, snap in pairs(realm.snap) do
-            if not job.seen[id] then
-                S.goneLook(realm, id, snap, job.at, day, (type(id) == "string" or V.isGear(id)) and job.counts or nil, whole)
-                realm.snap[id] = nil
-                S.sellers[id] = nil
+        -- (A version of an item with unread rows may only be unread: its last look is kept.)
+        for key, snap in pairs(realm.snap) do
+            if not job.seen[key] and not job.unsure[S.idOfKey(key)] then
+                S.goneLook(realm, key, snap, job.at, day, (type(key) == "string" or V.isGear(key)) and job.counts or nil, whole)
+                realm.snap[key] = nil
+                S.sellers[key] = nil
             end
         end
         D.pruneStart(realm, day) -- over the next frames (S.step)

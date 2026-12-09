@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.123.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.124.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1333,6 +1333,21 @@ doesn't need the AH.
 - The Next full scan bar is now placed 3 px under the progress line itself, rather than a fixed
   distance from the card's bottom (0.2.122 guessed the font's line height, and the game's is
   taller): it can no longer cross the text, whatever the font or UI scale.
+
+## 0.2.124: random-suffix sales no longer miscounted; the ledger is snipes only
+
+- **Phantom sales on suffix gear, fixed.** When an item's rows came without links in a full scan
+  (the game hadn't loaded it yet), every version of it ("Raider's Belt of Power") vanished from
+  that look and was counted as sold, then listed "again" the next scan. Your saved data showed
+  41,085 of 45,813 suffix versions with sales, e.g. "of Power" belts at 39 "sold" in 8.9 h while
+  their 0.91g listings never moved; the plain belt sells for about 0.04g. Now, while any row of an
+  item is unread, none of its versions' missing units count as sales (their last look is kept).
+- **Old suffix sales cleared once.** The first login after updating takes the sales history out of
+  every suffix version (scan prices are kept); it rebuilds over the next days. Resale deals on
+  suffix gear wait for that new evidence. This costs about 3 s once, on the loading screen.
+- **Ledger: snipes only.** A sale is recorded only for units the sniper bought (or disenchanted
+  from what it bought), with their share of the gold; items you looted or crafted are left out.
+  Older saved sales lose their non-sniped units the same way.
 
 ## Not yet
 

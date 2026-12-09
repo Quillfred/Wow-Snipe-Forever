@@ -341,11 +341,17 @@ local function sold(l, name, qty, net, at, vendor)
     end
     -- deN / deCost: the part of the sale that was disenchanted materials (the ledger's DE results)
     cost, matched = cost + deCost, matched + deN
-    local s = { at = at, name = name, key = keyOf(l, name), qty = qty, net = net,
-        matched = matched, cost = matched > 0 and math.floor(cost + 0.5) or nil,
-        deN = deN > 0 and deN or nil, deCost = deN > 0 and math.floor(deCost + 0.5) or nil,
-        vendor = vendor and true or nil }
-    l.sales[#l.sales + 1] = s
+    -- The ledger is for snipes: only the units the sniper bought (or disenchanted from them) are
+    -- recorded, with their share of the net; units from elsewhere (looted, crafted) are left out.
+    local s
+    if matched > 0 then
+        s = { at = at, name = name, key = keyOf(l, name), qty = matched,
+            net = matched < qty and math.floor(net * matched / qty + 0.5) or net,
+            matched = matched, cost = math.floor(cost + 0.5),
+            deN = deN > 0 and deN or nil, deCost = deN > 0 and math.floor(deCost + 0.5) or nil,
+            vendor = vendor and true or nil }
+        l.sales[#l.sales + 1] = s
+    end
     if not vendor then
         local w = waitingPost(l, name)
         if w then
@@ -568,8 +574,10 @@ function G.vendorSync()
             end
             if inStock(l, e.name) then
                 local s, parts = sold(l, e.name, e.qty, e.price, time(), true)
-                vendorSales[#vendorSales + 1] = { sale = s, parts = parts }
-                changed = true
+                if s then
+                    vendorSales[#vendorSales + 1] = { sale = s, parts = parts, price = e.price }
+                    changed = true
+                end
             end
         end
     end
@@ -579,7 +587,7 @@ function G.vendorSync()
             table.remove(pend.removed, i)
             for j = #vendorSales, 1, -1 do -- the latest vendor sale of it comes back
                 local v = vendorSales[j]
-                if v.sale.name == e.name and v.sale.net == e.price then
+                if v.sale.name == e.name and v.price == e.price then
                     table.remove(vendorSales, j)
                     for k = #l.sales, 1, -1 do
                         if l.sales[k] == v.sale then
@@ -991,6 +999,15 @@ function G.clean(l, now)
             and opt(e.deN) and (e.deN or 0) <= e.matched and opt(e.deCost)
             and (e.vendor == nil or e.vendor == true)
     end)
+    -- 0.2.124: sales are snipes only: units from elsewhere out of older records (their net share too)
+    for i = #l.sales, 1, -1 do
+        local e = l.sales[i]
+        if e.matched <= 0 or not e.cost then
+            table.remove(l.sales, i)
+        elseif e.matched < e.qty then
+            e.net, e.qty = math.floor(e.net * e.matched / e.qty + 0.5), e.matched
+        end
+    end
     l.expired = list(l.expired, function()
         return true
     end)

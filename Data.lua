@@ -196,6 +196,17 @@ function D.load(raw, day)
                     items = items + 1
                 end
             end
+            -- 0.2.124: gear versions' sales before this counted units of an item whose rows came
+            -- without links in one scan (missed, then back next scan): taken out once.
+            if r.salesRev ~= 2 then
+                for key, days in pairs(r.items) do
+                    if type(key) == "string" then
+                        P.dropSales(days, day)
+                    end
+                end
+                r.salesRev = 2
+                notes[#notes + 1] = "random-suffix sales history cleared (some were miscounted); it rebuilds over the next days"
+            end
             -- last look at each item's cheap listings, for sale speed and sold prices:
             -- { at, level, levels = { u, c, s, ... }, sellers = { name }, totals = { units }, sit* }
             if type(r.snap) ~= "table" then

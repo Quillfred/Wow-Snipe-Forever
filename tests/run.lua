@@ -1083,8 +1083,10 @@ for i = #replicate, 1, -1 do
     if replicate[i][4] == "m1" then table.remove(replicate, i) end -- 2000 s on: its Medium units may have run out
 end
 replicate[#replicate + 1] = { REPOST, 1, 95000, "a1" } -- a1 lists one again: the unit gone was no sale
+local neverRow
 for i = #replicate, 1, -1 do
     if replicate[i][1] == SFX and replicate[i][4] == "e" then table.remove(replicate, i) end -- its Short unit went
+    if replicate[i] and replicate[i][4] == "g" then neverRow = table.remove(replicate, i) end -- (every row read: below)
 end
 local heldDay = today
 clock = clock + 6
@@ -1134,6 +1136,8 @@ do -- 0.2.68: the held sales settled at this look
     check(txt:find("not counted: 1 with too little time left (likely expired), 0 listed again by their seller", 1, true),
         "/snipe status: what wasn't counted as sales:\n" .. txt:sub(1, 300))
 end
+replicate[#replicate + 1] = neverRow -- (out for the look above: its item's versions would be unsure)
+ns.Scan.seenMark = nil -- (the test's list changed without a call: no new answer)
 check(#callsNamed("ReplicateItems") == ours, "no own call during the cooldown")
 
 -- Saved data from 0.1.5 with the old deposit default and a last scan summary.
@@ -1565,8 +1569,9 @@ SlashCmdList.FOREVERSNIPER("status")
 DEFAULT_CHAT_FRAME.AddMessage = realAdd
 local all = table.concat(printed, "\n")
 check(all:find("checked, not a deal: ") ~= nil, "status shows why checks found no deal")
--- (3, not 4: the foreign scan's ":6" version went, 0.2.68's Short time-left case)
-check(all:find("3 versions priced separately") and all:find("2 left out"), "status: gear versions priced per suffix")
+-- (3, not 4: the foreign scan's ":6" version went, 0.2.68's Short time-left case; 1 left out, not 2:
+-- that look had the never-linked row out)
+check(all:find("3 versions priced separately") and all:find("1 left out"), "status: gear versions priced per suffix")
 SlashCmdList.FOREVERSNIPER("report")
 local rep = ns.UI.reportText or ""
 check(not rep:find("|4") and rep:find("%dm %d%ds ago"), "report: plain time format")
@@ -3398,12 +3403,14 @@ do
     -- first sale: 10 at 10000 and 2 at 15000 = 130000 cost; second: 8 left at 15000 = 120000 for 8 of 12
     check(s1.matched == 12 and s1.cost == 130000 and s1.net == 228000 and s2.matched == 8 and s2.cost == 120000,
         "sales matched to the oldest purchases first")
+    check(s2.qty == 8 and s2.net == 152000, "0.2.124: only the sniper's 8 of 12 sold are kept, with their share of the net")
     G.readInbox()
     wall = wall + 60 -- read a minute later: the same mails
     inbox[1].daysLeft, inbox[2].daysLeft, inbox[3].daysLeft = 29.9 - 60 / 86400, 29.8 - 60 / 86400, 29.95 - 60 / 86400
     G.readInbox()
     check(#r.ledger.sales == 2 and #r.ledger.expired == 1, "a mail read again is counted once")
     -- two equal sales in the same minute are two sales
+    G.bought(2770, 2770, "Copper Ore", 3, 1425, "market", wall - 100) -- 475 each: what they sell for
     inbox[#inbox + 1] = { subject = "Auction successful: Copper Ore", daysLeft = 29.99, invoice = { name = "Copper Ore", bid = 500, cut = 25, count = 1 } }
     inbox[#inbox + 1] = { subject = "Auction successful: Copper Ore", daysLeft = 29.99, invoice = { name = "Copper Ore", bid = 500, cut = 25, count = 1 } }
     G.readInbox()
@@ -3416,12 +3423,17 @@ do
     table.remove(r.ledger.sales)
     table.remove(inbox)
     inbox[#inbox + 1], inbox[#inbox + 2] = taken[1], taken[2]
-    check(#r.ledger.sales == 4 and r.ledger.sales[3].cost == nil, "equal mails both counted; a sale not bought by the sniper has no cost")
+    check(#r.ledger.sales == 4 and r.ledger.sales[3].cost == 475, "equal mails both counted")
+    -- 0.2.124: the ledger is for snipes: a sale of an item the sniper never bought isn't recorded
+    inbox[#inbox + 1] = { subject = "Auction successful: Linen Cloth", daysLeft = 29.98, invoice = { name = "Linen Cloth", bid = 900, cut = 45, count = 3 } }
+    G.readInbox()
+    check(#r.ledger.sales == 4, "a sale of what the sniper never bought: not in the ledger")
+    table.remove(inbox)
     local e = r.ledger.expired[1]
     check(e.key == SFX .. ":5" and e.name == "Bandit Cloak" and e.qty == 1, "an expiry under the bought version")
     -- sell-through: Thorium sold 24 (20 matched), never expired
     local t, so, ex = G.sellThrough(2000)
-    check(t and so == 24 and ex == 0 and near(t, 25 / 26, 1e-9) and G.sellThrough(SFX .. ":5") == nil,
+    check(t and so == 20 and ex == 0 and near(t, 21 / 22, 1e-9) and G.sellThrough(SFX .. ":5") == nil,
         "sell-through from 3 outcomes, smoothed")
     for i = 1, 3 do
         inbox[#inbox + 1] = { subject = "Auction expired: Bandit Cloak", daysLeft = 29.5 - i / 100, items = { { name = "Bandit Cloak", count = 1, link = sfxLink(5) } } }
@@ -3437,7 +3449,7 @@ do
     local lines = {}
     G.report(function(l) lines[#lines + 1] = l end)
     local all = table.concat(lines, "\n")
-    check(all:find("profit on sold sniper buys: 13g 00s") and all:find("sales not bought by the sniper: 6 units")
+    check(all:find("profit on sold sniper buys: 13g 00s") and not all:find("sales not bought by the sniper")
         and all:find("not sold by mail yet %(at cost%): resale 1 units, 40g 00s") and all:find("sell%-through"),
         "ledger report: profit, other sales, stock, sell-through")
     -- saved records are checked and old ones dropped
@@ -3821,7 +3833,9 @@ do
     L.mats = { { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 30000, from = "Belt A" },
         { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, left = 1, cost = 70000, from = "Belt B" } }
     L.sales = {}
-    G.sold(L, "Shard", 3, 150000, wall - day) -- 2 from disenchanting, 1 from elsewhere
+    -- (0.2.124: the ledger keeps only the sniper's units: the third shard is one it bought itself)
+    L.buys[#L.buys + 1] = { at = wall - 3 * day, id = 14100, key = 14100, name = "Shard", qty = 1, cost = 50000, reason = "market", left = 1 }
+    G.sold(L, "Shard", 3, 150000, wall - day) -- 1 the sniper bought, 2 from disenchanting
     list, t = G.items(wall)
     a, b, sh = row(list, "Belt A"), row(list, "Belt B"), row(list, "Shard")
     check(a.matNet == 50000 and a.profit == 50000 - 30000 and b.matNet == 50000 and b.profit == 50000 - 70000,
@@ -3833,7 +3847,7 @@ do
         and table.concat(W.details(row(list, "Belt D")), " "):find("no materials were recorded", 1, true),
         "disenchanted with no materials recorded: said, not left blank")
     check(W.cells(sh).ah == "1" and W.cells(sh).net:find("5g 00s", 1, true), "the shard's row shows its own sale")
-    L.buys[#L.buys + 1] = { at = wall - day, id = 14006, key = 14006, name = "Cloth", qty = 2, cost = 2, reason = "market", left = 2 }
+    L.buys[#L.buys + 1] = { at = wall - day, id = 14006, key = 14006, name = "Cloth", qty = 4, cost = 4, reason = "market", left = 4 }
     G.sold(L, "Cloth", 2, 4, wall - day)
     W.changed()
     local sk, sd = W.sortKey, W.sortDesc
@@ -3841,6 +3855,7 @@ do
     W.sortBy("ah")
     check(W.list()[1].name == "Cloth", "sorting by AH: by what the column shows (the shard's own 1, not 3)")
     -- a vendor sale: in Vendor, not AH; the shard's disenchanted vendor sale stays off its row
+    L.buys[#L.buys + 1] = { at = wall - day, id = 14100, key = 14100, name = "Shard", qty = 1, cost = 1, reason = "market", left = 1 }
     G.sold(L, "Cloth", 1, 1, wall - day, true)
     G.sold(L, "Shard", 1, 1, wall - day, true)
     W.changed()
@@ -3877,6 +3892,8 @@ do
     W.sortKey, W.sortDesc = sk, sd
     W.sort()
     table.remove(L.buys)
+    table.remove(L.buys)
+    table.remove(L.buys) -- (the shards it bought)
     L.sales[#L.sales] = nil
     L.sales, L.mats[1].left, L.mats[2].left = {}, 1, 1
     G.sold(L, "Shard", 2, 100000, wall - day)
@@ -6613,6 +6630,7 @@ do
     local saved = ns.realm.ledger
     ns.realm.ledger = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {} }
     local L = ns.realm.ledger
+    L.buys[1] = { at = wall - 60, name = "Slicer", qty = 1, cost = 2000, left = 1, reason = "market" } -- (an old record: no ID)
     G.sold(L, "Slicer", 1, 2850, wall)
     local list = G.items(wall)
     check(list[1].id == 15100, "a mail sale's row gets its item's ID")
@@ -6695,9 +6713,11 @@ do
             { at = wall - 86400, id = 15600, key = 15600, name = "Shard", qty = 1, left = 1, cost = 5000, from = "Gone" } },
         sales = {}, expired = {}, posts = { { name = "Shard", state = "live", qty = 1, unit = 1, at = wall } } }
     L = ns.realm.ledger
+    table.insert(L.buys, 1, { at = wall - 86400, id = 15800, key = 15800, name = "Other", qty = 1, cost = 5, reason = "market", left = 1 })
     G.sold(L, "Other", 1, 10, wall)
+    table.remove(L.buys, 1) -- (sold: its sale stays)
     G.sold(L, "Shard", 2, 60000, wall) -- the bought one, then one from the belt
-    G.sold(L, "Shard", 3, 90000, wall) -- the belt's other, the one from "Gone", one from nowhere
+    G.sold(L, "Shard", 3, 90000, wall) -- the belt's other, the one from "Gone" (one from nowhere: not recorded)
     L.mats[#L.mats + 1] = { at = wall, id = 15600, key = 15600, name = "Shard", qty = 1, left = 1, cost = 1, from = "Belt" } -- unsold
     L.buys[#L.buys + 1] = { at = wall, id = 15700, key = 15700, name = "Plain", qty = 1, cost = 1, reason = "market", left = 1 }
     L.mats[#L.mats + 1] = { at = wall, id = 15600, key = 15600, name = "Shard", qty = 1, left = 1, cost = 1, from = "Plain" } -- not disenchanted gear
@@ -7634,7 +7654,7 @@ do
     P.openDays(items[K2], today)
     check(same(items[K2], want2), "malformed days dropped, good ones kept")
     items[K2] = { o = s2 }
-    local dbAll = { version = 1, realms = { ["Test-x"] = { items = { [K2] = { o = s2 }, [17003] = { o = 5 } } } } }
+    local dbAll = { version = 1, realms = { ["Test-x"] = { salesRev = 2, items = { [K2] = { o = s2 }, [17003] = { o = 5 } } } } }
     local ld = D.load(dbAll, today)
     check(ld.realms["Test-x"].items[K2].o == s2 and ld.realms["Test-x"].items[17003] == nil, "saved: a string kept, a bad one dropped")
     -- the cost: 5000 items, two open days of 6 scans and 2 sales pairs each (the measured file: ~13 numbers a day)
@@ -7774,6 +7794,75 @@ do
     Sc.state = real
     tick(1, 0)
     check(not U.frame().alarm.shown and not W.frame().alarm.shown, "and off again")
+end
+
+do -- 0.2.124: an item with a row of unknown version this look: its versions' units missing may be
+    -- unread, not sold (whole batches were counted as sales, then listed "again" next scan)
+    local function dayOf(key)
+        local t = ns.realm.items[key]
+        return t and t[ns.Data.today()] or {}
+    end
+    local function scan()
+        ns.Scan.seenMark = nil -- (the test's list changes without a call)
+        wall = wall + 30
+        C_AuctionHouse.ReplicateItems()
+        replicate[#replicate + 1] = { 6001, 1, 300, "z" } -- the answer: a list unlike the last
+        clock = clock + 6
+        local n = 0
+        repeat tick(1, 0.016); n = n + 1 until ns.Scan.state == "idle" or n > 5000
+    end
+    replicate[#replicate + 1] = { SFX, 1, 900000, "d2", sfxLink(5) }
+    replicate[#replicate + 1] = { SFX, 1, 900000, "d3", sfxLink(5) }
+    replicate[#replicate + 1] = { SFX, 1, 700000, "h", sfxLink(9) }
+    replicate[#replicate + 1] = { SFX, 1, 50, "g2", sfxLink(8), lazy = "never" }
+    scan() -- a fresh look
+    for i = #replicate, 1, -1 do
+        local t = replicate[i][4]
+        if replicate[i][1] == SFX and (t == "d3" or t == "h") then table.remove(replicate, i) end
+    end
+    local snap9, sold5, sold9 = ns.realm.snap[SFX .. ":9"], dayOf(SFX .. ":5").sold or 0, dayOf(SFX .. ":9").sold or 0
+    check(snap9 ~= nil and ns.realm.snap[SFX .. ":5"] ~= nil, "setup: the versions were looked at")
+    scan()
+    check(ns.realm.snap[SFX .. ":9"] == snap9 and (dayOf(SFX .. ":9").sold or 0) == sold9,
+        "a version missing while its item had unread rows: no sale, its last look kept")
+    check((dayOf(SFX .. ":5").sold or 0) == sold5, "a version with a unit missing then: no sale either")
+    for i = #replicate, 1, -1 do
+        if replicate[i][1] == SFX then table.remove(replicate, i) end -- none left: every row read
+    end
+    scan()
+    check(ns.realm.snap[SFX .. ":5"] == nil and (dayOf(SFX .. ":5").sold or 0) == sold5 + 2 -- (its two units left)
+        and (dayOf(SFX .. ":9").sold or 0) == sold9 + 1, "every row read: the versions gone count as sold")
+end
+
+do -- 0.2.124: gear versions' sales taken out once at load, their prices kept
+    local P, D = ns.Pricing, ns.Data
+    local day = 20000
+    local function mk()
+        return { c = { day - 5, 5000, 0.5, 3, 7, 3600, 1, 1, 4800, 7 },
+            [day] = { p = { 5100, 5200 }, s = { 0.5, 0.5 }, sold = 9, secs = 7200, gp = { 5000 }, gn = { 9 }, flips = 2 } }
+    end
+    local before = P.marketValue(mk(), day)
+    local raw = { version = 1, realms = { ["R-x"] = { items = { ["900:of the Owl"] = mk(), [900] = mk() } } } }
+    local ld = D.load(raw, day)
+    local r = ld.realms["R-x"]
+    local mv, plain = P.marketValue(r.items["900:of the Owl"], day), P.marketValue(r.items[900], day)
+    check(mv.value == before.value and mv.days == before.days and mv.sold == 0 and mv.watched == 0 and mv.soldN == 0
+        and mv.flips == 0 and r.salesRev == 2, "load: a version's sales out, its prices kept")
+    check(plain.sold == before.sold and plain.soldN == before.soldN, "a plain item's sales kept")
+    r.items["900:of the Owl"][day].sold, r.items["900:of the Owl"][day].secs = 3, 3600
+    local ld2 = D.load(ld, day)
+    check(ld2.realms["R-x"].items["900:of the Owl"][day].sold == 3, "only once")
+end
+
+do -- 0.2.124: the ledger is for snipes: older sales lose the units from elsewhere
+    local G = ns.Ledger
+    local now = 1700000000
+    local l = G.clean({ buys = {}, mats = {}, expired = {}, posts = {}, sales = {
+        { at = now, name = "Looted", qty = 2, net = 500, matched = 0 },
+        { at = now, name = "Half", qty = 4, net = 1000, matched = 1, cost = 200 },
+        { at = now, name = "Whole", qty = 2, net = 600, matched = 2, cost = 400 } } }, now)
+    check(#l.sales == 2 and l.sales[1].name == "Half" and l.sales[1].qty == 1 and l.sales[1].net == 250
+        and l.sales[2].qty == 2 and l.sales[2].net == 600, "saved sales: a looted item's out, a part sale scaled to the sniper's units")
 end
 
 print(("%d passed, %d failed"):format(passed, failures))

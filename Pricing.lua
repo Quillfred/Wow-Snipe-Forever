@@ -472,6 +472,31 @@ function P.closedFirst(c)
     return c and c[1]
 end
 
+-- An item's sales (units gone, watched time, flips, sold prices) taken out of every day it holds,
+-- its scan prices kept.
+function P.dropSales(days, today)
+    P.openDays(days, today)
+    for d, e in pairs(days) do
+        if type(d) == "number" then
+            e.sold, e.secs, e.flips, e.gp, e.gn = nil, nil, nil, nil, nil
+            P.openChunk[e] = nil
+        end
+    end
+    local c = P.closed(days)
+    if type(c) ~= "table" then
+        return
+    end
+    local out, i = {}, 1
+    while i <= #c do
+        local k = c[i + 7]
+        local o = #out
+        out[o + 1], out[o + 2], out[o + 3], out[o + 4] = c[i], c[i + 1], c[i + 2], c[i + 3]
+        out[o + 5], out[o + 6], out[o + 7], out[o + 8] = 0, -1, 0, 0 -- sold, secs (none), flips, prices
+        i = i + 8 + 2 * k
+    end
+    days.c = out
+end
+
 function P.marketValue(days, today)
     local vals, wts, shares = {}, {}, {}
     local nDays, nScans, last, lastMed = 0, 0, nil, nil
