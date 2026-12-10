@@ -3652,6 +3652,8 @@ do
         "the six tiles: profit (7 days under it), sold (other sales in its tooltip), unsold, vendors, mail")
     local wt = setmetatable({ waitN = 16, waitNet = 69500 }, { __index = function() return 0 end })
     check(ns.LedgerWindow.tiles(wt)[6].sub == "16 sold, not collected", "the mail tile's line is short enough for the tile")
+    check(ns.LedgerWindow.tiles(wt)[6].value:find("~6g 95s", 1, true) and not ns.LedgerWindow.tiles(wt)[6].value:find("about", 1, true),
+        "the mail tile's value: ~ for about")
     check(W.deLine(t):find("1 items for 5g 00s", 1, true) and W.deLine({ deN = 0 }) == "", "the disenchanting strip, only when some were")
     local n = W.tabCounts()
     check(n.all == 4 and n.unsold == 1 and n.sold == 3 and n.de == 1 and n.vendor == 0, "each tab's count")

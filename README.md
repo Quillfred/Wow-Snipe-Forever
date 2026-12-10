@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.135.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.136.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1484,6 +1484,10 @@ Post next counted only its own posts as on the AH. Units of a sniped item you li
 example after Post next held them under their floor) showed as "not in your bags". Now any of your
 own active auctions of an item the ledger holds counts as on the AH, from the AH's list of your
 auctions.
+
+## 0.2.136: the In the mail tile says "~" for "about"
+
+The ledger's In the mail tile reads "~19g 30s" instead of "about 19g 30s", so the amount fits.
 
 ## Not yet
 
