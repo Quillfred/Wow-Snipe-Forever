@@ -179,6 +179,15 @@ function S.candidates()
             end
         end
     end
+    -- your own listings Post next didn't make (S.onOwned): an item the ledger holds, listed by hand,
+    -- holds those units first
+    for id, n in pairs(onAH and S.byHand or {}) do
+        for name, buys in pairs(left) do
+            if buys[1].id == id and units[name] then
+                units[name] = units[name] - n -- (one item id, one name)
+            end
+        end
+    end
     -- bags 0-4 and the reagent bag (5) after them, where the game puts crafting reagents
     for bag = 0, (NUM_BAG_SLOTS or 4) + (NUM_REAGENTBAG_SLOTS or 0) do
         for slot = 1, numSlots(bag) or 0 do
@@ -401,7 +410,7 @@ function S.onOwned()
     if not (AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then
         return
     end
-    local seen, onAH, same = {}, {}, {}
+    local seen, onAH, same, byHand = {}, {}, {}, {}
     for i = 1, AH.GetNumOwnedAuctions() or 0 do
         local a = AH.GetOwnedAuctionInfo(i)
         local active = a and (a.status == nil or a.status == 0
@@ -415,6 +424,13 @@ function S.onOwned()
             onAH[a.auctionID] = true
         end
         local post = a and active and a.auctionID and ns.Ledger.livePost(a.auctionID)
+        if active and a.auctionID and not post then
+            -- listed outside Post next (the AH's Sell tab, another addon): its units are on the AH
+            local iid = a.itemKey and a.itemKey.itemID
+            if iid then
+                byHand[iid] = (byHand[iid] or 0) + (a.quantity or 1)
+            end
+        end
         if post then
             seen[a.auctionID] = true
             local o = owned[a.auctionID] or {}
@@ -427,7 +443,7 @@ function S.onOwned()
             owned[id] = nil -- sold, expired or cancelled: the mail tells the ledger which
         end
     end
-    S.onAH = onAH
+    S.onAH, S.byHand = onAH, byHand
     -- a cancel we sent, its auction gone: it went through, even if the game never said so
     for id, post in pairs(cancelSent) do
         if not onAH[id] then
@@ -707,7 +723,7 @@ end
 function S.onClose()
     pending, S.warned = nil, nil
     owned = {}
-    S.onAH = nil -- known again from the next list (cancelSent stays: settled then)
+    S.onAH, S.byHand = nil, nil -- known again from the next list (cancelSent stays: settled then)
     dirty = true
 end
 

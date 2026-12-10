@@ -7098,6 +7098,37 @@ do
     posts[#posts + 1] = { name = "Raider Belt", qty = 2, state = "live" } -- more live than left (bought elsewhere too)
     S.candidates()
     check(#S.away == 1 and S.away[1].name == "Venom Sac", "more on the AH than left: none counted away")
+    -- 0.2.135: listed by hand (not by Post next): on the AH, not "not in your bags"
+    local realAH = _G.C_AuctionHouse
+    local owned = { { auctionID = 77001, status = 0, quantity = 2, itemKey = { itemID = VS } },
+        { auctionID = 77002, status = 0, quantity = 5, itemKey = { itemID = 99999 } } }
+    _G.C_AuctionHouse = setmetatable({ GetNumOwnedAuctions = function() return #owned end,
+        GetOwnedAuctionInfo = function(i) return owned[i] end }, { __index = realAH })
+    S.onOwned()
+    S.candidates()
+    check(#S.away == 0 and S.byHand[VS] == 2, "2 Venom Sacs listed by hand: on the AH, none away")
+    owned[1].quantity = 1
+    S.onOwned()
+    S.candidates()
+    check(#S.away == 1 and S.away[1].qty == 1, "1 listed by hand: 1 still away")
+    owned[1].status = 1 -- sold: no longer on the AH
+    S.onOwned()
+    S.candidates()
+    check(#S.away == 1 and S.away[1].qty == 2 and S.byHand[VS] == nil, "sold, off the AH: away again")
+    -- one Post next made (a live post in the ledger) is counted by the ledger, not again here
+    owned[1].status, owned[1].quantity = 0, 2
+    local pn = { at = wall, name = "Venom Sac", id = VS, key = VS, qty = 2, unit = 100, cost = 200, state = "live", auctionID = 77001 }
+    posts[#posts + 1] = pn
+    S.onOwned()
+    S.candidates()
+    check(#S.away == 0 and S.byHand[VS] == nil, "posted by Post next: counted once, none away")
+    table.remove(posts)
+    S.onOwned()
+    S.onAH = nil -- the AH closed: not known
+    S.candidates()
+    check(#S.away == 1 and S.away[1].qty == 2, "the list not known: not counted")
+    _G.C_AuctionHouse = realAH
+    S.onAH, S.byHand = nil, nil
     S.held, S.heldList, S.away = 0, {}, {}
     ns.realm.ledger, _G.C_Container = L0, realC
 end

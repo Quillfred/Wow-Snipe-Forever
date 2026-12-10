@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.134.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.135.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1477,6 +1477,13 @@ a number, never raise one or make a deal:
   data's 14-day value (lowered to its 30-day median; a version by its own line). Post next still
   prices a relist from our own data.
 - The deal hover and /snipe price say what a check changed ("speed check: ...", "price check: ...").
+
+## 0.2.135: items you listed by hand count as on the AH
+
+Post next counted only its own posts as on the AH. Units of a sniped item you listed yourself (for
+example after Post next held them under their floor) showed as "not in your bags". Now any of your
+own active auctions of an item the ledger holds counts as on the AH, from the AH's list of your
+auctions.
 
 ## Not yet
 
