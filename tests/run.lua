@@ -8574,6 +8574,52 @@ do -- 0.2.133, once: Amy's Blanket disenchanted by hand (before 0.2.130), its sh
     check(r2.ledger.buys[1].left == 1 and #r2.ledger.sales == 0, "marked done: never again")
 end
 
+do -- 0.2.137: after an unsold post, Disenchant next and Post next follow the Snipe tooltip's advice
+    local T, G, E, V = ns.Tooltip, ns.Ledger, ns.DE, ns.Value
+    local saved = ns.realm.ledger
+    ns.realm.ledger = { buys = {}, mats = {}, sales = {}, expired = {}, posts = {} }
+    T.changed()
+    local VB = 19271
+    G.bought(VB, VB, "Volcanic Breastplate", 1, 15000, "disenchant", wall - 7200)
+    local realOf, realAdvise, realKnown, realGear = V.of, T.advise, E.known, V.isGear
+    E.known, V.isGear = function() return true end, function() return true end
+    V.of = function(id) return { id = id, de = 15000, vendor = 9501, market = nil, relist = 98900, why = "expired" } end
+    local said
+    T.advise = function() return said, "why", 92600 end
+    said = "market"
+    check(E.worth(VB, VB, 15000, "Volcanic Breastplate") == 15000, "no unsold post yet: the buy-time rule (no trusted resale: disenchant)")
+    ns.realm.ledger.expired[1] = { at = wall - 60, name = "Volcanic Breastplate", qty = 1 }
+    T.changed()
+    local de, ah, tag = E.worth(VB, VB, 15000, "Volcanic Breastplate")
+    check(de == nil and ah == 92600 and tag == "market", "came back unsold, the tooltip says relist: not disenchanted")
+    check(E.whyNot(ns.realm.ledger.buys[1]):find("a resale (9g 26s) is worth more", 1, true),
+        "Post next says why: " .. tostring(E.whyNot(ns.realm.ledger.buys[1])))
+    said = "disenchant"; T.changed()
+    check(E.worth(VB, VB, 15000, "Volcanic Breastplate") == 15000, "the tooltip says disenchant: Disenchant next takes it")
+    said = "hold"; T.changed()
+    check(E.worth(VB, VB, 15000, "Volcanic Breastplate") == nil and E.whyNot(ns.realm.ledger.buys[1]):find("hold", 1, true),
+        "the tooltip says hold: not disenchanted")
+    check(E.worth(VB, VB, 15000) == 15000, "no name given (older callers): the buy-time rule")
+    -- the buttons: with it in the bags, Disenchant next and Post next go by the advice
+    local realC, realIPS = _G.C_Container, _G.IsPlayerSpell
+    items[VB] = { name = "Volcanic Breastplate", vendor = 9501, classID = 4, quality = 2 }
+    _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and 1 or 0 end,
+        GetContainerItemInfo = function(b, sl) if b == 0 and sl == 1 then
+            return { itemID = VB, hyperlink = "|cff1eff00|Hitem:" .. VB .. "::::::::|h[Volcanic Breastplate]|h|r", stackCount = 1 } end end }
+    _G.IsPlayerSpell = function() return true end
+    said = "market"; T.changed()
+    local cands = ns.Sell.candidates()
+    check(E.pick() == nil and #cands == 1 and cands[1].name == "Volcanic Breastplate",
+        "advice relist: Disenchant next skips it, Post next offers it")
+    said = "disenchant"; T.changed()
+    check(E.pick() and E.pick().name == "Volcanic Breastplate" and #ns.Sell.candidates() == 0,
+        "advice disenchant: Disenchant next takes it, Post next leaves it")
+    _G.C_Container, _G.IsPlayerSpell = realC, realIPS
+    V.of, T.advise, E.known, V.isGear = realOf, realAdvise, realKnown, realGear
+    ns.realm.ledger = saved
+    T.changed()
+end
+
 do -- 0.2.131: ForeverMarketData (Umbral), made-up numbers only
     local M, V, D = ns.Umbral, ns.Value, ns.Data
     local IT, MATU, GU = 990001, 990002, 990003

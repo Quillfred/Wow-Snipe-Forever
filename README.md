@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.136.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.137.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1488,6 +1488,15 @@ auctions.
 ## 0.2.136: the In the mail tile says "~" for "about"
 
 The ledger's In the mail tile reads "~19g 30s" instead of "about 19g 30s", so the amount fits.
+
+## 0.2.137: after an unsold post, the buttons follow the Snipe tooltip
+
+Once a post of an item came back unsold, its Snipe tooltip line weighs a relist at today's price
+(and its chance to sell) against disenchanting and the vendor. Disenchant next judged it only by a
+resale the sniper would buy for, which an unsold post rules out, so it offered to disenchant what
+the tooltip said to relist. Now Disenchant next and Post next go by the tooltip's advice for such
+items: Disenchant only when it says Disenchant; Relist means Post next offers it; Hold means
+neither disenchants it. Before any unsold post, the rule is as before.
 
 ## Not yet
 

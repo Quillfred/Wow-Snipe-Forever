@@ -64,11 +64,21 @@ end
 -- Returns de, resale (nil with no trusted market value), or nil when disenchanting doesn't win
 -- (a vendor paying as much always wins: certain gold, no cast).
 -- One material only (V.deSingle) and worth more than it cost: disenchanting wins over a resale.
-function E.worth(id, key, cost)
+function E.worth(id, key, cost, name)
     local day = ns.Data.today()
     local v = V.of(id, day, key ~= id and key or nil)
     if v.poor or not v.de or (v.vendor or 0) >= v.de then -- a vendor pays at least as much, for sure
         return nil
+    end
+    -- a post of it came back unsold: the Snipe tooltip's advice decides (a relist at today's price
+    -- and its chance to sell, against disenchanting), so the button and the tooltip agree
+    local st = name and ns.Tooltip.state(name)
+    if st and st.expired > 0 and st.id == id then
+        local tag, _, ah = ns.Tooltip.advice(st)
+        if tag == "disenchant" then
+            return v.de, ah
+        end
+        return nil, ah, tag
     end
     local resale
     if v.market then
@@ -102,8 +112,11 @@ function E.whyNot(b)
     if (v.vendor or 0) >= v.de then
         return ("a vendor pays %s, as much as disenchanting (%s)"):format(ns.money(v.vendor), ns.money(v.de))
     end
-    local de, resale = E.worth(b.id, b.key, b.cost / b.qty)
+    local de, resale, tag = E.worth(b.id, b.key, b.cost / b.qty, b.name)
     if not de then
+        if tag == "hold" then
+            return "its post came back unsold and the AH is low now: hold (see its Snipe line)"
+        end
         return ("a resale (%s) is worth more than disenchanting (%s)"):format(ns.money(resale or 0), ns.money(v.de))
     end
     return nil
@@ -140,7 +153,7 @@ function E.pick()
                 local name = ns.Ledger.linkName(link)
                 for _, b in ipairs(list) do
                     if not name or b.name == name then
-                        local de, resale = E.worth(id, b.key, b.cost / b.qty)
+                        local de, resale = E.worth(id, b.key, b.cost / b.qty, b.name)
                         if de and (not best or de > best.de) then
                             best = { bag = bag, slot = slot, id = id, name = b.name, de = de, resale = resale, buy = b }
                         end

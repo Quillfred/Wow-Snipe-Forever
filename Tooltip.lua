@@ -91,7 +91,8 @@ local function silverDown(c)
     return math.floor(c / 100) * 100
 end
 
--- What to do now with a held item whose post came back unsold: tag, reason line.
+-- What to do now with a held item whose post came back unsold: tag, reason line, and a relist's
+-- worth per unit when known (Disenchant next and Post next go by the same, 0.2.137).
 -- Each way, per unit: a vendor's price; disenchanting's expected value (you know Disenchant, gear);
 -- a relist at Post next's price (1 silver under the cheapest at the last scan, else its usual price)
 -- worth chance x its net + (1 - chance) x the best other way, less the deposits a relist expects to
@@ -132,14 +133,14 @@ function T.advise(st)
     if ah >= alt then
         return "market", ("relist at %s (%s): %d%% to sell in %s d, worth ~%s%s"):format(money(price), listed,
             math.floor(chance * 100 + 0.5), tostring(s.sellDays), money(ah),
-            alt > 0 and (" against %s"):format(money(alt)) or "")
+            alt > 0 and (" against %s"):format(money(alt)) or ""), ah
     end
     if usual and low and price <= usual * T.HOLD_DROP and worth(usual) >= alt then
-        return "hold", ("the AH is low (%s, usually %s): wait for it to come back"):format(listed, money(usual))
+        return "hold", ("the AH is low (%s, usually %s): wait for it to come back"):format(listed, money(usual)), ah
     end
     if alt > 0 then
         return altTag, ("%s; a relist at %s is worth ~%s (%d%% to sell)"):format(altText, money(price),
-            money(math.max(0, ah)), math.floor(chance * 100 + 0.5))
+            money(math.max(0, ah)), math.floor(chance * 100 + 0.5)), ah
     end
     return "hold", ("a relist at %s loses its deposits more often than not, and nothing else pays"):format(money(price))
 end
@@ -149,11 +150,11 @@ function T.advice(st)
     local now, scans = time(), ns.realm.scans or 0
     local a = st.advice
     if not (a and a.scans == scans and now - a.at < T.ADVICE_SECS) then
-        local tag, why = T.advise(st)
-        a = { tag = tag, why = why, scans = scans, at = now }
+        local tag, why, ah = T.advise(st)
+        a = { tag = tag, why = why, ah = ah, scans = scans, at = now }
         st.advice = a
     end
-    return a.tag, a.why
+    return a.tag, a.why, a.ah
 end
 
 -- The tooltip shows an item in your bags (or bank): the game's tooltip data says which call
