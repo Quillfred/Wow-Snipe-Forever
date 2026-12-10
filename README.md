@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.133.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.134.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1463,6 +1463,20 @@ Amy's Blanket was disenchanted by hand before 0.2.130 recorded hand casts, so it
 Shard's sale (1g 30s) was left out and the blanket showed as unsold. On load, once, its disenchant
 and the shard's sale are added (each such repair now runs once on its own, so this one runs even
 though 0.2.130's Ironfeather repair already did).
+
+## 0.2.134: market data checks on resales (only ever lower)
+
+With ForeverMarketData loaded, two checks apply to resales after warm-up too. Both can only lower
+a number, never raise one or make a deal:
+
+- **Speed check** (`speedCheck`, default 5; 0: off): the sniper counts units gone between scans,
+  which also takes in cancels and relists. When that is over 5x the region's sale speed (items the
+  market data has seen listed 5 days or more, sold/day above 0), buying goes by the region's speed:
+  confidence, how many units, and the minSales gate. The speed shown stays ours.
+- **Price check** (`priceCheck`, default 1; 0: off): a resale is valued at no more than the market
+  data's 14-day value (lowered to its 30-day median; a version by its own line). Post next still
+  prices a relist from our own data.
+- The deal hover and /snipe price say what a check changed ("speed check: ...", "price check: ...").
 
 ## Not yet
 

@@ -183,6 +183,15 @@ function M.saleHint(key)
     return r.soldPerDay, r.saleRate
 end
 
+-- The region's sale speed for the speed check: soldPerDay of an item listed SEED_DAYS days or more,
+-- when above 0 (0 or none: no check). A version gets its item's (all versions).
+function M.speed(key)
+    local id = M.split(key)
+    local r = id and M.item(id)
+    local per = r and (r.daysListed or 0) >= M.SEED_DAYS and r.soldPerDay
+    return per and per > 0 and per or nil
+end
+
 -- Whether a price is far under the item's 30-day median (not for versions: that median pools them).
 -- The median, or nil.
 function M.flag(key, unit)

@@ -454,11 +454,18 @@ function V.resale(id, day, pk)
     if st then
         rate, rate7, rateFast = rate * st, rate7 * st, rateFast * st
     end
+    -- speed check (speedCheck): we count units gone between scans, which takes in cancels and
+    -- relists; over speedCheck times the region's sale speed (market data), buying goes by the region's
+    local speedCut
+    local per = rate and s.speedCheck > 0 and ns.Umbral.speed(pk or id)
+    if per and rate > s.speedCheck * per then
+        speedCut, rate = rate, per
+    end
     -- one of your own posts of it expired unsold and none sold yet: no resale until it sells or
     -- MIN_OUTCOMES results say how well it sells (sellThrough)
     local o = ns.Ledger.outcomes(pk or id)
     local postExpired = o and o.expired > 0 and o.sold == 0 and o.sold + o.expired < ns.Ledger.MIN_OUTCOMES or nil
-    local market, soldLower, why, relist
+    local market, soldLower, why, relist, priceCut
     -- bought and relisted by other resellers more than end buyers bought it: the sales were mostly
     -- resellers' (flips), so its sale speed and price are not what a relist would meet
     local flipped = m and (m.flips or 0) >= P.FLIP_MIN and m.flips > (m.sold or 0)
@@ -496,11 +503,16 @@ function V.resale(id, day, pk)
             why = "held"
         else
             market = relist
+            -- price check (priceCheck): never valued above the market data's 14-day value
+            local cap = s.priceCheck == 1 and ns.Umbral.seed(pk or id)
+            if cap and cap < market then
+                priceCut, market = market, cap
+            end
         end
     end
     return { m = m, market = market, why = why, relist = relist, held = held, rate = rate, rate7 = rate7,
         rateFast = rateFast, sellThrough = st, postExpired = postExpired, soldN = soldN, soldLower = soldLower,
-        flipped = flipped, seed = seed }
+        flipped = flipped, seed = seed, speedCut = speedCut, priceCut = priceCut }
 end
 
 function V.of(id, day, pk)
@@ -508,6 +520,7 @@ function V.of(id, day, pk)
     local m, market, why, relist, held = r.m, r.market, r.why, r.relist, r.held
     local rate, rate7, rateFast, st, postExpired = r.rate, r.rate7, r.rateFast, r.sellThrough, r.postExpired
     local soldN, soldLower, flipped, seed = r.soldN, r.soldLower, r.flipped, r.seed
+    local speedCut, priceCut = r.speedCut, r.priceCut
     -- the cheapest price level of the last full scan, and since when it has sat unbought
     local snap = ns.realm.snap and ns.realm.snap[pk or id]
     local de = V.de(id, day)
@@ -532,7 +545,8 @@ function V.of(id, day, pk)
         sellThrough = st, vendor = vendor, noVendor = noVendor, de = de,
         deMat = deMat, dePer = dePer, deLikely = deLikely, deLow = deLow, deSingle = de and V.deSingle(id) or nil, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
-        flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip, seed = seed }
+        flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip, seed = seed,
+        speedCut = speedCut, priceCut = priceCut }
 end
 
 -- Why a valuation has no resale value, in words (nil when it has one). v.why holds a code, or

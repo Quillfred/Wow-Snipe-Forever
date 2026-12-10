@@ -848,6 +848,9 @@ local function priceReport(id, arg, out)
     if v.seed then
         out(("  warming up: valued with the market data's %s (never above our own reading)"):format(ns.money(v.seed)))
     end
+    for _, line in ipairs(ns.UI.checkLines(v)) do
+        out("  " .. line)
+    end
     for _, line in ipairs(ns.Umbral.lines(key)) do
         out("  " .. line)
     end

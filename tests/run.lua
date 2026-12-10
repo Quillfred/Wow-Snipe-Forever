@@ -8663,6 +8663,57 @@ do -- 0.2.131: ForeverMarketData (Umbral), made-up numbers only
         and resale == nil and source == "umbral", "Market: no own history, Umbral's value (source umbral)")
     check(API.Market(990099) == nil, "Market: neither, nil")
 
+    -- 0.2.134: the speed and price checks on a trusted resale (only ever lower)
+    do
+        local IT2 = 990010
+        local function dd(extra)
+            local e = { p = { 10000, 10000 }, s = { 0.1, 0.1 } }
+            for k, x in pairs(extra or {}) do e[k] = x end
+            return e
+        end
+        ns.realm.items[IT2] = { [today - 2] = dd({ sold = 40, secs = 86400 }), [today - 1] = dd({ sold = 40, secs = 86400 }),
+            [today] = dd({ sold = 40, secs = 86400 }) }
+        local S0 = ns.db.settings
+        local needSales = S0.resaleNeedsSales
+        S0.resaleNeedsSales = 0
+        _G.ForeverMarketData = nil; M.reset(); V.clear(); D.clearCache()
+        local own = V.resale(IT2, today)
+        check(own.market == 10000 and own.rate and own.rate > 15 and not own.speedCut and not own.priceCut,
+            "own data alone: our value and speed: " .. tostring(own.why))
+        local R0 = own.rate
+        local function line(per, days, m14)
+            local d = fresh()
+            d.items[IT2] = ("1,1,1,1,1,%s,0.5,,,%s,%s,%d"):format(per, m14, m14, days)
+            D.clearCache(); V.clear()
+            return V.resale(IT2, today)
+        end
+        local r = line(3, 6, 8000)
+        check(r.rate == 3 and r.speedCut == R0 and r.rate7 == own.rate7, "speed check: over 5x the region's, buying goes by the region's")
+        check(r.market == 8000 and r.priceCut == 10000 and r.relist == 10000,
+            "price check: valued at the 14-day value; a post (relist) keeps ours")
+        local ls = table.concat(ns.UI.checkLines(V.of(IT2, today)), "\n")
+        check(ls:find("speed check", 1, true) and ls:find("price check", 1, true) and not ls:find("Umbral", 1, true),
+            "the hover says what the checks changed, no credit")
+        r = line(R0 / 5, 6, 20000)
+        check(r.rate == R0 and not r.speedCut and r.market == 10000 and not r.priceCut,
+            "at 5x or under, and a higher 14-day value: nothing changed (never raised)")
+        r = line(0, 6, 8000)
+        check(r.rate == R0 and not r.speedCut, "region speed 0: no check (no reading)")
+        r = line(3, 4, 8000)
+        check(r.rate == R0 and r.market == 10000, "under 5 days listed: no checks")
+        S0.speedCheck, S0.priceCheck = 0, 0
+        r = line(3, 6, 8000)
+        check(r.rate == R0 and r.market == 10000, "speedCheck 0 and priceCheck 0: off")
+        S0.speedCheck, S0.priceCheck = 5, 1
+        r = line(1, 6, 8000)
+        check(r.rate == 1 and r.why == nil, "cut to the region's speed, still over minSales")
+        r = line(0.5, 6, 8000)
+        check(r.rate == 0.5 and r.why == "slow" and r.market == nil, "cut under minSales: no resale")
+        S0.resaleNeedsSales = needSales
+        ns.realm.items[IT2] = nil
+        D.clearCache(); V.clear()
+    end
+
     -- cost of a lookup: one parse per item, then a table read
     local d2 = fresh()
     for i = 1, 2000 do d2.items[1000000 + i] = "900,1000,950,4,2,1.5,0.25,,,8000,9000,6" end

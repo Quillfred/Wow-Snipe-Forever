@@ -559,6 +559,20 @@ function U.rollLines(id, price)
     return out
 end
 
+-- What the market data's checks changed in a valuation (Value.resale: speedCheck, priceCheck).
+function U.checkLines(v)
+    local out = {}
+    if v.speedCut then
+        out[#out + 1] = ("speed check: we saw %.1f/day go, over %d x the region's %.1f/day sold, so buying goes by %.1f/day")
+            :format(v.speedCut, ns.db.settings.speedCheck, v.rate, v.rate)
+    end
+    if v.priceCut then
+        out[#out + 1] = ("price check: valued at the market data's 14-day %s, not our %s"):format(ns.money(v.market),
+            ns.money(v.priceCut))
+    end
+    return out
+end
+
 -- Hovering a deal: its tooltip, and a re-check if it is getting old, so a click on Buy finds it fresh.
 local function hover(row)
     local d = row.deal
@@ -597,6 +611,9 @@ local function hover(row)
         if v and v.seed then
             GameTooltip:AddLine(ns.coinify(("valued at %s while warming up: our own data, capped at the market data's %s")
                 :format(ns.money(v.market or v.relist), ns.money(v.seed))), 0.8, 0.8, 0.8, true)
+        end
+        for _, line in ipairs(v and U.checkLines(v) or {}) do
+            GameTooltip:AddLine(ns.coinify(line), 1, 0.82, 0.4, true)
         end
         for _, line in ipairs(ns.Umbral.lines(d.key or d.id, d.unit)) do
             GameTooltip:AddLine(ns.coinify(line), 0.75, 0.75, 0.75, true)
