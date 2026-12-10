@@ -1,13 +1,15 @@
 ## Interface: 16001
 ## Title: Forever Sniper
 ## Notes: Finds auctions far below market value; you press a key to buy each one.
-## Version: 0.2.130
+## Version: 0.2.131
 ## SavedVariables: ForeverSniperDB
-## OptionalDeps: SkillRoute
+## OptionalDeps: SkillRoute, ForeverMarketData
+## X-Credits: Market data by Umbral Market (umbralmarket.com/forever), when ForeverMarketData is installed
 
 NoVendor.lua
 Skin.lua
 Pricing.lua
+Umbral.lua
 Ledger.lua
 Tooltip.lua
 Data.lua

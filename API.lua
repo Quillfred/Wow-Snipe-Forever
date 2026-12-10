@@ -176,14 +176,24 @@ local function market(x)
     local r = ns.Value.resale(id, ns.Data.today(), key ~= id and key or nil)
     local m = r.m
     if not m then
-        return nil -- no history (a version without its own: nil, never the item's)
+        -- no history of our own: Umbral's warm-up value (a version only from its own line), untrusted
+        local U = ns.Umbral
+        local seed = U.seed(key)
+        if not seed then
+            return nil
+        end
+        local per = U.saleHint(key)
+        local _, sfx = U.split(key)
+        local base = U.item(id)
+        return seed, base and base.daysListed and math.floor(base.daysListed) or 0, sfx == nil and per or nil, false,
+            math.min(U.snapshot(), time()), nil, "umbral"
     end
     -- newest reading: the last full scan that listed it, else the start of its newest day of data
     local snap = ns.realm.snap[key]
     local seen = snap and snap.at or m.lastDay * 86400
     local rate = r.rate7
     return math.floor(m.value), m.days, P.finite(rate) and rate or nil, r.market ~= nil, math.min(seen, time()),
-        r.market and math.floor(r.market) or nil
+        r.market and math.floor(r.market) or nil, r.seed and "own+umbral" or "own"
 end
 
 local function isVersioned(id)
@@ -192,7 +202,8 @@ local function isVersioned(id)
 end
 
 _G.ForeverSniperAPI = {
-    version = 3, -- 2 (0.2.103): PriceLink and IsVersioned; 3 (0.2.111): Market. Earlier calls unchanged
+    version = 4, -- 2 (0.2.103): PriceLink and IsVersioned; 3 (0.2.111): Market; 4 (0.2.131): Market's
+    -- source. Earlier calls unchanged
     -- price, seenAt, units, source; or nil when there is no reading
     Price = function(itemID)
         local ok, p, at, units, source = pcall(price, itemID)
@@ -217,12 +228,14 @@ _G.ForeverSniperAPI = {
     end,
     -- the 14-day market value (an item id, or a link for one version's own): value, days,
     -- soldPerDay (nil: unknown), trusted (ForeverSniper would resell on it), lastSeen, and when
-    -- trusted the value a resale is judged at (lower when units were seen selling for less);
-    -- nil without history
+    -- trusted the value a resale is judged at (lower when units were seen selling for less), and
+    -- source (version 4): "own", "own+umbral" (warming up, capped at Umbral's value) or "umbral"
+    -- (no history of ours: Umbral's value, days listed, its region sale speed, never trusted);
+    -- nil without either
     Market = function(itemIDOrLink)
-        local ok, value, days, rate, trusted, seen, resale = pcall(market, itemIDOrLink)
+        local ok, value, days, rate, trusted, seen, resale, source = pcall(market, itemIDOrLink)
         if ok and value then
-            return value, days, rate, trusted, seen, resale
+            return value, days, rate, trusted, seen, resale, source
         end
         return nil
     end,

@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.130.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.131.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1429,6 +1429,27 @@ doesn't need the AH.
   you don't know Disenchant.
 - **Ironfeather Leggings** (disenchanted by hand on Dec 9) are fixed once in the ledger: the
   disenchant and the Nexus Crystal's sale (67g 68s 75c after the cut) from its mail.
+
+## 0.2.131: ForeverMarketData (Umbral Market) prices, where our own data has none yet
+
+Data by Umbral Market (umbralmarket.com/forever). When its ForeverMarketData addon is
+installed, Forever Sniper reads it (read only; no data from it is shipped with Forever Sniper):
+
+- **Warming up** (fewer than `minDays` of our own data): a resale is valued at the lower of our
+  own reading and Umbral's 14-day value (lowered to its 30-day median), once Umbral has seen the
+  item listed for 5 days. It never raises our own value. Resales still need our own sale speed and
+  our own seen sales, as before.
+- **Materials** before our own price is trusted: the lower of our early price and Umbral's value;
+  Umbral's alone when we have none. Still capped at the cheapest listing of the last full scan.
+- **Random-suffix gear** uses that version's own Umbral line ("of the Eagle"), never the item's.
+- **Sale speed** from Umbral (TSM, region wide) is shown as a hint, marked "not counted as sales".
+- **A deal under 30% of its 30-day median** (items listed 10 days or more) is flagged red in its
+  hover. It is not blocked.
+- Prices from it carry "(Umbral)". The data is ignored when its snapshot is over 3 days old
+  (said once in chat), or when it is another faction's.
+- /snipe price and /snipe status show it; `ForeverSniperAPI.Market` (version 4) adds a 7th return,
+  `source`: "own", "own+umbral" or "umbral" (no history of ours: Umbral's value, never trusted).
+- Each item's line is read the first time it is needed (about 7 µs), then kept (under 1 µs).
 
 ## Not yet
 

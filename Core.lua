@@ -845,6 +845,13 @@ local function priceReport(id, arg, out)
     else
         out("  no buy limit: nothing to value it by")
     end
+    if v.seed then
+        out(("  warming up: valued with Umbral's %s %s (never above our own reading)"):format(ns.money(v.seed),
+            ns.Umbral.TAG))
+    end
+    for _, line in ipairs(ns.Umbral.lines(key)) do
+        out("  " .. line)
+    end
 end
 
 -- How the resale rules sort this realm's versions (0.2.68): those with a resale value from their
@@ -954,6 +961,13 @@ local function status(out)
         out(("last full scan (" .. (l.source or "our") .. ") %s ago: %d auctions, %d items; answer %.0fs, read %.0fms, evaluate %.0fms, total %.0fs")
             :format(ns.ago(time() - l.at), l.rows, l.items, l.waitS,
                 l.readMs, l.evalMs, l.totalS))
+    end
+    local snapAt = ns.Umbral.snapshot()
+    if snapAt then
+        out(ns.Umbral.ok() and ("market data: Umbral snapshot %s old, used only where our own data is missing or warming up (%s)")
+            :format(ns.ago(time() - snapAt), ns.Umbral.CREDIT)
+            or ("market data: Umbral snapshot %s old, not used (over %d days, or another faction's)")
+            :format(ns.ago(time() - snapAt), ns.Umbral.MAX_AGE / 86400))
     end
     -- 0.2.116: the last full scan calls, for telling a slow server from lost answers
     local log = ns.db.scanLog

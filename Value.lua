@@ -28,8 +28,9 @@ end
 V.api = api
 
 -- What one material sells for to us, after the 5% cut: our trusted market value; before that
--- (fewer than minDays of data), a cautious early price from our own recent scans, lowered to
--- SkillRoute's fresh AH price when that is cheaper. No own data: no price (no deal). Either way
+-- (fewer than minDays of data), a cautious early price from our own recent scans or Umbral's
+-- warm-up value (the lower), lowered to SkillRoute's fresh AH price when that is cheaper. Neither:
+-- no price (no deal). Either way
 -- no more than its cheapest listing in the last full scan (0.2.94).
 local function matPrice(id, day)
     local s = ns.db.settings
@@ -43,7 +44,12 @@ local function matPrice(id, day)
         end
     end
     if not v then
+        -- early: our own recent scans, or Umbral's warm-up value, the lower of the two
         v = P.earlyPrice(m, day, s)
+        local seed = ns.Umbral.seed(id)
+        if seed and not (v and v <= seed) then
+            v = seed
+        end
         local A = v and api()
         local ok, sr = false, nil
         if A then
@@ -462,9 +468,18 @@ function V.resale(id, day, pk)
         held = nil
     end
     why = P.marketProblem(m, day, s)
+    -- warming up (under minDays of our own data, otherwise sound): Umbral's value seeds it, never
+    -- above our own reading; the sale gates below still go by our own scans
+    local seed
+    if why == "building market data" and day - m.lastDay <= s.staleDays and m.share <= s.maxSellerShare then
+        seed = ns.Umbral.seed(pk or id)
+        if seed then
+            why = nil
+        end
+    end
     if not why then
         -- what it is worth: the listings' value, or what units were seen selling for when lower
-        relist = m.value
+        relist = seed and math.min(m.value, seed) or m.value
         if m.soldPrice and soldN >= P.SOLD_MIN and m.soldPrice < relist then
             relist, soldLower = m.soldPrice, true
         end
@@ -485,14 +500,14 @@ function V.resale(id, day, pk)
     end
     return { m = m, market = market, why = why, relist = relist, held = held, rate = rate, rate7 = rate7,
         rateFast = rateFast, sellThrough = st, postExpired = postExpired, soldN = soldN, soldLower = soldLower,
-        flipped = flipped }
+        flipped = flipped, seed = seed }
 end
 
 function V.of(id, day, pk)
     local r = V.resale(id, day, pk)
     local m, market, why, relist, held = r.m, r.market, r.why, r.relist, r.held
     local rate, rate7, rateFast, st, postExpired = r.rate, r.rate7, r.rateFast, r.sellThrough, r.postExpired
-    local soldN, soldLower, flipped = r.soldN, r.soldLower, r.flipped
+    local soldN, soldLower, flipped, seed = r.soldN, r.soldLower, r.flipped, r.seed
     -- the cheapest price level of the last full scan, and since when it has sat unbought
     local snap = ns.realm.snap and ns.realm.snap[pk or id]
     local de = V.de(id, day)
@@ -517,7 +532,7 @@ function V.of(id, day, pk)
         sellThrough = st, vendor = vendor, noVendor = noVendor, de = de,
         deMat = deMat, dePer = dePer, deLikely = deLikely, deLow = deLow, deSingle = de and V.deSingle(id) or nil, day = day, poor = poor, soldPrice = m and m.soldPrice, soldN = soldN,
         soldLower = soldLower, sitU = snap and snap.sitU, sitSince = snap and snap.sitSince,
-        flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip }
+        flips = m and m.flips or 0, flipped = flipped or nil, flip = snap and snap.flip, seed = seed }
 end
 
 -- Why a valuation has no resale value, in words (nil when it has one). v.why holds a code, or

@@ -6888,7 +6888,7 @@ do
     local API, R = ForeverSniperAPI, ns.API.readings
     local ID = 17100
     local sn0 = ns.realm.snap[ID]
-    check(API.version == 3 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
+    check(API.version == 4 and API.Price(ID) == nil and API.Price("x") == nil and API.Price(-1) == nil
         and API.Price(1.5) == nil and API.Price(nil) == nil, "no reading, or a bad id: nil")
     ns.realm.snap[ID] = { at = wall - 600, level = 1, sitU = 5000, sitC = 7 }
     ns.realm.snap[ID .. ":1234"] = { at = wall, level = 1, sitU = 10, sitC = 1 }
@@ -7110,7 +7110,7 @@ do
     items[CL] = { name = "API Cloth 2", vendor = 1, classID = 7, quality = 1 }
     local function L(name, sfx) return "|cff1eff00|Hitem:" .. GV .. ":0:0:0:0:0:" .. (sfx or 0) .. ":0:40|h[" .. name .. "]|h|r" end
     local bear, eagle, wolf = L("Test Bracers of the Bear"), L("Test Bracers of the Eagle"), L("Test Bracers of the Wolf")
-    check(API.version == 3 and API.PriceLink(bear) == nil and API.IsVersioned(GV) == false and API.PriceLink(5) == nil
+    check(API.version == 4 and API.PriceLink(bear) == nil and API.IsVersioned(GV) == false and API.PriceLink(5) == nil
         and API.PriceLink("junk") == nil, "no readings yet: nil; not known as versioned")
     -- the full scan's reading of one version
     ns.realm.snap[GV .. ":of the Bear"] = { at = wall - 600, level = 1, sitU = 5000, sitC = 2 }
@@ -8515,6 +8515,118 @@ do -- 0.2.129, once: the Ironfeather Leggings disenchanted by hand, and its crys
     for _, it in ipairs((G.items(h.buyAt + 86400))) do if it.name == "Ironfeather Leggings" then row = it end end
     check(row and row.de == 1 and row.left == 0, "its row: disenchanted, nothing unsold")
     ns.realm.ledger = saved
+end
+
+do -- 0.2.131: ForeverMarketData (Umbral), made-up numbers only
+    local M, V, D = ns.Umbral, ns.Value, ns.Data
+    local IT, MATU, GU = 990001, 990002, 990003
+    local function fresh(extra)
+        local d = { version = 1, source = "Umbral Market", credit = "x", faction = "Horde", snapshot = wall - 3600,
+            fields = "minp,mkt,med,qty,auctions,soldPerDay,saleRate,avgSale,mkt3d,mkt14d,mkt30dMedian,daysListed",
+            variantFields = "minp,mkt,med,qty,auctions",
+            items = { [IT] = "900,1000,950,4,2,1.5,0.25,,,8000,9000,6",
+                [MATU] = "100,120,110,50,9,30,0.5,,,15000,16000,12",
+                [GU] = "1,2,3,1,1,0.4,0.1,,,50000,60000,20" },
+            variants = { [GU] = { ["of the Eagle"] = "70000,80000,75000,2,1" } } }
+        for k, v in pairs(extra or {}) do d[k] = v end
+        M.reset()
+        _G.ForeverMarketData = d
+        V.clear(); D.clearCache()
+        return d
+    end
+    _G.ForeverMarketData = nil
+    M.reset()
+    check(not M.ok() and M.item(IT) == nil and M.seed(IT) == nil and #M.lines(IT) == 0, "no Umbral data: nothing")
+    local d = fresh()
+    local r = M.item(IT)
+    check(r and r.mkt14d == 8000 and r.mkt30dMedian == 9000 and r.daysListed == 6 and r.avgSale == nil
+        and r.soldPerDay == 1.5, "a line parses by the field list; an empty field has no value")
+    d.items[IT] = "1,1,1,1,1,1,1,,,1,1,1"
+    check(M.item(IT).mkt14d == 8000, "each line is read once and kept")
+    check(M.variant(GU, "of the Eagle").mkt == 80000 and M.variant(GU, "of the Owl") == nil and M.variant(IT, "of x") == nil,
+        "a version's own line, by its name")
+    fresh({ version = 2 })
+    check(M.item(IT) == nil, "another format version: not read")
+    fresh({ faction = "Alliance" })
+    check(M.item(IT) == nil, "another faction's prices: not used")
+    _G.lastChat = nil
+    fresh({ snapshot = wall - 4 * 86400 })
+    check(M.item(IT) == nil and tostring(_G.lastChat):find("market data is old", 1, true), "over 3 days old: not used, said")
+    _G.lastChat = nil
+    M.ok()
+    check(_G.lastChat == nil, "said once")
+    fresh({ items = { [IT] = "x,-5,1e99,,," } })
+    check(M.item(IT) == nil, "no usable number: no record")
+
+    -- seeds
+    fresh()
+    check(M.seed(IT) == 8000, "seed: the 14-day value")
+    ForeverMarketData.items[IT] = "1,1,1,1,1,1,1,,,9500,9000,6"
+    M.reset(); _G.ForeverMarketData = ForeverMarketData
+    check(M.seed(IT) == 9000, "seed: lowered to the 30-day median")
+    ForeverMarketData.items[IT] = "1,1,1,1,1,1,1,,,9500,9000,4"
+    M.reset(); _G.ForeverMarketData = ForeverMarketData
+    check(M.seed(IT) == nil, "seed: under 5 days listed, none")
+    fresh()
+    check(M.seed(GU .. ":of the Eagle") == 75000 and M.seed(GU .. ":of the Owl") == nil,
+        "a version seeds from its own line only (lower of market and median), never the item's")
+    ns.db.suffixNames[GU .. ":777"] = GU .. ":of the Eagle"
+    check(M.seed(GU .. ":777") == 75000 and M.seed(GU .. ":778") == nil, "a numbered suffix through the AH's names")
+    ns.db.suffixNames[GU .. ":777"] = nil
+
+    -- warm-up resale: our own value capped at Umbral's, never raised; the sale gates stay ours
+    local sh = { 0.1, 0.1, 0.1 }
+    ns.realm.items[IT] = { [today] = { p = { 10000, 10000, 10000 }, s = sh } }
+    fresh()
+    local rv = V.resale(IT, today)
+    check(rv.seed == 8000 and rv.relist == 8000 and rv.why ~= "building market data" and rv.market == nil,
+        "warming up: valued at Umbral's lower value; no own sale speed, still no resale: " .. tostring(rv.why))
+    ForeverMarketData.items[IT] = "1,1,1,1,1,1,1,,,20000,20000,6"
+    M.reset(); _G.ForeverMarketData = ForeverMarketData; V.clear(); D.clearCache()
+    check(V.resale(IT, today).relist == 10000, "Umbral's higher value never raises ours")
+    ns.realm.items[IT][today].s = { 0.9, 0.9, 0.9 }
+    D.clearCache(); V.clear()
+    check(V.resale(IT, today).why == "building market data" and V.resale(IT, today).seed == nil,
+        "one seller's market: no seed")
+    _G.ForeverMarketData = nil; M.reset(); D.clearCache(); V.clear()
+    ns.realm.items[IT][today].s = sh
+    check(V.resale(IT, today).why == "building market data", "without Umbral: building market data")
+    ns.realm.items[IT] = nil
+
+    -- materials: Umbral's value when ours has none, the lower when both
+    fresh()
+    check(V.matPrice(MATU, today) == math.floor(15000 * 0.95), "a material without own data: Umbral's 14-day value")
+    ns.realm.items[MATU] = { [today] = { p = { 9000, 9000, 9000, 9000, 9000, 9000, 9000, 9000 }, s = { 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1 } } }
+    D.clearCache(); V.clear()
+    check(V.matPrice(MATU, today) == math.floor(9000 * 0.95), "our lower early price wins")
+    ns.realm.items[MATU] = nil
+
+    -- the flag and the hint
+    D.clearCache(); V.clear()
+    check(M.flag(GU, 17999) == 60000 and M.flag(GU, 18000) == nil and M.flag(IT, 100) == nil
+        and M.flag(GU .. ":of the Eagle", 1) == nil, "flag: under 30% of the 30-day median, 10+ days, items only")
+    local ls = table.concat(M.lines(GU, 100), "\n")
+    check(ls:find("not counted as sales", 1, true) and ls:find("(Umbral)", 1, true) and ls:find("under 30%", 1, true),
+        "lines: the hint labelled, the price credited, the flag")
+    check(#M.lines(GU, 1000000) == 2, "no flag at a normal price")
+
+    -- the API: own history first, else Umbral's untrusted value
+    local API = ForeverSniperAPI
+    local v, days, rate, trusted, seen, resale, source = API.Market(MATU)
+    check(API.version == 4 and v == 15000 and days == 12 and rate == 30 and trusted == false and seen == wall - 3600
+        and resale == nil and source == "umbral", "Market: no own history, Umbral's value (source umbral)")
+    check(API.Market(990099) == nil, "Market: neither, nil")
+
+    -- cost of a lookup: one parse per item, then a table read
+    local d2 = fresh()
+    for i = 1, 2000 do d2.items[1000000 + i] = "900,1000,950,4,2,1.5,0.25,,,8000,9000,6" end
+    local t0 = os.clock()
+    for i = 1, 2000 do M.seed(1000000 + i) end
+    local t1 = os.clock()
+    for _ = 1, 5 do for i = 1, 2000 do M.seed(1000000 + i) end end
+    local t2 = os.clock()
+    print(("  Umbral: first lookup %.1f us, cached %.2f us"):format((t1 - t0) / 2000 * 1e6, (t2 - t1) / 10000 * 1e6))
+    _G.ForeverMarketData = nil; M.reset(); V.clear(); D.clearCache()
 end
 
 print(("%d passed, %d failed"):format(passed, failures))
