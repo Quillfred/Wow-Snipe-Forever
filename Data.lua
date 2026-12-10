@@ -329,13 +329,20 @@ function D.load(raw, day)
                 end
             end
             r.ledger = ns.Ledger.clean(r.ledger, time())
-            -- 0.2.129, once: a disenchant cast by hand before those were recorded (Ledger.repairHandDE)
-            if not r.handDE then
-                if ns.Ledger.repairHandDE(r.ledger) then
-                    notes[#notes + 1] = "Ironfeather Leggings: its disenchant by hand and its Nexus Crystal's sale added to the ledger"
+            -- once each: a disenchant cast by hand before those were recorded (Ledger.HAND_DES); 0.2.130's
+            -- handDE flag marks the first done
+            local done = type(r.handDEs) == "table" and r.handDEs or { ironfeather = r.handDE == true or nil }
+            for _, h in ipairs(ns.Ledger.HAND_DES) do
+                if not done[h.case] then
+                    local name = ns.Ledger.repairHandDE(r.ledger, h)
+                    if name then
+                        notes[#notes + 1] = ("%s: its disenchant by hand and its %s's sale added to the ledger")
+                            :format(name, h.matName)
+                    end
+                    done[h.case] = true
                 end
-                r.handDE = true
             end
+            r.handDEs, r.handDE = done, nil
             if type(r.peak) ~= "table" or not P.finite(r.peak.total) or not P.finite(r.peak.at) then
                 r.peak = nil
             end

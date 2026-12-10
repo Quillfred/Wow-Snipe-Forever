@@ -7853,7 +7853,8 @@ do -- 0.2.124: gear versions' sales taken out once at load, their prices kept
     r.items["900:of the Owl"][day].sold, r.items["900:of the Owl"][day].secs = 3, 3600
     local ld2 = D.load(ld, day)
     check(ld2.realms["R-x"].items["900:of the Owl"][day].sold == 3, "only once")
-    check(ld2.realms["R-x"].handDE == true, "0.2.130's one-time repair looked once (marked done)")
+    check(ld2.realms["R-x"].handDEs.ironfeather and ld2.realms["R-x"].handDEs.amysblanket
+        and ld2.realms["R-x"].handDE == nil, "the one-time repairs looked once each (marked done)")
 end
 
 do -- 0.2.124: the ledger is for snipes: older sales lose the units from elsewhere
@@ -8491,22 +8492,22 @@ end
 
 do -- 0.2.129, once: the Ironfeather Leggings disenchanted by hand, and its crystal's sale
     local G = ns.Ledger
-    local h = G.HAND_DE
+    local h = G.HAND_DES[1]
     local function book(left, seen)
         return { buys = { { at = h.buyAt, id = h.buyId, key = h.buyId, name = "Ironfeather Leggings", qty = 1, left = left,
             cost = 719997, reason = "disenchant" } }, mats = {}, sales = { { at = h.buyAt + 100000, name = "Later", qty = 1,
             net = 1, matched = 1, cost = 1 } }, expired = {}, posts = {}, seen = seen }
     end
     local l = book(1, { ["s|Nexus Crystal|712500|1"] = { h.buyAt + 39600 } })
-    check(G.repairHandDE(l), "repaired")
+    check(G.repairHandDE(l, h) == "Ironfeather Leggings", "repaired")
     local b, m, sale = l.buys[1], l.mats[1], l.sales[1]
     check(b.left == 0 and b.de == 1 and m.name == "Nexus Crystal" and m.from == "Ironfeather Leggings" and m.cost == 719997
         and m.left == 0, "the leggings disenchanted into one crystal at their cost")
     check(sale.name == "Nexus Crystal" and sale.net == 676875 and sale.cost == 719997 and sale.deN == 1
         and sale.at == h.buyAt + 39600 and l.sales[2].name == "Later", "the crystal's sale at its net, in time order")
-    check(not G.repairHandDE(l), "only once (no longer unsold)")
-    check(not G.repairHandDE(book(1, {})), "no sale mail: nothing made up")
-    check(not G.repairHandDE(book(0, { ["s|Nexus Crystal|712500|1"] = { h.buyAt + 39600 } })), "already sold: left alone")
+    check(not G.repairHandDE(l, h), "only once (no longer unsold)")
+    check(not G.repairHandDE(book(1, {}), h), "no sale mail: nothing made up")
+    check(not G.repairHandDE(book(0, { ["s|Nexus Crystal|712500|1"] = { h.buyAt + 39600 } }), h), "already sold: left alone")
     local cleaned = G.clean(l, h.buyAt + 86400)
     check(#cleaned.sales == 2 and #cleaned.mats == 1 and cleaned.buys[1].de == 1, "the repaired records pass the ledger's checks")
     local saved = ns.realm.ledger
@@ -8515,6 +8516,29 @@ do -- 0.2.129, once: the Ironfeather Leggings disenchanted by hand, and its crys
     for _, it in ipairs((G.items(h.buyAt + 86400))) do if it.name == "Ironfeather Leggings" then row = it end end
     check(row and row.de == 1 and row.left == 0, "its row: disenchanted, nothing unsold")
     ns.realm.ledger = saved
+end
+
+do -- 0.2.133, once: Amy's Blanket disenchanted by hand (before 0.2.130), its shard's sale; on load after 0.2.130's flag
+    local G, D = ns.Ledger, ns.Data
+    local h = G.HAND_DES[2]
+    local saleAt = h.buyAt + 18500
+    local function realm(handDE)
+        return { items = {}, handDE = handDE, ledger = { buys = { { at = h.buyAt, id = h.buyId, key = h.buyId,
+            name = "Amy's Blanket", qty = 1, left = 1, cost = 5000, reason = "disenchant", mailed = true } },
+            mats = {}, sales = {}, expired = {}, posts = {},
+            seen = { ["s|Large Glimmering Shard|13000|1"] = { saleAt } } } }
+    end
+    local ld = D.load({ version = 1, realms = { ["R-a"] = realm(true) } }, math.floor(saleAt / 86400))
+    local r = ld.realms["R-a"]
+    local b, m, sale = r.ledger.buys[1], r.ledger.mats[1], r.ledger.sales[1]
+    check(b.left == 0 and b.de == 1 and b.deValue == 12350 and m and m.name == "Large Glimmering Shard" and m.id == 11084
+        and m.cost == 5000 and m.from == "Amy's Blanket" and sale and sale.net == 12350 and sale.at == saleAt
+        and sale.cost == 5000 and sale.deN == 1, "Amy's Blanket repaired on load though 0.2.130's repair already ran")
+    check(r.handDEs.amysblanket and r.handDEs.ironfeather and r.handDE == nil, "both marked done")
+    local again = realm(nil)
+    again.handDEs = { ironfeather = true, amysblanket = true }
+    local r2 = D.load({ version = 1, realms = { ["R-b"] = again } }, math.floor(saleAt / 86400)).realms["R-b"]
+    check(r2.ledger.buys[1].left == 1 and #r2.ledger.sales == 0, "marked done: never again")
 end
 
 do -- 0.2.131: ForeverMarketData (Umbral), made-up numbers only

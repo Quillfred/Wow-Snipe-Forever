@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.132.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.133.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1456,6 +1456,13 @@ installed, Forever Sniper reads it (read only; no data from it is shipped with F
 The credit, "Market data by Umbral Market (umbralmarket.com/forever)", is shown at the foot of the
 Commands window, and only while ForeverMarketData is loaded. Tooltips, the status, /snipe price and
 the other windows say "market data" and carry no credit.
+
+## 0.2.133: Amy's Blanket's disenchant by hand added to the ledger
+
+Amy's Blanket was disenchanted by hand before 0.2.130 recorded hand casts, so its Large Glimmering
+Shard's sale (1g 30s) was left out and the blanket showed as unsold. On load, once, its disenchant
+and the shard's sale are added (each such repair now runs once on its own, so this one runs even
+though 0.2.130's Ironfeather repair already did).
 
 ## Not yet
 

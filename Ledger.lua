@@ -1080,7 +1080,12 @@ end
 -- 0.2.129, once: Ironfeather Leggings (bought 2026-12-09 06:17) was disenchanted by hand before
 -- hand casts were recorded, into 1 Nexus Crystal, which sold for 71g 25s (its mail is in `seen`).
 -- Both go into the ledger as a recorded disenchant would have put them. Only that exact buy.
-G.HAND_DE = { buyId = 252486, buyAt = 1796797078, mat = 20725, matName = "Nexus Crystal", bid = 712500 }
+-- Disenchants cast by hand before 0.2.130 recorded them, found in saved data (each its exact buy,
+-- the material it gave and that material's sale mail), repaired once each (Data.load).
+G.HAND_DES = {
+    { case = "ironfeather", buyId = 252486, buyAt = 1796797078, mat = 20725, matName = "Nexus Crystal", bid = 712500 },
+    { case = "amysblanket", buyId = 13005, buyAt = 1796837243, mat = 11084, matName = "Large Glimmering Shard", bid = 13000 },
+}
 local function insertByTime(list, rec)
     local i = #list + 1
     while i > 1 and list[i - 1].at > rec.at do
@@ -1088,8 +1093,7 @@ local function insertByTime(list, rec)
     end
     table.insert(list, i, rec)
 end
-function G.repairHandDE(l)
-    local h = G.HAND_DE
+function G.repairHandDE(l, h)
     local buy
     for _, b in ipairs(l.buys) do
         if b.id == h.buyId and b.at == h.buyAt and b.qty == 1 and b.left == 1 and not b.de then
@@ -1107,7 +1111,7 @@ function G.repairHandDE(l)
         from = buy.name })
     insertByTime(l.sales, { at = sent, name = h.matName, key = h.mat, qty = 1, net = net, matched = 1, cost = buy.cost,
         deN = 1, deCost = buy.cost })
-    return true -- (Core rebuilds the outcomes after loading)
+    return buy.name -- (Core rebuilds the outcomes after loading)
 end
 
 -- Drop records older than KEEP_DAYS; check every saved record (Data.load calls this per realm).
