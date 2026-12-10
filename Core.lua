@@ -846,8 +846,7 @@ local function priceReport(id, arg, out)
         out("  no buy limit: nothing to value it by")
     end
     if v.seed then
-        out(("  warming up: valued with Umbral's %s %s (never above our own reading)"):format(ns.money(v.seed),
-            ns.Umbral.TAG))
+        out(("  warming up: valued with the market data's %s (never above our own reading)"):format(ns.money(v.seed)))
     end
     for _, line in ipairs(ns.Umbral.lines(key)) do
         out("  " .. line)
@@ -964,9 +963,9 @@ local function status(out)
     end
     local snapAt = ns.Umbral.snapshot()
     if snapAt then
-        out(ns.Umbral.ok() and ("market data: Umbral snapshot %s old, used only where our own data is missing or warming up (%s)")
-            :format(ns.ago(time() - snapAt), ns.Umbral.CREDIT)
-            or ("market data: Umbral snapshot %s old, not used (over %d days, or another faction's)")
+        out(ns.Umbral.ok() and ("market data: snapshot %s old, used only where our own data is missing or warming up")
+            :format(ns.ago(time() - snapAt))
+            or ("market data: snapshot %s old, not used (over %d days, or another faction's)")
             :format(ns.ago(time() - snapAt), ns.Umbral.MAX_AGE / 86400))
     end
     -- 0.2.116: the last full scan calls, for telling a slow server from lost answers

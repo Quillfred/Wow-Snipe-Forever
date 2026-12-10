@@ -8606,8 +8606,30 @@ do -- 0.2.131: ForeverMarketData (Umbral), made-up numbers only
     check(M.flag(GU, 17999) == 60000 and M.flag(GU, 18000) == nil and M.flag(IT, 100) == nil
         and M.flag(GU .. ":of the Eagle", 1) == nil, "flag: under 30% of the 30-day median, 10+ days, items only")
     local ls = table.concat(M.lines(GU, 100), "\n")
-    check(ls:find("not counted as sales", 1, true) and ls:find("(Umbral)", 1, true) and ls:find("under 30%", 1, true),
-        "lines: the hint labelled, the price credited, the flag")
+    check(ls:find("not counted as sales", 1, true) and ls:find("market data: ", 1, true) and ls:find("under 30%", 1, true)
+        and not ls:find("Umbral", 1, true), "lines: the hint labelled, the flag; no credit outside the Commands window")
+    local st = {}
+    local okS = pcall(function()
+        local saveP = ns.print
+        ns.print = function(m) st[#st + 1] = tostring(m) end
+        SlashCmdList.FOREVERSNIPER("status")
+        SlashCmdList.FOREVERSNIPER("price " .. GU)
+        ns.print = saveP
+    end)
+    local all = table.concat(st, "\n")
+    check(okS and all:find("market data: snapshot", 1, true) and all:find("region hint", 1, true)
+        and not all:find("Umbral", 1, true), "status and price: the market data shown, no credit")
+    -- the credit: only in the Commands window, only while the data is loaded
+    local Cm = ns.Commands
+    Cm.show(true)
+    check(Cm.creditShown(), "Commands window: the credit while ForeverMarketData is loaded")
+    Cm.show(false)
+    local saved = _G.ForeverMarketData
+    _G.ForeverMarketData = nil
+    Cm.show(true)
+    check(not Cm.creditShown(), "Commands window: no credit without it")
+    Cm.show(false)
+    _G.ForeverMarketData = saved
     check(#M.lines(GU, 1000000) == 2, "no flag at a normal price")
 
     -- the API: own history first, else Umbral's untrusted value

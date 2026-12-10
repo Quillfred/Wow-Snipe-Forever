@@ -37,7 +37,15 @@ function C.usage()
 end
 
 C.ROW_H = 22
-local win, rows = nil, {}
+C.CREDIT_H = 30
+local win, rows, credit = nil, {}, nil
+
+-- The market data's credit at the foot of the window: shown only while ForeverMarketData is loaded.
+local function showCredit()
+    local on = ns.Umbral.loaded()
+    credit:SetShown(on)
+    win:SetHeight(ns.Skin.TITLE_H + 14 + #C.LIST * C.ROW_H + (on and C.CREDIT_H or 0))
+end
 
 -- A click: the command into the chat box (its <item> part for you to fill in).
 function C.toChat(cmd)
@@ -95,11 +103,19 @@ local function make()
         end)
         rows[i] = b
     end
+    credit = K.text(win, 11, K.C.muted, "LEFT")
+    credit:SetPoint("BOTTOMLEFT", 16, 10)
+    credit:SetPoint("RIGHT", win, "RIGHT", -16, 0)
+    credit:SetText(ns.Umbral.CREDIT)
     win:Hide()
 end
 
 function C.rows()
     return rows
+end
+
+function C.creditShown()
+    return credit ~= nil and credit:IsShown() or false
 end
 
 function C.isShown()
@@ -111,6 +127,9 @@ function C.show(on)
         make()
     end
     if win then
+        if on then
+            showCredit()
+        end
         win:SetShown(on and true or false)
     end
 end

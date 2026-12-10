@@ -10,8 +10,9 @@ local _, ns = ...
 local M = {}
 ns.Umbral = M
 
-M.CREDIT = "Data by Umbral Market (umbralmarket.com/forever)"
-M.TAG = "(Umbral)"
+-- The credit, shown only in the Commands window and only while the data is loaded; no tooltip or
+-- other window names its source beyond "market data".
+M.CREDIT = "Market data by Umbral Market (umbralmarket.com/forever)"
 M.MAX_AGE = 3 * 86400
 M.SEED_DAYS = 5 -- days listed before its 14-day and 30-day values seed a warm-up
 M.FLAG_DAYS = 10 -- days listed before a deal under FLAG_SHARE of its 30-day median is flagged
@@ -78,12 +79,17 @@ function M.ok()
     if time() - d.snapshot > M.MAX_AGE then
         if not warned then
             warned = true
-            ns.print(("market data is old: Umbral's snapshot is %s old, so it is not used (%s)"):format(
-                ns.ago(time() - d.snapshot), M.CREDIT))
+            ns.print(("market data is old: its snapshot is %s old, so it is not used"):format(
+                ns.ago(time() - d.snapshot)))
         end
         return false
     end
     return true
+end
+
+-- Whether ForeverMarketData is loaded (a usable table, fresh or not): the Commands window's credit.
+function M.loaded()
+    return data() ~= nil
 end
 
 function M.snapshot()
@@ -201,21 +207,21 @@ function M.lines(key, unit)
     end
     local r = sfx and M.variant(id, sfx) or (sfx == nil and base) or nil -- (src: set by M.item)
     if r and r.mkt then
-        out[#out + 1] = ("Umbral market %s%s, %s old %s"):format(ns.money(math.floor(r.mkt)),
+        out[#out + 1] = ("market data: %s%s, %s old"):format(ns.money(math.floor(r.mkt)),
             sfx and " (this version)" or (base.mkt14d and (", 14-day " .. ns.money(math.floor(base.mkt14d))) or ""),
-            ns.ago(time() - src.snapshot), M.TAG)
+            ns.ago(time() - src.snapshot))
     end
     local per, rate = M.saleHint(key)
     if per or rate then
-        out[#out + 1] = ("region hint, not counted as sales: %s%s%s %s"):format(
+        out[#out + 1] = ("region hint, not counted as sales: %s%s%s%s"):format(
             per and ("%.1f sold/day"):format(per) or "", per and rate and ", " or "",
             rate and ("sale rate %d%%"):format(math.floor(rate * 100 + 0.5)) or "",
-            sfx ~= nil and "(all versions, TSM via Umbral)" or "(TSM via Umbral)")
+            sfx ~= nil and " (all versions)" or "")
     end
     local med = unit and M.flag(key, unit)
     if med then
-        out[#out + 1] = ("|cffff6060under %d%% of its 30-day median %s %s: check it before buying|r"):format(
-            M.FLAG_SHARE * 100, ns.money(math.floor(med)), M.TAG)
+        out[#out + 1] = ("|cffff6060under %d%% of its 30-day median %s: check it before buying|r"):format(
+            M.FLAG_SHARE * 100, ns.money(math.floor(med)))
     end
     return out
 end

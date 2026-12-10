@@ -595,8 +595,8 @@ local function hover(row)
         end
         local v = d.reason == "market" and ns.Value.of(d.id, ns.Data.today(), d.key ~= d.id and d.key or nil)
         if v and v.seed then
-            GameTooltip:AddLine(ns.coinify(("valued at %s while warming up: our own data, capped at Umbral's %s %s")
-                :format(ns.money(v.market or v.relist), ns.money(v.seed), ns.Umbral.TAG)), 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(ns.coinify(("valued at %s while warming up: our own data, capped at the market data's %s")
+                :format(ns.money(v.market or v.relist), ns.money(v.seed))), 0.8, 0.8, 0.8, true)
         end
         for _, line in ipairs(ns.Umbral.lines(d.key or d.id, d.unit)) do
             GameTooltip:AddLine(ns.coinify(line), 0.75, 0.75, 0.75, true)
@@ -993,7 +993,7 @@ function U.tiles()
     local need = ns.Pricing.SALES_MIN_SECS
     local watched = ns.Data.watched(ns.realm, ns.Data.today())
     if not ns.marketReady() then
-        notes[#notes + 1] = K.HEX.amber .. (ns.Umbral.ok() and "building market data (resale only where Umbral seeds a value)"
+        notes[#notes + 1] = K.HEX.amber .. (ns.Umbral.ok() and "building market data (resale only where market data seeds a value)"
             or "building market data (vendor and disenchant deals only)") .. "|r"
     elseif watched < need then
         notes[#notes + 1] = (K.HEX.amber .. "resale deals need %d h of watched scans (%.1f h so far): "
@@ -1068,7 +1068,7 @@ function U.scanLine()
     local need = ns.Pricing.SALES_MIN_SECS
     local watched = ns.Data.watched(ns.realm, ns.Data.today())
     if not ns.marketReady() then
-        parts[#parts + 1] = "|cffffcc00" .. (ns.Umbral.ok() and "building market data (resale only where Umbral seeds a value)"
+        parts[#parts + 1] = "|cffffcc00" .. (ns.Umbral.ok() and "building market data (resale only where market data seeds a value)"
             or "building market data (vendor and disenchant deals only)") .. "|r"
     elseif watched < need then
         -- Resale deals need a sale speed, which needs this much time between close full scans.

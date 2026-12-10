@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.131.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.132.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1445,11 +1445,17 @@ installed, Forever Sniper reads it (read only; no data from it is shipped with F
 - **Sale speed** from Umbral (TSM, region wide) is shown as a hint, marked "not counted as sales".
 - **A deal under 30% of its 30-day median** (items listed 10 days or more) is flagged red in its
   hover. It is not blocked.
-- Prices from it carry "(Umbral)". The data is ignored when its snapshot is over 3 days old
-  (said once in chat), or when it is another faction's.
+- The data is ignored when its snapshot is over 3 days old (said once in chat), or when it is
+  another faction's.
 - /snipe price and /snipe status show it; `ForeverSniperAPI.Market` (version 4) adds a 7th return,
   `source`: "own", "own+umbral" or "umbral" (no history of ours: Umbral's value, never trusted).
 - Each item's line is read the first time it is needed (about 7 µs), then kept (under 1 µs).
+
+## 0.2.132: the market data's credit in the Commands window only
+
+The credit, "Market data by Umbral Market (umbralmarket.com/forever)", is shown at the foot of the
+Commands window, and only while ForeverMarketData is loaded. Tooltips, the status, /snipe price and
+the other windows say "market data" and carry no credit.
 
 ## Not yet
 
