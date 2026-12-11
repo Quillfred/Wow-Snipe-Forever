@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.139.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.140.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1514,6 +1514,12 @@ When the game answered a Buy press only with "You must meet the min bid." (a red
 error event), the sniper waited for an answer that never came ("waiting for the last purchase to
 finish"). Now that message ends the wait at once, says so, and that auction is left out of every
 deal for the session (it would refuse again); the deal's next copy shows. Not counted as missed.
+
+## 0.2.140: the Dec 10 Ironfeather Leggings' disenchant added; its crystal ready for Post next
+
+Those leggings were disenchanted by hand before 0.2.138 could see it, so they showed unsold and
+their Nexus Crystal wasn't offered. On load, once, they are recorded as disenchanted and the crystal
+goes into the ledger unsold at their cost (53g 99s), so Post next offers it.
 
 ## Not yet
 

@@ -338,7 +338,8 @@ function D.load(raw, day)
                 if not done[h.case] then
                     local name = ns.Ledger.repairHandDE(r.ledger, h)
                     if name then
-                        notes[#notes + 1] = ("%s: its disenchant by hand and its %s's sale added to the ledger")
+                        notes[#notes + 1] = (h.bid and "%s: its disenchant by hand and its %s's sale added to the ledger"
+                            or "%s: its disenchant by hand added to the ledger; its %s is ready for Post next")
                             :format(name, h.matName)
                     end
                     done[h.case] = true

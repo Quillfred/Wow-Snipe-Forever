@@ -7906,7 +7906,7 @@ do -- 0.2.124: gear versions' sales taken out once at load, their prices kept
     local ld2 = D.load(ld, day)
     check(ld2.realms["R-x"].items["900:of the Owl"][day].sold == 3, "only once")
     check(ld2.realms["R-x"].handDEs.ironfeather and ld2.realms["R-x"].handDEs.amysblanket
-        and ld2.realms["R-x"].handDE == nil, "the one-time repairs looked once each (marked done)")
+        and ld2.realms["R-x"].handDEs.ironfeather2 and ld2.realms["R-x"].handDE == nil, "the one-time repairs looked once each (marked done)")
 end
 
 do -- 0.2.124: the ledger is for snipes: older sales lose the units from elsewhere
@@ -8653,6 +8653,15 @@ do -- 0.2.133, once: Amy's Blanket disenchanted by hand (before 0.2.130), its sh
         and m.cost == 5000 and m.from == "Amy's Blanket" and sale and sale.net == 12350 and sale.at == saleAt
         and sale.cost == 5000 and sale.deN == 1, "Amy's Blanket repaired on load though 0.2.130's repair already ran")
     check(r.handDEs.amysblanket and r.handDEs.ironfeather and r.handDE == nil, "both marked done")
+    -- 0.2.140: the Dec 10 leggings, their crystal still unsold
+    local h3 = G.HAND_DES[3]
+    local l3 = { buys = { { at = h3.buyAt, id = h3.buyId, key = h3.buyId, name = "Ironfeather Leggings", qty = 1, left = 1,
+        cost = 539996, reason = "disenchant" } }, mats = {}, sales = {}, expired = {}, posts = {}, seen = {} }
+    check(G.repairHandDE(l3, h3) == "Ironfeather Leggings" and l3.buys[1].left == 0 and l3.buys[1].de == 1
+        and l3.mats[1].name == "Nexus Crystal" and l3.mats[1].left == 1 and l3.mats[1].cost == 539996 and #l3.sales == 0,
+        "disenchanted; its crystal in unsold at the leggings' cost, no sale made up")
+    check(not G.repairHandDE(l3, h3), "only once")
+    check(#G.clean(l3, h3.buyAt + 86400).mats == 1, "passes the ledger's checks")
     local again = realm(nil)
     again.handDEs = { ironfeather = true, amysblanket = true }
     local r2 = D.load({ version = 1, realms = { ["R-b"] = again } }, math.floor(saleAt / 86400)).realms["R-b"]

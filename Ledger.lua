@@ -1085,6 +1085,8 @@ end
 G.HAND_DES = {
     { case = "ironfeather", buyId = 252486, buyAt = 1796797078, mat = 20725, matName = "Nexus Crystal", bid = 712500 },
     { case = "amysblanket", buyId = 13005, buyAt = 1796837243, mat = 11084, matName = "Large Glimmering Shard", bid = 13000 },
+    -- no bid: its material is still unsold (in the bags), so it goes in unsold for Post next
+    { case = "ironfeather2", buyId = 252486, buyAt = 1797019348, mat = 20725, matName = "Nexus Crystal" },
 }
 local function insertByTime(list, rec)
     local i = #list + 1
@@ -1099,6 +1101,12 @@ function G.repairHandDE(l, h)
         if b.id == h.buyId and b.at == h.buyAt and b.qty == 1 and b.left == 1 and not b.de then
             buy = b
         end
+    end
+    if buy and not h.bid then
+        buy.left, buy.de = 0, 1
+        insertByTime(l.mats, { at = buy.at, id = h.mat, key = h.mat, name = h.matName, qty = 1, left = 1,
+            cost = buy.cost, from = buy.name })
+        return buy.name
     end
     local sent = buy and l.seen and l.seen[("s|%s|%d|1"):format(h.matName, h.bid)]
     sent = sent and sent[#sent]
