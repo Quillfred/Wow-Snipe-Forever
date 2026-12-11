@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.137.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.138.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1497,6 +1497,16 @@ resale the sniper would buy for, which an unsold post rules out, so it offered t
 the tooltip said to relist. Now Disenchant next and Post next go by the tooltip's advice for such
 items: Disenchant only when it says Disenchant; Relist means Post next offers it; Hold means
 neither disenchants it. Before any unsold post, the rule is as before.
+
+## 0.2.138: disenchants cast by hand found from the bags too
+
+0.2.130 recognised a Disenchant you cast yourself only when the item showed locked as the cast
+started; when the game locks it later, the cast went unrecorded (the item stayed unsold and its
+materials weren't offered by Post next). Now, when no locked item is seen, the sniper counts its
+unsold gear in the bags at the start and again after the cast succeeds: the one that went is
+recorded as disenchanted, and its materials (loot that arrives first is held until then) go into
+the ledger at its cost. Nothing is recorded if none of the sniper's gear leaves the bags within
+10 s, or if the cast fails.
 
 ## Not yet
 

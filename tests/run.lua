@@ -8486,6 +8486,72 @@ do -- 0.2.129: a Disenchant you cast yourself on an item the sniper bought is re
     fire("UNIT_SPELLCAST_START", "player", "c5", 13262)
     check(E.hand == nil, "a press's cast: not taken as a hand cast")
     E.armed = nil
+    -- 0.2.138: no locked item at the start (the game locks it later): the bags say which went
+    local realMats, realGear = ns.Value.deMats, ns.Value.isGear
+    ns.Value.deMats = function() return { [20725] = true } end
+    ns.Value.isGear = function(id) return id == 252486 end
+    table.insert(L.buys, 1, { at = wall - 120, id = 252486, key = 252486, name = "Ironfeather Leggings", qty = 1, left = 0,
+        cost = 700000, reason = "disenchant" }) -- an older one, gone: never the one taken
+    bags[1][4].isLocked = false
+    local nMats, de0 = #L.mats, L.buys[2].de
+    fire("UNIT_SPELLCAST_START", "player", "c6", 13262)
+    check(E.hand == nil and E.snap and E.snap.counts[252486] == 1, "nothing locked: the sniper's items counted")
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c6", 13262)
+    check(E.pending and L.buys[2].left == 1, "succeeded: waits for the bags")
+    fire("CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:20725::::::::|h[Nexus Crystal]|h|r.")
+    check(#L.mats == nMats and #E.pending.loot == 1, "its loot first: kept until the bags say")
+    bags[1][4] = nil
+    fire("BAG_UPDATE_DELAYED")
+    check(not E.pending and L.buys[2].left == 0 and L.buys[2].de == de0 + 1 and #L.mats == nMats + 1
+        and L.mats[#L.mats].name == "Nexus Crystal" and L.mats[#L.mats].cost == 719997
+        and ns.UI.statusText():find("cast by hand", 1, true), "the leggings went: disenchanted, its crystal in at their cost")
+    -- nothing of the sniper's went: nothing recorded, and it gives up
+    L.buys[2].left = 1
+    bags[1][4] = { itemID = 252486, hyperlink = link }
+    fire("UNIT_SPELLCAST_START", "player", "c7", 13262)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c7", 13262)
+    fire("BAG_UPDATE_DELAYED")
+    check(E.pending and L.buys[2].left == 1, "still in the bags: not this one (yet)")
+    clock = clock + E.HAND_SECS + 1
+    bags[1][4] = nil
+    fire("BAG_UPDATE_DELAYED")
+    check(not E.pending and L.buys[2].left == 1, "gone only after HAND_SECS: not taken as the cast's")
+    bags[1][4] = { itemID = 252486, hyperlink = link, isLocked = true }
+    -- a failed hand cast with nothing locked: nothing waits
+    bags[1][4].isLocked = false
+    fire("UNIT_SPELLCAST_START", "player", "c8", 13262)
+    fire("UNIT_SPELLCAST_FAILED", "player", "c8", 13262)
+    check(not E.pending and not E.snap, "failed: nothing waits")
+    -- a start long before the success: not that cast
+    fire("UNIT_SPELLCAST_START", "player", "c9", 13262)
+    clock = clock + E.HAND_SECS + 1
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c9", 13262)
+    check(not E.pending, "a stale start: nothing waits")
+    -- the bags changed before the loot, its bag event not yet: the loot settles it
+    fire("UNIT_SPELLCAST_START", "player", "c10", 13262)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c10", 13262)
+    bags[1][4] = nil
+    fire("CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:20725::::::::|h[Nexus Crystal]|h|r.")
+    check(not E.pending and L.buys[2].left == 0 and L.buys[1].left == 0 and L.buys[1].de == nil,
+        "settled at the loot: the unsold one taken, the older gone one left alone")
+    -- a non-gear buy that leaves the bags meanwhile (eaten, posted) is never the disenchanted one
+    L.buys[#L.buys + 1] = { at = wall, id = 19225, key = 19225, name = "Deep Fried Candybar", qty = 1, left = 1, cost = 5000,
+        reason = "market" }
+    bags[2][1] = { itemID = 19225, hyperlink = "|cffffffff|Hitem:19225::::::::|h[Deep Fried Candybar]|h|r" }
+    fire("UNIT_SPELLCAST_START", "player", "c12", 13262)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c12", 13262)
+    bags[2][1] = nil
+    fire("BAG_UPDATE_DELAYED")
+    check(L.buys[#L.buys].left == 1 and not L.buys[#L.buys].de, "a candybar gone meanwhile: not taken as disenchanted")
+    table.remove(L.buys)
+    E.pending = nil
+    -- nothing of the sniper's unsold: nothing counted
+    fire("UNIT_SPELLCAST_START", "player", "c11", 13262)
+    check(not E.snap, "nothing unsold to disenchant: no count")
+    table.remove(L.buys, 1)
+    L.buys[1].left = 1
+    bags[1][4] = { itemID = 252486, hyperlink = link, isLocked = true }
+    ns.Value.deMats, ns.Value.isGear = realMats, realGear
     -- Post next says why Disenchant next didn't take a buy made to disenchant
     local realOf, realWorth, realGear = ns.Value.of, E.worth, ns.Value.isGear
     local val = { de = nil, vendor = 33639 }

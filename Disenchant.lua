@@ -22,6 +22,8 @@ local button
 E.next = nil -- { bag, slot, id, name, de, resale, buy }
 E.armed = nil -- what the last press set out to disenchant: { ..., at }
 E.hand = nil -- a Disenchant you cast yourself on an item the sniper bought: { next, at }
+E.snap = nil -- a Disenchant you cast yourself, its item not known at the start: { at, counts }
+E.pending = nil -- that cast succeeded: { at, counts, loot = { msg, ... } } until the bags say which item went
 E.stats = { done = 0, value = 0, scans = 0, ms = 0, failed = 0 }
 local dirty = true -- bags or the ledger changed: pick again
 
@@ -261,6 +263,7 @@ end
 
 -- Events (Core.lua) ---------------------------------------------------------------------------
 function E.onBags()
+    E.resolve()
     dirty = true
     E.refresh()
 end
@@ -294,7 +297,31 @@ local function locked()
     return out
 end
 
+-- How many of each unsold gear buy's item the bags hold: id -> count (gear doesn't stack).
+local function buyCounts(l)
+    local want = {}
+    for _, b in ipairs(l.buys) do
+        if b.left > 0 and b.id and V.isGear(b.id) then
+            want[b.id] = 0
+        end
+    end
+    if not next(want) then
+        return nil
+    end
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, numSlots(bag) or 0 do
+            local id = slotItem(bag, slot)
+            if id and want[id] then
+                want[id] = want[id] + 1
+            end
+        end
+    end
+    return want
+end
+
 -- UNIT_SPELLCAST_START: a Disenchant not started by the button; on an item the sniper bought?
+-- Known when the item shows locked; otherwise the bags are counted now and again after it
+-- succeeds (0.2.138): the sniper's item that went is the one disenchanted.
 function E.onCastStart(unit, spellID)
     if unit ~= "player" or spellID ~= E.SPELL then
         return
@@ -303,11 +330,13 @@ function E.onCastStart(unit, spellID)
     if a and GetTime() - a.at <= E.ARMED_SECS then
         return -- the button's own cast
     end
-    E.hand = nil
+    E.hand, E.snap = nil, nil
     local l = ns.realm and ns.realm.ledger
     if not l then
         return
     end
+    local counts = buyCounts(l)
+    E.snap = counts and { at = GetTime(), counts = counts } or nil
     for _, it in ipairs(locked()) do
         local name = ns.Ledger.linkName(it.link)
         for _, b in ipairs(l.buys) do
@@ -328,8 +357,16 @@ function E.onCast(unit, spellID, ok)
     local a, byHand = E.armed, false
     if not a or GetTime() - a.at > E.ARMED_SECS then
         a, byHand = E.hand, true
+        local sn = E.snap
+        E.snap = nil
         if not a or GetTime() - a.at > E.HAND_SECS then
-            return -- a disenchant of something the sniper didn't buy
+            E.hand = nil
+            if ok and sn and GetTime() - sn.at <= E.HAND_SECS then
+                -- no locked item seen at the start: the bags will say which went
+                E.pending = { at = GetTime(), counts = sn.counts, loot = {} }
+                E.resolve()
+            end
+            return
         end
     end
     if byHand then
@@ -342,15 +379,7 @@ function E.onCast(unit, spellID, ok)
         return -- sold or disenchanted since
     end
     if ok then
-        -- its materials arrive as loot just after: they go into the ledger at this item's cost
-        E.batch = { at = GetTime(), from = n.name, cost = math.floor(b.cost / b.qty + 0.5),
-            mats = V.deMats(n.id) or {}, recs = {} }
-        b.left = b.left - 1
-        b.de, b.deValue = (b.de or 0) + 1, (b.deValue or 0) + n.de
-        E.stats.done, E.stats.value = E.stats.done + 1, E.stats.value + n.de
-        ns.Ledger.changed()
-        ns.UI.status(("disenchanted %s (worth about %s)%s"):format(n.name, ns.money(n.de),
-            byHand and ", cast by hand" or ""))
+        E.done(n, b, byHand)
     elseif byHand then
         return -- your own cast failed: nothing to skip next time
     else
@@ -361,6 +390,50 @@ function E.onCast(unit, spellID, ok)
         end
     end
     E.onBags()
+end
+
+-- One disenchant of a buy went through: off its stock, its materials (loot just after) into the
+-- ledger at its cost.
+function E.done(n, b, byHand)
+    E.batch = { at = GetTime(), from = n.name, cost = math.floor(b.cost / b.qty + 0.5),
+        mats = V.deMats(n.id) or {}, recs = {} }
+    b.left = b.left - 1
+    b.de, b.deValue = (b.de or 0) + 1, (b.deValue or 0) + n.de
+    E.stats.done, E.stats.value = E.stats.done + 1, E.stats.value + n.de
+    ns.Ledger.changed()
+    ns.UI.status(("disenchanted %s (worth about %s)%s"):format(n.name, ns.money(n.de),
+        byHand and ", cast by hand" or ""))
+end
+
+-- A hand cast that succeeded without a known item: once the bags hold one fewer of a sniper
+-- buy's item, that buy was disenchanted; loot that came first is read then. Gives up after
+-- HAND_SECS.
+function E.resolve()
+    local p = E.pending
+    if not p then
+        return
+    end
+    if GetTime() - p.at > E.HAND_SECS then
+        E.pending = nil
+        return
+    end
+    local l = ns.realm and ns.realm.ledger
+    local now = l and buyCounts(l) or {}
+    for id, before in pairs(p.counts) do
+        if (now[id] or 0) < before then
+            for _, b in ipairs(l.buys) do
+                if b.id == id and b.left > 0 then
+                    E.pending = nil
+                    local v = V.of(id, ns.Data.today(), b.key ~= id and b.key or nil)
+                    E.done({ id = id, name = b.name, de = v.de or 0 }, b, true)
+                    for _, msg in ipairs(p.loot) do
+                        E.onLoot(msg)
+                    end
+                    return
+                end
+            end
+        end
+    end
 end
 
 -- "You receive loot: %s." (the game's own text) as a pattern capturing the link (and count).
@@ -406,6 +479,11 @@ end
 
 -- CHAT_MSG_LOOT: a material of the last disenchant (one it can give, within LOOT_SECS).
 function E.onLoot(msg)
+    if E.pending then
+        local q = E.pending.loot
+        q[#q + 1] = msg -- read once the bags say which item it came from
+        return E.resolve()
+    end
     local b = E.batch
     if not b or GetTime() - b.at > E.LOOT_SECS then
         return
