@@ -14,6 +14,7 @@ L.MISSED_KEEP = 20
 L.missed = {}
 L.missedCount = 0
 local ownAuctions = {} -- auction ids we sent a purchase for: gone because we bought them
+local refusedAuctions = {} -- auction ids the game refused to sell at their buyout (0.2.139): skipped this session
 local byId = {}
 local waiting, queued = {}, {} -- candidate ids to check, and a set of them
 local checking = {} -- ids with a check in flight
@@ -1181,6 +1182,22 @@ function L.boughtAuction(id, auctionID)
         takeOut(d, auctionID)
     end
     ns.UI.refresh()
+end
+
+-- The game refused a purchase at the auction's buyout ("You must meet the min bid"): that auction
+-- is left out of every deal this session (it would refuse again); the deal's next copy shows.
+function L.refuse(id, auctionID)
+    ownAuctions[auctionID] = nil
+    refusedAuctions[auctionID] = true
+    local d = byId[id]
+    if d then
+        takeOut(d, auctionID)
+    end
+    ns.UI.refresh()
+end
+
+function L.refused(auctionID)
+    return auctionID ~= nil and refusedAuctions[auctionID] == true
 end
 
 -- A press found its auction already gone (the game's "item not found"): someone bought it (or it

@@ -2719,6 +2719,25 @@ do
     check(Dl.missedCount == m0 + 2 and ns.UI.statusText():find("purchase failed %(NotEnoughMoney%)"),
         "another error: named, not counted missed")
     Dl.clear()
+    -- 0.2.139: "You must meet the min bid": refused; the wait ends, that auction is skipped from then on
+    searchResults[MG] = { item = { { 200000, 1, 8921 }, { 210000, 1, 8922 } } }
+    Dl.check(MG, true)
+    tick(10)
+    press()
+    check(ns.Buy.busy(), "a purchase out")
+    fire("UI_ERROR_MESSAGE", 1, "You must meet the min bid.")
+    local dm = Dl.get(MG)
+    check(not ns.Buy.busy() and dm and #dm.auctions == 1 and dm.auctions[1].auctionID == 8922 and Dl.missedCount == m0 + 2
+        and ns.UI.statusText():find("wouldn't sell Magister Belt at its buyout", 1, true)
+        and ns.UI.statusText():find("press again", 1, true), "refused: no longer waiting, not missed, the next copy shows")
+    Dl.clear()
+    Dl.check(MG, true)
+    tick(10)
+    dm = Dl.get(MG)
+    check(dm and #dm.auctions == 1 and dm.auctions[1].auctionID == 8922, "checked again: the refused auction stays out")
+    check(ns.Buy.isMinBid("You must meet the minimum bid.") and not ns.Buy.isMinBid("Item not found"), "the words matched")
+    fire("UI_ERROR_MESSAGE", 1, "You must meet the min bid.") -- nothing out: ignored
+    Dl.clear()
     ns.realm.items[MG] = nil
 end
 

@@ -311,10 +311,32 @@ function B.onCommodityFailed()
     end
 end
 
+-- The game's "You must meet the min bid" (its own string, else those words): the purchase at the
+-- buyout was refused.
+function B.isMinBid(msg)
+    local g = _G.ERR_AUCTION_MIN_BID
+    if g and msg == g then
+        return true
+    end
+    local m = msg:lower()
+    return m:find("min bid", 1, true) ~= nil or m:find("minimum bid", 1, true) ~= nil
+end
+
 -- UI_ERROR_MESSAGE while a gear purchase is out: the game's "item not found" (the auction is gone)
--- is the same answer as the AH's error event.
+-- is the same answer as the AH's error event; "min bid" is a refusal (0.2.139): the wait ends
+-- and that auction is skipped.
 function B.onUIError(msg)
     if not (pending and pending.kind == "item" and type(msg) == "string") then
+        return
+    end
+    if B.isMinBid(msg) then
+        local p = pending
+        pending = nil
+        B.lastAnswer = { at = time(), what = "refused: " .. msg, ms = (gt() - p.at) * 1000 }
+        ns.Deals.refuse(p.id, p.auctionID)
+        local left = ns.Deals.get(p.id)
+        say(("not bought: the AH wouldn't sell %s at its buyout (%s): that auction is skipped%s"):format(
+            p.name or ("item " .. p.id), msg, left and "; another copy is listed: press again" or ""))
         return
     end
     for _, g in ipairs({ "ERR_ITEM_NOT_FOUND", "ERR_AUCTION_ITEM_NOT_FOUND", "ERR_AUCTION_NOT_FOUND" }) do

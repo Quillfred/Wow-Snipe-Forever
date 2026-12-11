@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.138.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.139.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1507,6 +1507,13 @@ unsold gear in the bags at the start and again after the cast succeeds: the one 
 recorded as disenchanted, and its materials (loot that arrives first is held until then) go into
 the ledger at its cost. Nothing is recorded if none of the sniper's gear leaves the bags within
 10 s, or if the cast fails.
+
+## 0.2.139: a purchase the AH refuses ("min bid") ends the wait
+
+When the game answered a Buy press only with "You must meet the min bid." (a red message, no AH
+error event), the sniper waited for an answer that never came ("waiting for the last purchase to
+finish"). Now that message ends the wait at once, says so, and that auction is left out of every
+deal for the session (it would refuse again); the deal's next copy shows. Not counted as missed.
 
 ## Not yet
 

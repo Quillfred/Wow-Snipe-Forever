@@ -472,7 +472,9 @@ function A.onItemResults(key)
             end
             learned = true
         end
-        if r and (r.buyoutAmount or 0) > 0 and r.auctionID then
+        if r and (r.buyoutAmount or 0) > 0 and r.auctionID and ns.Deals.refused(r.auctionID) then
+            bids = bids + 1 -- the game wouldn't sell it at its buyout: not buyable (Deals.refuse)
+        elseif r and (r.buyoutAmount or 0) > 0 and r.auctionID then
             rows[#rows + 1] = { u = r.buyoutAmount, c = r.quantity or 1, own = own(r), auctionID = r.auctionID,
                 link = r.itemLink }
         elseif r and (r.bidAmount or r.minBid or 0) > 0 then
