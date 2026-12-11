@@ -5,7 +5,7 @@ Finds auctions priced well below their market value on WoW Forever and queues th
 
 ## Install
 
-Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.140.zip`) into
+Copy the `ForeverSniper` folder (from `dist/ForeverSniper-0.2.141.zip`) into
 your Forever client's `Interface/AddOns/` folder, then restart the game.
 
 Bind the key: Options → Keybindings → AddOns → **Buy next deal**.
@@ -1520,6 +1520,12 @@ deal for the session (it would refuse again); the deal's next copy shows. Not co
 Those leggings were disenchanted by hand before 0.2.138 could see it, so they showed unsold and
 their Nexus Crystal wasn't offered. On load, once, they are recorded as disenchanted and the crystal
 goes into the ledger unsold at their cost (53g 99s), so Post next offers it.
+
+## 0.2.141: the ledger opens again after 0.2.140's repair
+
+0.2.140's repair recorded the leggings' disenchant without a value for it, and the ledger's
+totals added that missing value, an error that left the Ledger window empty. A disenchant
+without a known value now counts as none in the totals.
 
 ## Not yet
 

@@ -928,7 +928,7 @@ function G.items(now)
         t.spent, t.units, t.left, t.stock = t.spent + b.cost, t.units + b.qty, t.left + b.left, t.stock + stock
         if b.de then
             it.de, it.deValue = it.de + b.de, it.deValue + (b.deValue or 0)
-            t.deN, t.deValue = t.deN + b.de, t.deValue + b.deValue
+            t.deN, t.deValue = t.deN + b.de, t.deValue + (b.deValue or 0) -- (a repair may not know it)
             t.deCost = t.deCost + math.floor(b.cost / b.qty * b.de + 0.5)
         end
     end

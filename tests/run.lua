@@ -8662,6 +8662,18 @@ do -- 0.2.133, once: Amy's Blanket disenchanted by hand (before 0.2.130), its sh
         "disenchanted; its crystal in unsold at the leggings' cost, no sale made up")
     check(not G.repairHandDE(l3, h3), "only once")
     check(#G.clean(l3, h3.buyAt + 86400).mats == 1, "passes the ledger's checks")
+    -- 0.2.141: the ledger (and its window) reads it: a disenchant without a known value
+    local savedL = ns.realm.ledger
+    ns.realm.ledger = l3
+    G.rebuild()
+    local okItems, rows = pcall(G.items, h3.buyAt + 86400)
+    local okWin = pcall(function() ns.LedgerWindow.show(true); ns.LedgerWindow.refresh() end)
+    local row
+    for _, it in ipairs(okItems and rows or {}) do if it.name == "Ironfeather Leggings" then row = it end end
+    check(okItems and okWin and row and row.de == 1 and row.left == 0, "the ledger and its window read the repaired leggings")
+    ns.LedgerWindow.show(false)
+    ns.realm.ledger = savedL
+    G.rebuild()
     local again = realm(nil)
     again.handDEs = { ironfeather = true, amysblanket = true }
     local r2 = D.load({ version = 1, realms = { ["R-b"] = again } }, math.floor(saleAt / 86400)).realms["R-b"]
